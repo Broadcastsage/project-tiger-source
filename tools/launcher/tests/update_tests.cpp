@@ -425,8 +425,189 @@ void testFilesystemSwapAndCleanup(const fs::path& base) {
     }
 }
 
+// The manifest the background download writes before ready.json: every unpacked file with its size and SHA-256.
+void writeManifestFor(const fs::path& root, const std::string& tag) {
+    using namespace d1l;
+    using namespace d1_update;
+    const fs::path unpacked = root / kStagingFolder / tag / "unpacked";
+    std::vector<std::string> rels;
+    std::string why;
+    EXPECT(listFiles(unpacked.wstring(), rels, why));
+    std::vector<ManifestEntry> entries;
+    for (const std::string& rel : rels) {
+        ManifestEntry e;
+        EXPECT(sha256File((unpacked / rel).wstring(), e.sha256));
+        e.size = fs::file_size(unpacked / rel);
+        e.rel = rel;
+        entries.push_back(e);
+    }
+    put(root / kStagingFolder / tag / kManifestName, formatManifest(entries));
+}
+
+// A staged release as the background download leaves it: <root>\update-staging\<tag>\ with the zip and unpacked files, ready.json last.
+void makeStaged(const fs::path& root, const std::string& tag, const std::string& zipBytes, bool withReady, const std::string& releaseTxtVersion) {
+    using namespace d1l;
+    using namespace d1_update;
+    Version v;
+    parseReleaseTag(tag, v);
+    const fs::path dir = root / kStagingFolder / tag;
+    put(dir / zipNameFor(v), zipBytes);
+    put(dir / "unpacked" / "RELEASE.txt", "tester release " + releaseTxtVersion + "\n");
+    put(dir / "unpacked" / "Destiny.exe", "new exe");
+    put(dir / "unpacked" / "bin" / "tool.txt", "tool");
+    writeManifestFor(root, tag);
+    if (!withReady) return;
+    std::string hex;
+    sha256File((dir / zipNameFor(v)).wstring(), hex);
+    EXPECT(writeReady(root.wstring(), {tag, stagedDirFor(tag), hex}));
+}
+
+void testStagedUpdates(const fs::path& base) {
+    using namespace d1l;
+    using namespace d1_update;
+    const Version running{0, 1, 8};
+    ReadyInfo ready;
+
+    // ready.json: the exact text, and what is refused
+    {
+        std::string why;
+        const ReadyInfo r{"v0.1.9", stagedDirFor("v0.1.9"), std::string(64, 'a')};
+        ReadyInfo back;
+        EXPECT(parseReady(formatReady(r), back, why) && back.tag == r.tag && back.dir == "update-staging/v0.1.9" && back.sha256 == r.sha256);
+        EXPECT(!parseReady("{}", back, why));
+        EXPECT(!parseReady("nonsense", back, why));
+        EXPECT(!parseReady(formatReady({"v0.1.9-TESTPIN", "update-staging/v0.1.9-TESTPIN", std::string(64, 'a')}), back, why));
+        EXPECT(!parseReady(formatReady({"v0.1.9", "..\\..\\evil", std::string(64, 'a')}), back, why));  // the folder is always the tag's own
+        EXPECT(!parseReady(formatReady({"v0.1.9", stagedDirFor("v0.1.9"), "abc"}), back, why));
+    }
+    // the order of the decision: nothing, then ready.json, then "newer", and only then the files are looked at
+    {
+        int asked = 0;
+        const auto verify = [&](const ReadyInfo&, std::string&) { ++asked; return true; };
+        std::string why;
+        EXPECT(decideStaged("", false, running, verify, ready, why) == StagedAction::None && asked == 0);
+        EXPECT(decideStaged("", true, running, verify, ready, why) == StagedAction::Discard && asked == 0);  // a folder without ready.json
+        EXPECT(decideStaged("garbage", true, running, verify, ready, why) == StagedAction::Discard && asked == 0);
+        const std::string same = formatReady({"v0.1.8", stagedDirFor("v0.1.8"), std::string(64, 'b')});
+        EXPECT(decideStaged(same, true, running, verify, ready, why) == StagedAction::Discard && asked == 0);  // not newer: files not read
+        const std::string older = formatReady({"v0.1.7", stagedDirFor("v0.1.7"), std::string(64, 'b')});
+        EXPECT(decideStaged(older, true, running, verify, ready, why) == StagedAction::Discard && asked == 0);
+        const std::string newer = formatReady({"v0.1.9", stagedDirFor("v0.1.9"), std::string(64, 'b')});
+        EXPECT(decideStaged(newer, true, running, verify, ready, why) == StagedAction::Apply && asked == 1 && ready.tag == "v0.1.9");
+        EXPECT(decideStaged(newer, true, running, [](const ReadyInfo&, std::string& w) { w = "bad"; return false; }, ready, why) ==
+                   StagedAction::Discard &&
+               why == "bad");
+    }
+    // an update may never write its own staging folder or the knobs cache
+    {
+        std::string norm, why;
+        EXPECT(!checkRelPath("update-staging/v0.1.9/x", norm, why));
+        EXPECT(!checkRelPath("Update-Staging\\ready.json", norm, why));
+        EXPECT(!checkRelPath("client-knobs.cache.json", norm, why));
+    }
+    // on disk
+    const fs::path root = base / "staged-root";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    const std::wstring wroot = root.wstring();
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::None);
+
+    makeStaged(root, "v0.1.9", "zip-bytes", true, "0.1.9");
+    EXPECT(slurp(root / "update-staging" / "ready.json").find("\"tag\": \"v0.1.9\"") != std::string::npos);
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::Ready && ready.tag == "v0.1.9");
+    EXPECT(fs::exists(root / "update-staging" / "v0.1.9" / "unpacked" / "Destiny.exe"));  // checking installs and deletes nothing
+    EXPECT(!fs::exists(root / "Destiny.exe"));
+
+    // the running version has caught up (the tester updated by hand): the staged copy is dropped
+    EXPECT(checkStaged(wroot, Version{0, 1, 9}, ready, nullptr) == StagedOutcome::Discarded);
+    EXPECT(!fs::exists(root / "update-staging"));
+
+    // verification failure: the zip changed after it was checked
+    makeStaged(root, "v0.1.9", "zip-bytes", true, "0.1.9");
+    put(root / "update-staging" / "v0.1.9" / "ProjectTiger-tester-0.1.9.zip", "tampered");
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::Discarded);
+    EXPECT(!fs::exists(root / "update-staging"));
+
+    // the unpacked files say another version
+    makeStaged(root, "v0.1.9", "zip-bytes", true, "0.1.7");
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::Discarded);
+    EXPECT(!fs::exists(root / "update-staging"));
+
+    // no Destiny.exe in the staged files
+    makeStaged(root, "v0.1.9", "zip-bytes", true, "0.1.9");
+    fs::remove(root / "update-staging" / "v0.1.9" / "unpacked" / "Destiny.exe");
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::Discarded);
+    EXPECT(!fs::exists(root / "update-staging"));
+
+    // the manifest: any file that differs from it after staging, even by one byte, discards the staging
+    {
+        const char* names[] = {"changed content", "extra file", "missing file", "no manifest", "bad manifest"};
+        for (int i = 0; i < 5; ++i) {
+            makeStaged(root, "v0.1.9", "zip-bytes", true, "0.1.9");
+            const fs::path un = root / "update-staging" / "v0.1.9" / "unpacked";
+            if (i == 0) put(un / "bin" / "tool.txt", "t00l");  // same size, other bytes
+            if (i == 1) put(un / "bin" / "extra.txt", "x");
+            if (i == 2) fs::remove(un / "bin" / "tool.txt");
+            if (i == 3) fs::remove(root / "update-staging" / "v0.1.9" / "manifest.txt");
+            if (i == 4) put(root / "update-staging" / "v0.1.9" / "manifest.txt", "garbage\n");
+            std::wstring logged;
+            EXPECT(checkStaged(wroot, running, ready, [&](const std::wstring& l) { logged += l; }) == StagedOutcome::Discarded);
+            EXPECT(!fs::exists(root / "update-staging"));
+            if (!logged.empty() && i < 3) EXPECT(logged.find(L"discarded") != std::wstring::npos);
+            (void)names;
+        }
+    }
+    // a good manifest passes, and so does the pure comparison
+    {
+        using namespace d1l;
+        const std::string h(64, 'a');
+        std::vector<ManifestEntry> m, back;
+        m.push_back({h, 3, "a b/c.txt"});
+        std::string why;
+        EXPECT(parseManifest(formatManifest(m), back, why) && back.size() == 1 && back[0].rel == "a b/c.txt" && back[0].size == 3);
+        EXPECT(manifestMatches(m, back, why));
+        back[0].size = 4;
+        EXPECT(!manifestMatches(m, back, why));
+        EXPECT(!parseManifest("", back, why));
+        EXPECT(!parseManifest(h + " 3 ../x\n", back, why));
+        EXPECT(!parseManifest(h + " x y\n", back, why));
+        EXPECT(!parseManifest(h + " 3 a\n" + h + " 3 A\n", back, why));  // twice, any case
+    }
+
+    // an unfinished download (no ready.json) is discarded at the next start, never applied
+    makeStaged(root, "v0.1.9", "zip-bytes", false, "0.1.9");
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::Discarded);
+    EXPECT(!fs::exists(root / "update-staging"));
+
+    // a staged path an update may not write
+    makeStaged(root, "v0.1.9", "zip-bytes", false, "0.1.9");
+    put(root / "update-staging" / "v0.1.9" / "unpacked" / "launcher.env", "D1_X=1");
+    writeManifestFor(root, "v0.1.9");  // the manifest is right: the path itself is what is refused
+    {
+        std::string hex;
+        sha256File((root / "update-staging" / "v0.1.9" / "ProjectTiger-tester-0.1.9.zip").wstring(), hex);
+        EXPECT(writeReady(wroot, {"v0.1.9", stagedDirFor("v0.1.9"), hex}));
+    }
+    EXPECT(checkStaged(wroot, running, ready, nullptr) == StagedOutcome::Discarded);
+    EXPECT(!fs::exists(root / "update-staging"));
+
+    // the log says what was dropped
+    {
+        std::wstring logged;
+        makeStaged(root, "v0.1.9", "zip-bytes", true, "0.1.7");
+        checkStaged(wroot, running, ready, [&](const std::wstring& line) { logged += line; });
+        EXPECT(logged.find(L"discarded") != std::wstring::npos);
+    }
+    fs::remove_all(root);
+}
+
 void testRestartArgs() {
     using namespace d1l;
+    for (unsigned r : {0u, 1u, 300u, 600u, 601u, 123456789u}) {
+        const int s = backgroundIntervalSeconds(r);
+        EXPECT(s >= 1500 && s <= 2100);
+    }
+    EXPECT(backgroundIntervalSeconds(0) == 1500 && backgroundIntervalSeconds(600) == 2100 && backgroundIntervalSeconds(300) == 1800);
     const std::vector<std::string> next = restartArgs({"--orbit", "--updated-from", "0.1.6", "--other"}, {0, 1, 7});
     EXPECT(next == std::vector<std::string>({"--orbit", "--other", "--updated-from", "0.1.7"}));
     Version old{};
@@ -448,6 +629,7 @@ int main() {
     testArchivePathsAndPlan();
     testFilesystemSwapAndCleanup(temp);
     testRestartArgs();
+    testStagedUpdates(temp);
 
     fs::remove_all(temp);
     if (failures) {

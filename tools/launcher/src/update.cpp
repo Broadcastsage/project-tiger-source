@@ -286,7 +286,7 @@ bool checkRelPath(std::string_view rel, std::string& norm, std::string& why) {
         }
     }
     const std::string low = lowerAscii(n);
-    if (lowerAscii(parts[0]) == ".update") {
+    if (lowerAscii(parts[0]) == ".update" || lowerAscii(parts[0]) == kStagingFolder) {
         why = "a path inside the update folder: " + std::string(rel);
         return false;
     }
@@ -295,7 +295,8 @@ bool checkRelPath(std::string_view rel, std::string& norm, std::string& why) {
         return false;
     }
     const std::string name = lowerAscii(parts.back());
-    if (name == "config.json" || name == "paths.json" || name == "launcher.env" || name == "tester-key.txt") {
+    if (name == "config.json" || name == "paths.json" || name == "launcher.env" || name == "tester-key.txt" ||
+        name == "client-knobs.cache.json") {
         why = "a file that holds the player's own settings: " + std::string(rel);
         return false;
     }
@@ -465,6 +466,143 @@ bool updatedFromArg(const std::vector<std::string>& args, Version& old) {
         if (lowerAscii(args[i]) == "--updated-from") return parseVersion(args[i + 1], old);
     }
     return false;
+}
+
+int backgroundIntervalSeconds(unsigned rnd) { return kBackgroundCheckMinutes * 60 - 300 + static_cast<int>(rnd % 601u); }
+
+// --- staged updates ---------------------------------------------------------------------------------------------------------
+std::string formatReady(const ReadyInfo& r) {
+    Json j = Json::object();
+    j["tag"] = Json::string(r.tag);
+    j["dir"] = Json::string(r.dir);
+    j["sha256"] = Json::string(r.sha256);
+    return j.dump(2) + "\n";
+}
+
+std::string formatManifest(const std::vector<ManifestEntry>& entries) {
+    std::string out;
+    for (const ManifestEntry& e : entries) out += e.sha256 + " " + std::to_string(e.size) + " " + e.rel + "\n";
+    return out;
+}
+
+bool parseManifest(std::string_view text, std::vector<ManifestEntry>& out, std::string& why) {
+    out.clear();
+    std::set<std::string> seen;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t eol = text.find('\n', pos);
+        if (eol == std::string_view::npos) eol = text.size();
+        std::string_view line = text.substr(pos, eol - pos);
+        pos = eol + 1;
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.empty()) continue;
+        const std::size_t a = line.find(' ');
+        const std::size_t b = a == std::string_view::npos ? a : line.find(' ', a + 1);
+        if (b == std::string_view::npos || !isHex64(line.substr(0, a)) || a != 64) {
+            why = "the manifest has a malformed line";
+            return false;
+        }
+        ManifestEntry e;
+        e.sha256 = lowerAscii(line.substr(0, a));
+        const std::string_view num = line.substr(a + 1, b - a - 1);
+        if (num.empty() || num.size() > 15 || !std::all_of(num.begin(), num.end(), isDigit)) {
+            why = "the manifest has a malformed size";
+            return false;
+        }
+        e.size = std::stoull(std::string(num));
+        std::string norm, bad;
+        if (!checkRelPath(line.substr(b + 1), norm, bad)) {
+            why = "the manifest names " + bad;
+            return false;
+        }
+        e.rel = norm;
+        if (!seen.insert(lowerAscii(e.rel)).second) {
+            why = "the manifest lists a file twice: " + e.rel;
+            return false;
+        }
+        out.push_back(std::move(e));
+    }
+    if (out.empty()) {
+        why = "the manifest lists no files";
+        return false;
+    }
+    return true;
+}
+
+bool manifestMatches(const std::vector<ManifestEntry>& manifest, const std::vector<ManifestEntry>& actual, std::string& why) {
+    std::map<std::string, const ManifestEntry*> have;
+    for (const ManifestEntry& a : actual) have[a.rel] = &a;
+    for (const ManifestEntry& m : manifest) {
+        const auto it = have.find(m.rel);
+        if (it == have.end()) {
+            why = "a staged file is missing: " + m.rel;
+            return false;
+        }
+        if (it->second->size != m.size || it->second->sha256 != m.sha256) {
+            why = "a staged file changed after it was checked: " + m.rel;
+            return false;
+        }
+        have.erase(it);
+    }
+    if (!have.empty()) {
+        why = "a staged file is not in the manifest: " + have.begin()->first;
+        return false;
+    }
+    return true;
+}
+
+std::string stagedDirFor(std::string_view tag) { return std::string(kStagingFolder) + "/" + std::string(tag); }
+
+bool parseReady(std::string_view text, ReadyInfo& out, std::string& why) {
+    Json j;
+    std::string error;
+    if (!Json::parse(text, j, error) || !j.isObject()) {
+        why = "ready.json is not valid JSON";
+        return false;
+    }
+    const Json* tag = j.find("tag");
+    const Json* dir = j.find("dir");
+    const Json* sha = j.find("sha256");
+    if (!tag || !tag->isString() || !dir || !dir->isString() || !sha || !sha->isString()) {
+        why = "ready.json lacks tag, dir or sha256";
+        return false;
+    }
+    Version v;
+    if (!parseReleaseTag(tag->asString(), v)) {
+        why = "ready.json names a tag that is not vX.Y.Z";
+        return false;
+    }
+    if (dir->asString() != stagedDirFor(tag->asString())) {
+        why = "ready.json names a folder other than the tag's staging folder";
+        return false;
+    }
+    if (!isHex64(sha->asString())) {
+        why = "ready.json has no SHA-256";
+        return false;
+    }
+    out.tag = tag->asString();
+    out.dir = dir->asString();
+    out.sha256 = lowerAscii(sha->asString());
+    return true;
+}
+
+StagedAction decideStaged(std::string_view readyText, bool stagingFolderExists, const Version& installed,
+                          const std::function<bool(const ReadyInfo&, std::string&)>& verify, ReadyInfo& out, std::string& why) {
+    if (readyText.empty()) {
+        why = stagingFolderExists ? "the staging folder has no ready.json (an unfinished download)" : "";
+        return stagingFolderExists ? StagedAction::Discard : StagedAction::None;
+    }
+    ReadyInfo r;
+    if (!parseReady(readyText, r, why)) return StagedAction::Discard;
+    Version v;
+    parseReleaseTag(r.tag, v);
+    if (!isNewer(v, installed)) {
+        why = "the staged " + r.tag + " is not newer than the running " + versionText(installed);
+        return StagedAction::Discard;
+    }
+    if (verify && !verify(r, why)) return StagedAction::Discard;
+    out = r;
+    return StagedAction::Apply;
 }
 
 }  // namespace d1l
