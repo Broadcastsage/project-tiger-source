@@ -1228,6 +1228,24 @@ fn cine_exit_move(knob: bool, gameplay: bool, cine_set: Option<u32>, here: u32, 
     knob && gameplay && cine_set == Some(here) && region != here
 }
 
+/// A udt 21 report of `region` against the host's last move (`host_moved`; `reached` once the client
+/// has been there). Naming the target marks it reached; naming another set once there is a walk out
+/// of it; naming another set before that is the set it is leaving.
+#[derive(Debug, PartialEq, Eq)]
+enum MoveReport {
+    Reached,
+    Left,
+    Leaving,
+}
+
+fn host_move_report(host_moved: Option<u32>, reached: bool, region: u32) -> MoveReport {
+    match host_moved {
+        Some(m) if m == region => MoveReport::Reached,
+        Some(_) if reached => MoveReport::Left,
+        _ => MoveReport::Leaving,
+    }
+}
+
 /// `cine_set`'s arming: the scripts enter the cinematic hold (3 -> 4) while the client is in the
 /// set the host moved it to, during the same phase that made the move (Chamber of Night: phase 3
 /// moved it into 25 and played its cinematic there). A cinematic in a set reached by an earlier
@@ -2017,6 +2035,11 @@ struct Run {
     /// The slice set of the host's own last move (a phase's teleport), until the client reports
     /// another one.
     host_moved: Option<u32>,
+    /// The client has been in `host_moved` (a report naming it, or the arrival) since that move.
+    /// Until then a report of another set is the one it is leaving: run cx180e's client sent a
+    /// udt 21 (a 12-byte update of its slice record) still naming 24 0.45 s after phase 3's move to 25, which ended the move and
+    /// with it the cinematic exit (the client sat in the black set 25 through phases 4-7).
+    move_reached: bool,
     /// `host_moved`, once the scripts entered the cinematic hold with the client there
     /// (`cine_exit_move`).
     cine_set: Option<u32>,
@@ -2055,6 +2078,27 @@ fn relist_rows(rows: &mut RowTable, skip_key: Option<RowKey>, list: Vec<(RowKey,
 }
 
 impl Run {
+    /// The client reports slice set `region` (udt 21) against the host's last move.
+    fn left_host_move(&mut self, region: u32) {
+        match host_move_report(self.host_moved, self.move_reached, region) {
+            MoveReport::Reached => self.move_reached = true,
+            MoveReport::Left => {
+                tracing::info!(
+                    "script bridge: the client reports slice set {region}, not the host's move target {:?} it had reached: that move (and its cinematic exit {:?}) ends",
+                    self.host_moved, self.cine_set
+                );
+                self.host_moved = None;
+                self.move_reached = false;
+                self.cine_set = None;
+            }
+            MoveReport::Leaving => {
+                if self.host_moved.is_some_and(|m| m != region) {
+                    tracing::debug!("script bridge: the client still reports slice set {region} on its way to {:?}", self.host_moved);
+                }
+            }
+        }
+    }
+
     /// The held skip's cinematic row (`D1_AH_SCRIPTS_SKIP_STOP`).
     fn skip_key(&self) -> Option<RowKey> {
         let (_, (bundle, type_index), _) = self.pending_skip.as_ref()?;
@@ -2652,6 +2696,9 @@ impl ScriptBridge {
     fn arrived(&mut self, region: u32, now: Instant, how: &str) {
         let cushion = self.config.arrival_cushion;
         let Some(run) = self.run.as_mut() else { return };
+        if run.host_moved == Some(region) {
+            run.move_reached = true;
+        }
         run.arrival = Some(Arrival::Cushion { region, until: now + cushion });
         tracing::info!(
             "script bridge: arrival in slice set {region} ({how}); its list goes out in full again, the script clock runs in {:.0} s",
@@ -2703,23 +2750,23 @@ impl ScriptBridge {
                     let region = index & 0x3FF;
                     if !matches!(hash, 0 | 0x811C_9DC5) && region != 0x3FF {
                         if let Some(run) = self.run.as_mut() {
-                            run.current_slice = Some(region);
                             run.reported_slice = Some(region);
-                            run.believed_slice = Some(region);
-                            if run.host_moved.is_some_and(|m| m != region) {
-                                run.host_moved = None;
-                                run.cine_set = None;
+                            // The set the client is leaving for the host's move target is not where
+                            // the host believes it is: that stays the target (review of cx180e's fix).
+                            if host_move_report(run.host_moved, run.move_reached, region) != MoveReport::Leaving
+                                || run.host_moved.is_none()
+                            {
+                                run.current_slice = Some(region);
+                                run.believed_slice = Some(region);
                             }
+                            run.left_host_move(region);
                         }
                         self.activate_slice(region, now);
                     } else if region != 0x3FF {
                         // A walked-into set reports the empty-name hash (gh62): the client left the
                         // host's last move target, so that set is no longer a cinematic exit.
                         if let Some(run) = self.run.as_mut() {
-                            if run.host_moved.is_some_and(|m| m != region) {
-                                run.host_moved = None;
-                                run.cine_set = None;
-                            }
+                            run.left_host_move(region);
                         }
                         // A public start slice set reports the empty-name hash (run rst7): the knob's
                         // start relist still goes out; nothing else about the report changes.
@@ -3038,6 +3085,7 @@ impl ScriptBridge {
             start_held_logged: false,
             believed_slice: self.served_start.or(start),
             host_moved: None,
+            move_reached: false,
             cine_set: None,
             moved_in: None,
             phase_now: None,
@@ -3762,6 +3810,7 @@ impl ScriptBridge {
                         run.lifetime_state = 3;
                         run.lifetime_unsent = true;
                         run.host_moved = None;
+                        run.move_reached = false;
                         run.moved_in = None;
                         run.cine_set = None;
                     }
@@ -3928,6 +3977,17 @@ impl ScriptBridge {
                 run.phase_now = Some(index);
                 let here = run.current_slice.or(run.believed_slice);
                 let walked = region.zip(here).filter(|&(r, c)| r != c && r >> 3 != c >> 3);
+                if let Some((r, c)) = walked {
+                    if self.config.cine_exit_move
+                        && !intro_exit_move(self.config.intro_exit_move, index, c, run.activity.start, r)
+                        && !cine_exit_move(true, run.activity.end == EndKind::Gameplay, run.cine_set, c, r)
+                    {
+                        tracing::info!(
+                            "script bridge: phase {index}: no cinematic exit from {c} to {r}: armed set {:?}, activity end {:?} (D1_AH_SCRIPTS_CINE_EXIT_MOVE)",
+                            run.cine_set, run.activity.end
+                        );
+                    }
+                }
                 let walked = match walked {
                     Some((r, c)) if self.config.force_phase_teleport => {
                         tracing::warn!(
@@ -3961,6 +4021,7 @@ impl ScriptBridge {
                     Some(r) => {
                         run.believed_slice = Some(r);
                         run.host_moved = Some(r);
+                        run.move_reached = false;
                         run.moved_in = Some(index);
                         self.region_out = Some(r);
                     }
@@ -4339,6 +4400,12 @@ impl ScriptBridge {
                     let here = run.current_slice.or(run.believed_slice);
                     if cine_arm(run.lifetime_state, s, here, run.host_moved, run.moved_in, run.phase_now) {
                         run.cine_set = here;
+                        tracing::info!("script bridge: cinematic hold in slice set {here:?}, the host's move of phase {:?}: the next phase may move the client out (D1_AH_SCRIPTS_CINE_EXIT_MOVE)", run.moved_in);
+                    } else if self.config.cine_exit_move && run.lifetime_state == 3 && s == 4 {
+                        tracing::info!(
+                            "script bridge: cinematic hold not armed for the exit: client in {here:?}, host moved it to {:?} in phase {:?}, phase now {:?} (D1_AH_SCRIPTS_CINE_EXIT_MOVE)",
+                            run.host_moved, run.moved_in, run.phase_now
+                        );
                     }
                     run.lifetime_state = s;
                     if let Some(at) = run.score_sent_at.filter(|_| s == 7) {
@@ -6589,6 +6656,19 @@ mod tests {
         assert!(!cine_exit_move(true, true, Some(112), 104, 96), "a set the client walked into stays a walk (F37)");
         assert!(!cine_exit_move(true, false, Some(26), 26, 88), "a cinematic-only activity (the reveal) keeps its hold");
         assert!(!cine_exit_move(true, true, Some(88), 88, 88), "already there");
+    }
+
+    /// Run cx180e (Chamber of Night, phase 3): 0.45 s after the host's move to 25, the client's
+    /// udt 21 (a 12-byte update of its slice record) still named 24 and ended the move; phase 4 (88) then fell to F37 with the
+    /// client in the black cinematic set. Only a report after the client reached the target is a
+    /// walk out of it.
+    #[test]
+    fn a_report_of_the_set_being_left_does_not_end_the_host_move() {
+        assert_eq!(host_move_report(Some(25), false, 24), MoveReport::Leaving, "cx180e: 24 before 25 is reached");
+        assert_eq!(host_move_report(Some(25), false, 25), MoveReport::Reached);
+        assert_eq!(host_move_report(Some(25), true, 25), MoveReport::Reached, "a repeated report");
+        assert_eq!(host_move_report(Some(25), true, 104), MoveReport::Left, "walked out after arriving");
+        assert_eq!(host_move_report(None, false, 24), MoveReport::Leaving, "no host move: nothing to end");
     }
 
     /// The arming of the cinematic exit (offline).
