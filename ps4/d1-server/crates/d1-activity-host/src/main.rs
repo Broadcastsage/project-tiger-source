@@ -21,8 +21,10 @@ use d1_activity_host::codec::{AhWireCodec, RawStructCodec, SchemaCodec};
 use d1_activity_host::listener::{serve, AhBind};
 use d1_activity_host::state::ActivityInstance;
 
+mod check_scripts;
+
 #[derive(Parser)]
-#[command(name = "d1-activity-host", about = "The Activity Host role for the D1 preservation lab")]
+#[command(name = "d1-activity-host", about = "The Activity Host role for the D1 preservation lab", version = concat!(env!("CARGO_PKG_VERSION"), " ", env!("BUILD_GIT_COMMIT")))]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -71,6 +73,31 @@ enum Command {
         #[arg(long)]
         verbose: bool,
     },
+    /// Load every scripted activity's scripts the way a client join does, with no client and no
+    /// socket (the deploy canary's gate). Reads the same env as `serve`: `D1_AH_SCRIPTS=1`,
+    /// `D1_AH_SCRIPTS_ACTIVITIES`, `D1_AH_WORLDS`, `D1_SCRIPTS_DIR`, `D1_SCRIPTS_DIR_FOR`. Prints
+    /// `ok <activity> <world> <n> scripts` or `FAIL <activity> <world>: <reason>` per activity, then
+    /// `checked N, failed M, skipped K`. Exit 0 only if every selected activity was checked and
+    /// none failed, 1 on any FAIL or SKIP (or any WARN with `--strict`), 2 bad usage or env or no
+    /// activity selected.
+    CheckScripts {
+        /// An activity index, or `all` (default).
+        #[arg(long)]
+        activity: Option<String>,
+        /// Sidecars to run at once.
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+        /// Wall-clock limit in seconds: when spent, no new sidecar starts and the rest print
+        /// `SKIP <activity> <world>: budget spent` (a failure); a running sidecar gets only what is left.
+        #[arg(long, default_value_t = 600)]
+        budget: u64,
+        /// Check only activities whose world is in this comma-separated list.
+        #[arg(long, value_delimiter = ',')]
+        worlds: Vec<String>,
+        /// Exit 1 on a non-fatal sidecar error (a WARN) too.
+        #[arg(long)]
+        strict: bool,
+    },
 }
 
 /// The Elimination index for the selected build. 01.29's activity table has it at 407
@@ -88,6 +115,9 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Controls => std::process::exit(d1_activity_host::controls::main()),
+        Command::CheckScripts { activity, jobs, budget, worlds, strict } => {
+            std::process::exit(check_scripts::main(&check_scripts::Options { activity, jobs, budget, worlds, strict }))
+        }
         Command::Ids => {
             for id in 0..d1_activity_host::protocol::AH_MESSAGE_COUNT as u32 {
                 println!(
