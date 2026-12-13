@@ -16,6 +16,8 @@
 #   d1-linux.sh hosted [orbit|mission1 [ACTIVITY]|tower]  the same on our servers: d1-relay + emulator, no local servers
 #   d1-linux.sh perfcheck         while the game runs (second terminal): where the time goes (needs perf)
 #   d1-linux.sh status            what is set up and what is listening
+#   d1-linux.sh store-dir [SESSION]  the folder holding the This PC Guardian for that session (the launcher's "Start over on This PC")
+#   d1-linux.sh running           exit 0 when a This PC session is running (pid file or server ports), else 1
 #   d1-linux.sh items-env         KEY=VALUE lines for tools/item_manager/item_manager.py (the launcher's Items button): D1_STAGING (this
 #                                 script's runs folder, where it finds the newest This PC run), D1_ORACLE, D1_EBOOT, D1_GAME
 #
@@ -41,6 +43,10 @@
 #                  passed on to the emulator when set (the launcher's Settings; D1_LINUX_EMU_ENV does the same by hand)
 #   D1_PLAYER_NAME the Guardian name a run signs in as (3 to 16 letters, digits, _ or -; default D1Guardian): users.json user 1000's
 #                  shadnet_npid is set to it at every start. The launcher passes the account's name for a hosted run
+#   D1_CREATE_GUARDIAN=1  on This PC the game's own character creation (race, gender, class: Titan, Hunter or Warlock, and the look) at
+#                  sign-in, until a Guardian has been created, instead of the ready-made Titan (D1_CREATE_IF_NEW of the responder's player
+#                  store; needs the profile's D1_STORE=1 and a character SOID, which the launch profiles have). The launcher's "Guardian
+#                  on This PC". The created Guardian is kept between sessions; "Start over on This PC" keeps it aside and offers creation again
 #   D1_FPS60=1     the 60 Hz engine clock client patch (ps4/patches/CUSA00219-56578-lab-orbit-60hz.xml) instead of the stock 30 Hz one: the
 #                  launcher's "Frame rate above 30 (experimental)". Off by default: above 30 the first mission's Breach -> Divide
 #                  transition has a confirmed crash (project issue 662)
@@ -444,6 +450,25 @@ diagnose() { # $1 = run folder
     } 2>&1 | tee "$1/diagnostics.txt" || true
 }
 
+# The launch profile file for a session name (orbit, mission1, a profile file or a name in ps4/profiles); shared by run and store-dir.
+pick_profile() {
+    local want="$1" profile
+    case "$want" in
+        orbit) profile="$D1_SRC/tools/launcher/session-base.env" ;;   # the launcher's Orbit tile
+        mission1) profile="$MACOS/mission1.env" ;;                      # the launcher's Mission 1 tile
+        *) profile="$want" ;;
+    esac
+    [[ -f "$profile" ]] || profile="$D1_SRC/ps4/profiles/$want"
+    [[ -f "$profile" ]] || die "no profile '$want' (orbit, mission1, or a profile file)"
+    printf '%s' "$profile"
+}
+# Resolves profile $1 into folder $2 (launch.env, server.env, ...). $3 = the server binaries' folder, $4 = the run folder (RUN).
+read_profile() {
+    python3 -I "$MACOS/d1-profile.py" "$1" "$2" REPO="$D1_SRC" FIXTURES="$D1_SRC/ps4/fixtures/56578" \
+        PROFILES="$D1_SRC/ps4/profiles" RUN="$4" BIN="$3" STAGING="$D1_DATA/staging" ROOT="$D1_DATA" \
+        TOOLS="$D1_DATA/tools" WORKSPACE="$D1_DATA" || die "the profile could not be read"
+}
+
 cmd_run() {
     need D1_GAME; need D1_SRC; need D1_EMU
     local bin; bin="$(bin_dir)"
@@ -490,17 +515,9 @@ EOF
     # The launch profile (d1-full-game.ps1's format), as Destiny.exe's Orbit session serves it, plus the
     # activity host's own knobs (Start-D1ContainedBoot.ps1 -ActivityHost). The profile's lines win.
     local want="${1:-orbit}" profile
-    case "$want" in
-        orbit) profile="$D1_SRC/tools/launcher/session-base.env" ;;   # the launcher's Orbit tile
-        mission1) profile="$MACOS/mission1.env" ;;                      # the launcher's Mission 1 tile
-        *) profile="$want" ;;
-    esac
-    [[ -f "$profile" ]] || profile="$D1_SRC/ps4/profiles/$want"
-    [[ -f "$profile" ]] || die "no profile '$want' (orbit, mission1, or a profile file)"
+    profile="$(pick_profile "$want")"
     mkdir -p "$D1_DATA/staging/sensor-cache"
-    python3 -I "$MACOS/d1-profile.py" "$profile" "$out/profile" REPO="$D1_SRC" FIXTURES="$D1_SRC/ps4/fixtures/56578" \
-        PROFILES="$D1_SRC/ps4/profiles" RUN="$out" BIN="$bin" STAGING="$D1_DATA/staging" ROOT="$D1_DATA" \
-        TOOLS="$D1_DATA/tools" WORKSPACE="$D1_DATA" || die "the profile could not be read"
+    read_profile "$profile" "$out/profile" "$bin" "$out"
     ACTIVITY="$(awk -F= '$1=="ACTIVITY"{print substr($0, index($0,"=")+1)}' "$out/profile/launch.env")"
     export D1_ACTIVITY_HOST=1 D1_AH_HOST_TOKEN=0xD1A0000000000001 D1_AH_HOST_TEXT=d1ah-d1a0000000000001 D1_AH_PORT=4110
     [[ -n "$ACTIVITY" ]] && export D1_AH_ACTIVITY="$ACTIVITY"
@@ -509,6 +526,31 @@ EOF
         [[ -n "$kv" ]] || continue; k="${kv%%=*}"; v="${kv#*=}"
         if [[ -z "$v" ]]; then unset "$k"; else export "$k=$v"; fi
     done < "$out/profile/server.env"
+    # Equipping a subclass (item manager) rebuilds the peer card's abilities with item_manager/talent_node.py; without these the
+    # server logs "subclass abilities not rebuilt (D1_TALENT_NODE_TOOL is unset)" and the old subclass's abilities stay. These are not
+    # tied to D1_CREATE_GUARDIAN: Windows This PC sets the same for every run (D1_TALENT_NODE_TOOL: tools/launcher/session-base.env:20,
+    # D1_ORACLE: tools/launcher/Start-D1Session.ps1:536; macOS mission1.env:51). Fedora has no plain `python`, and the helper reads the
+    # game's packages and the oracle like the item manager does, so D1_PYTHON and D1_PKGDIR are the Linux ways of the same setup.
+    if [[ -z "${D1_TALENT_NODE_TOOL:-}" && -f "$D1_SRC/tools/item_manager/talent_node.py" ]]; then
+        export D1_TALENT_NODE_TOOL="$D1_SRC/tools/item_manager/talent_node.py"
+    fi
+    export D1_PYTHON="${D1_PYTHON:-python3}"
+    [[ -z "${D1_ORACLE:-}" ]] && export D1_ORACLE="$(bin_dir)/d1-oracle"
+    if [[ -z "${D1_PKGDIR:-}" ]]; then
+        if [[ -d "$D1_UPDATE/packages" ]]; then export D1_PKGDIR="$D1_UPDATE/packages"
+        elif [[ -n "${D1_GAME:-}" && -d "$D1_GAME/packages" ]]; then export D1_PKGDIR="$D1_GAME/packages"; fi
+    fi
+    # The game's own character creation at sign-in (see the header): after the profile, so the profile's lines cannot turn it off
+    if [[ "${D1_CREATE_GUARDIAN:-}" == 1 ]]; then
+        export D1_CREATE_IF_NEW=1
+        # The Mission 1 session has no player store (the ready-made tutorial Guardian is served from files); creation needs the store, so
+        # that session gets the same store knobs as the Orbit session (ps4/profiles/full-game.env). Its tutorial files seed the store's
+        # first sign-on, then the created look and the class's starting kit are applied over them.
+        if [[ "$want" == mission1 ]]; then
+            export D1_STORE=1 D1_CREATION_FLAGS=content D1_STORE_CONTROL="$out/store-control.txt" D1_CHARACTER_USER_DATA=1
+            [[ -f "$D1_SRC/ps4/fixtures/56578/characters/starting-kit-retail.tsv" ]] && export D1_STARTING_KIT="$D1_SRC/ps4/fixtures/56578/characters/starting-kit-retail.tsv"
+        fi
+    fi
     env | grep -E '^D1_' | sort > "$out/server-environment.txt"
 
     install_traps
@@ -711,6 +753,12 @@ cmd_items_env() {
     need D1_SRC
     printf 'D1_STAGING=%s\nD1_ORACLE=%s\nD1_EBOOT=%s\n' "$D1_DATA/runs" "$(bin_dir)/d1-oracle" "$ELF"
     [[ -z "${D1_GAME:-}" ]] || printf 'D1_GAME=%s\n' "$D1_GAME"
+    # The oracle refuses to start without its build registry, and the item manager's talent-grid helper (a subclass's abilities, a weapon's
+    # perks) runs it: without these a subclass it gives has no talent grid ("the item has no talent grid"), so its abilities cannot follow.
+    printf 'D1_REPO=%s\nD1_BUILDS=%s\nD1_BUILD=later-56578\n' "$D1_SRC" "$D1_SRC/ps4/capture-rig/builds.json"
+    # The oracle reads the content from one packages folder: the update's (build 56578), else the game's.
+    if [[ -d "${D1_UPDATE:-}/packages" ]]; then printf 'D1_PKGDIR=%s\n' "$D1_UPDATE/packages"
+    elif [[ -n "${D1_GAME:-}" && -d "$D1_GAME/packages" ]]; then printf 'D1_PKGDIR=%s\n' "$D1_GAME/packages"; fi
     # A run that sets no D1_STORE_DIR saves Guardians where the responder defaults to on Linux (~/.d1reimagined/player-store), which is not
     # where the item manager looks without being told. A run that sets its own folder (the full-game profile) is found from its run folder.
     local newest set_dir=""
@@ -719,6 +767,34 @@ cmd_items_env() {
     if [[ -z "$set_dir" && -d "$HOME/.d1reimagined/player-store" ]]; then
         printf 'D1_STORE_DIR=%s\n' "$HOME/.d1reimagined/player-store"
     fi
+}
+
+# Where the This PC servers keep the Guardian for session $1 (orbit by default): the session's profile D1_STORE_DIR (the full-game profile
+# sets its own; an empty one unsets it), else D1_STORE_DIR of the environment, else the responder's default. The launcher's "Start over on This PC".
+cmd_store_dir() {
+    need D1_SRC
+    local tmp dir="" found=0 kv
+    tmp="$(mktemp -d)"
+    read_profile "$(pick_profile "${1:-orbit}")" "$tmp/profile" "$(bin_dir)" "$tmp" >/dev/null
+    while IFS= read -r kv; do
+        if [[ "${kv%%=*}" == D1_STORE_DIR ]]; then found=1; dir="${kv#*=}"; dir="${dir%$'\r'}"; fi
+    done < "$tmp/profile/server.env"
+    rm -rf "$tmp"
+    (( found )) || dir="${D1_STORE_DIR:-}"
+    printf '%s\n' "${dir:-$HOME/.d1reimagined/player-store}"
+}
+
+# Exit 0 when a This PC session is running, from any source (this script's pid file, or the servers' ports taken by something), else 1.
+cmd_running() {
+    local owner a p
+    if [[ -s "$PIDFILE" ]]; then
+        owner="$(head -n 1 "$PIDFILE")"
+        if [[ "$owner" =~ ^[0-9]+$ ]] && pid_is "$owner" "d1-linux.sh"; then exit 0; fi
+    fi
+    for a in "$LAB_IP" 127.0.0.1; do for p in 31313 31315 32556 4110; do
+        if port_up "$a" "$p"; then exit 0; fi
+    done; done
+    exit 1
 }
 
 cmd_status() {
@@ -748,5 +824,6 @@ case "${1:-}" in
     prepare) cmd_prepare "${2:-}" ;; net-up) cmd_net_up "${2:-}" ;; net-down) cmd_net_down ;;
     config) cmd_config ;; run) cmd_run "${2:-}" ;; hosted) cmd_hosted "${2:-orbit}" "${3:-}" ;;
     status) cmd_status ;; perfcheck) cmd_perfcheck ;; items-env) cmd_items_env ;;
-    *) sed -n '3,18p' "$0"; exit 2 ;;
+    store-dir) cmd_store_dir "${2:-}" ;; running) cmd_running ;;
+    *) sed -n '3,20p' "$0"; exit 2 ;;
 esac
