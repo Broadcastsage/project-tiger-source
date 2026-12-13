@@ -74,7 +74,7 @@ def askpass_main():
 if len(sys.argv) > 1 and sys.argv[1] == "--askpass":
     askpass_main()
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment, QRectF, QSettings, QSize, QThread, QTimer, QUrl, Qt, pyqtSignal  # noqa: E402
+from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QRectF, QSettings, QSize, QThread, QTimer, QUrl, Qt, pyqtSignal  # noqa: E402
 from PyQt6.QtGui import QColor, QDesktopServices, QFont, QGuiApplication, QKeySequence, QPainter, QShortcut  # noqa: E402
 from PyQt6.QtNetwork import QLocalServer  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
@@ -1104,11 +1104,19 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def http_open(url, accept="*/*", timeout=20):
+class _SameHostRedirect(_SafeRedirect):
+    """A redirect that stays on the host of the request (the mission status fetch)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).netloc.lower() != urllib.parse.urlsplit(req.full_url).netloc.lower():
+            raise UpdateError("the server sent the launcher to another host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def http_open(url, accept="*/*", timeout=20, same_host=False):
     if not url_allowed(url):
         raise UpdateError("that address is not allowed (https only)")
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": f"D1ReimaginedLinuxLauncher/{VERSION}"})
-    return urllib.request.build_opener(_SafeRedirect).open(req, timeout=timeout)
+    return urllib.request.build_opener(_SameHostRedirect if same_host else _SafeRedirect).open(req, timeout=timeout)
 
 
 def fetch_latest_text():
@@ -1785,6 +1793,31 @@ class UpdateCheckThread(QThread):
             self.done.emit(None, None, str(e))
         except Exception as e:                      # never let a check take the launcher down
             self.done.emit(None, None, f"{e.__class__.__name__}: {e}")
+
+
+class MissionStatusThread(QObject):
+    """The one status fetch at startup. A daemon thread, not a QThread: closing the launcher never waits for it and cannot abort on it, and
+    an answer that lands after close is dropped."""
+    done = pyqtSignal(object)                     # {index: (status, note)}, empty on any failure
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.closed = False
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        try:
+            result = parse_mission_status(fetch_mission_status_text(mission_status_url()))
+        except Exception:                           # never let it take the launcher down
+            result = {}
+        if self.closed:
+            return
+        try:
+            self.done.emit(result)
+        except RuntimeError:                        # the object is gone: the launcher closed
+            pass
 
 
 class StageThread(QThread):
@@ -2475,6 +2508,100 @@ LAB_VALUES = ("whole-assisted", "untested", "untested-stand-in-start")
 LAB_MARKERS = {"untested": "(untested)", "untested-stand-in-start": "(untested, placeholder start)"}   # whole-assisted shows nothing
 
 
+# The live status of each mission, from the project's server (the Windows launcher's d1l/mission_status.h): fetched once at startup on a
+# thread of its own (3 s at most), shown after the mission's name in place of the baked lab label. Any failure keeps the baked label; nothing
+# is cached.
+#   {"version": 1, "missions": {"168": {"status": "works|issues|broken|crash|untested", "note": "at most 100 chars", "updated": "..."}}}
+MISSION_STATUS_PATH = "/api/mission-status"
+MISSION_STATUS_URL_ENV = "D1_MISSION_STATUS_URL"  # the whole address (a test server)
+MISSION_STATUS_TIMEOUT = 3
+MISSION_STATUS_MAX_BYTES = 256 * 1024
+MISSION_STATUS_NOTE_MAX = 100
+MISSION_STATUS_WORDS = {"works": "works", "issues": "issues", "broken": "broken", "crash": "crashes", "untested": "untested"}
+
+
+def mission_status_url():
+    """D1_MISSION_STATUS_URL, else <origin of the releases address>/api/mission-status; "" when not allowed."""
+    over = os.environ.get(MISSION_STATUS_URL_ENV)
+    if over:
+        return over if url_allowed(over) else ""
+    try:
+        u = urllib.parse.urlsplit(os.environ.get(UPDATE_ENV) or UPDATE_URL)
+    except ValueError:
+        return ""
+    url = f"{u.scheme}://{u.netloc}{MISSION_STATUS_PATH}" if u.scheme and u.netloc else ""
+    return url if url_allowed(url) else ""
+
+
+def mission_char_dropped(c):
+    """Control characters (C0, DEL, C1) and the bidi and format controls that can reorder or hide text."""
+    o = ord(c)
+    return o < 0x20 or o == 0x7F or 0x80 <= o <= 0x9F or o in (0x200E, 0x200F) or 0x202A <= o <= 0x202E or 0x2066 <= o <= 0x2069
+
+
+def parse_mission_status(text):
+    """-> {index: (status, note)} for the valid entries; {} when the text is too large, not JSON, or its version is not 1. An entry with an
+    unknown status or an index that is not a decimal 1-65535 is left out. The note is plain text: control characters dropped, cut to 100."""
+    if not isinstance(text, str) or not text or len(text.encode("utf-8", "replace")) > MISSION_STATUS_MAX_BYTES:
+        return {}
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return {}
+    if not isinstance(doc, dict) or type(doc.get("version")) is not int or doc["version"] != 1 or not isinstance(doc.get("missions"), dict):
+        return {}
+    out = {}
+    for key, entry in doc["missions"].items():
+        if not re.fullmatch(r"[0-9]{1,5}", key) or not 1 <= int(key) <= 65535 or not isinstance(entry, dict):
+            continue
+        status = entry.get("status")
+        if status not in MISSION_STATUS_WORDS:
+            continue
+        note = entry.get("note")
+        note = "".join(c for c in note if not mission_char_dropped(c))[:MISSION_STATUS_NOTE_MAX] if isinstance(note, str) else ""
+        out[int(key)] = (status, note)
+    return out
+
+
+def mission_marker(lab, live):
+    """What follows a mission's name: the live label (live = (status, note) or None), else the baked one."""
+    if live:
+        status, note = live
+        word = MISSION_STATUS_WORDS.get(status)
+        if word:
+            return f"({word}: {note})" if note and status in ("issues", "broken", "crash") else f"({word})"
+    return LAB_MARKERS.get(lab, "")
+
+
+def fetch_mission_status_text(url):
+    """The document's text, or "" on any failure or when there is no answer within MISSION_STATUS_TIMEOUT seconds in all."""
+    if not url:
+        return ""
+    box = {}
+
+    def work():
+        deadline = time.monotonic() + MISSION_STATUS_TIMEOUT
+        try:
+            with http_open(url, "application/json", MISSION_STATUS_TIMEOUT, same_host=True) as r:
+                data = b""
+                while len(data) <= MISSION_STATUS_MAX_BYTES:
+                    if time.monotonic() > deadline:
+                        return
+                    chunk = r.read(8192)
+                    if not chunk:
+                        break
+                    data += chunk
+                if len(data) <= MISSION_STATUS_MAX_BYTES:
+                    box["text"] = data.decode("utf-8")
+        except Exception:
+            pass
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(MISSION_STATUS_TIMEOUT)
+    return box.get("text", "") if not t.is_alive() else ""
+
+
 def read_activities(src):
     """The release's activities.tsv as [(index, kind, name, identifier, lab), ...]; a bad (incl. unknown lab) or repeated row is skipped, a missing file gives []."""
     try:
@@ -2631,6 +2758,12 @@ class Launcher(QMainWindow):
         self.update_info = None
         self.update_check_thread = None
         self.update_manual = False
+        self.mission_status = {}
+        self.mission_status_thread = None
+        if os.environ.get(KNOBS_OFF_ENV) != "1":
+            self.mission_status_thread = MissionStatusThread(self)
+            self.mission_status_thread.done.connect(self.on_mission_status)
+            self.mission_status_thread.start()
         self.pending_thread = None
         self.stage_thread = None
         self.stage_timer = QTimer(self)
@@ -3262,9 +3395,10 @@ class Launcher(QMainWindow):
                 n = QLabel(name)
                 n.setObjectName("rowtitle")
                 rl.addWidget(n)
-                marker = LAB_MARKERS.get(lab, "")
+                marker = mission_marker(lab, self.mission_status.get(index))
                 if marker:
-                    m = QLabel(marker)       # an untested row says so right after its name, in the warning style
+                    m = QLabel(marker)       # the row's status (live from the server, else baked) right after its name, in the warning style
+                    m.setTextFormat(Qt.TextFormat.PlainText)   # a note is plain text, never markup
                     m.setObjectName("warn")
                     rl.addSpacing(10)
                     rl.addWidget(m)
@@ -3281,6 +3415,19 @@ class Launcher(QMainWindow):
             self.act_list.setCurrentItem(chosen)
         self.act_note.setText(ACTIVITY_NOTE if self.activities else "This release has no activities list (tools/launcher/activities.tsv).")
         self.act_play.setEnabled(chosen is not None)
+
+    def on_mission_status(self, statuses):
+        """The fetched statuses arrived (empty: nothing changes). A list that is open is redrawn with them."""
+        if not statuses:
+            return
+        self.mission_status = statuses
+        if self.activities:
+            keep = self.act_selected()
+            self.fill_activities()
+            for i in range(self.act_list.count()):     # the redraw keeps the row the tester had picked
+                it = self.act_list.item(i)
+                if keep is not None and it.data(Qt.ItemDataRole.UserRole) == keep:
+                    self.act_list.setCurrentItem(it)
 
     def open_activities(self):
         self.fill_activities()
@@ -4308,6 +4455,8 @@ class Launcher(QMainWindow):
         self.stop_items()
         if self.acct_thread is not None:
             self.acct_thread.wait(3000)
+        if self.mission_status_thread is not None:
+            self.mission_status_thread.closed = True
         if self.stage_thread is not None:
             self.stage_thread.stop = True
         for t in (self.update_check_thread, self.pending_thread, self.stage_thread):
