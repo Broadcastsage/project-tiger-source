@@ -28,16 +28,51 @@ jobs:
           - { runner: macos-26, arch: arm64 }          # Apple Silicon; macos-14 is retired
           - { runner: macos-15-intel, arch: x86_64 }   # Intel
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60   # a Homebrew source build must fail fast, not run for hours
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
       - uses: actions/checkout@v7
         with: { ref: "${{ inputs.release_tag }}" }
+      - name: protoc (Intel)
+        # Homebrew has no protobuf bottle for macos-15-intel either; take protobuf's own prebuilt protoc.
+        if: matrix.arch == 'x86_64'
+        uses: arduino/setup-protoc@v3
+        with: { repo-token: "${{ secrets.GITHUB_TOKEN }}" }
       - name: Tools
-        # protoc for shadnet-proto; cmake, ninja, pkg-config and libclang for d1-oracle's unicorn-engine (bindgen + QEMU)
+        # protoc for shadnet-proto; cmake, ninja, pkg-config and libclang for d1-oracle's unicorn-engine (bindgen + QEMU).
+        # Intel: Homebrew has no bottles on macos-15-intel, so `brew install llvm` compiled LLVM from source (hours) and then failed
+        # relinking python. Install only what is missing, never upgrade or relink, and take libclang from the Command Line Tools.
+        env:
+          ARCH: ${{ matrix.arch }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
         run: |
-          brew install protobuf cmake ninja pkg-config llvm
-          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+          if [ "$ARCH" = arm64 ]; then
+            brew install protobuf cmake ninja pkg-config llvm
+            echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+          else
+            # cmake and ninja from PyPI wheels (Intel wheels exist; Homebrew would build from source)
+            missing=""
+            for t in cmake ninja; do command -v "$t" > /dev/null 2>&1 || missing="$missing $t"; done
+            if [ -n "$missing" ]; then
+              python3 -m pip install --user --break-system-packages $missing
+              echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
+              export PATH="$(python3 -m site --user-base)/bin:$PATH"
+            fi
+            command -v pkg-config > /dev/null 2>&1 || brew install --force-bottle pkgconf
+            dev="$(xcode-select -p)"
+            lib=""
+            for d in "$dev/usr/lib" "$dev/Toolchains/XcodeDefault.xctoolchain/usr/lib" /Library/Developer/CommandLineTools/usr/lib; do
+              if [ -f "$d/libclang.dylib" ]; then lib="$d"; break; fi
+            done
+            test -n "$lib" || { echo "::error::no libclang.dylib under $dev or the Command Line Tools"; exit 1; }
+            echo "LIBCLANG_PATH=$lib" >> "$GITHUB_ENV"
+            echo "libclang: $lib"; clang --version | head -n 1; protoc --version; cmake --version | head -n 1; ninja --version
+          fi
       - uses: dtolnay/rust-toolchain@stable
       - name: Build the servers
         working-directory: ps4/d1-server
