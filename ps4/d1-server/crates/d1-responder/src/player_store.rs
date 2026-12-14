@@ -2289,7 +2289,7 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
     let list = grant_list_for_class(&peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES], &list, class);
     peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
-    write_card_level(&mut char_obj, store_level(&s));
+    write_card_level(&mut char_obj, store_level(&s), store_gear_light(&s));
     char_obj
         .get_mut(CHARACTER_EQUIPMENT_AT..CHARACTER_EQUIPMENT_AT + EQUIPMENT_BYTES)
         .ok_or_else(|| anyhow::anyhow!("the character object is short"))?
@@ -2769,16 +2769,16 @@ fn character_or_derived(s: &Store, oracle: &str) -> anyhow::Result<(Vec<u8>, boo
     let soid = s.character_soid();
     anyhow::ensure!(soid != 0, "no stored character object, and no store character to derive one for");
     let cards: Vec<(String, Vec<u8>)> = s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect();
-    select_card_from_cards(oracle, soid, &cards, store_level(s))
+    select_card_from_cards(oracle, soid, &cards, store_level(s), store_gear_light(s))
         .map(|c| (c, false))
         .ok_or_else(|| anyhow::anyhow!("no stored character object, and none derived from the f0t1 card"))
 }
 
-/// The character object's level (u32 at +0x68, f32 at +0x70, as [`set_card_level`] writes it).
-fn write_card_level(char_obj: &mut [u8], level: Option<u32>) {
+/// The character object's level (u32 at +0x68, effective rating f32 at +0x70).
+fn write_card_level(char_obj: &mut [u8], level: Option<u32>, light: Option<u32>) {
     if let (Some(l), Some(w)) = (level, char_obj.get_mut(0x68..0x74)) {
         w[..4].copy_from_slice(&l.to_le_bytes());
-        w[8..12].copy_from_slice(&(l as f32).to_le_bytes());
+        w[8..12].copy_from_slice(&effective_rating(l, light).to_le_bytes());
     }
 }
 
@@ -2905,7 +2905,7 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     let (level, light) = m.lock().ok().map(|s| (store_level(&s), store_gear_light(&s))).unwrap_or((None, None));
     write_peer_level(&mut peer_obj, level, light);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
-    write_card_level(&mut char_obj, level);
+    write_card_level(&mut char_obj, level, light);
     let p = PEER_EQUIPMENT_AT + 64 * index;
     let c = CHARACTER_EQUIPMENT_AT + 64 * index;
     anyhow::ensure!(peer_obj.len() >= p + 64 && char_obj.len() >= c + 64, "the stored objects are short");
@@ -4826,13 +4826,24 @@ fn gear_light(profile: &[u8], element: impl Fn(u64) -> Option<Vec<u8>>) -> Optio
 /// The item element tag (`0x80801732`), for the native codec.
 const ITEM_ELEMENT_TAG: u32 = 0x8080_1732;
 
-/// Write `level` into a decoded peer view (u32 at +0x30, f32 at +0x38), and `light` at
-/// [`PEER_LIGHT_AT`], so a peer card re-encoded for a push carries the store character's own values
-/// even before [`cards_following_level`] ran.
+/// Effective combat rating (peer `+0x38` f32 / character `+0x70` f32): max of character level and
+/// the exported 56578 Light-curve level ([`crate::content::level_for_light`], e.g. 200 -> 40.0,
+/// 260 -> 46.0, 400 -> 60.0) so Light-gated Director activities do not report "Impossible".
+fn effective_rating(level: u32, light: Option<u32>) -> f32 {
+    let base = level as f32;
+    match light.and_then(crate::content::level_for_light) {
+        Some(from_light) => base.max(from_light),
+        None => base,
+    }
+}
+
+/// Write `level` into a decoded peer view (u32 at +0x30, effective rating f32 at +0x38), and
+/// `light` at [`PEER_LIGHT_AT`], so a peer card re-encoded for a push carries the store
+/// character's own values even before [`cards_following_level`] ran.
 fn write_peer_level(obj: &mut [u8], level: Option<u32>, light: Option<u32>) {
     if let (Some(l), Some(w)) = (level, obj.get_mut(0x30..0x3C)) {
         w[..4].copy_from_slice(&l.to_le_bytes());
-        w[8..12].copy_from_slice(&(l as f32).to_le_bytes());
+        w[8..12].copy_from_slice(&effective_rating(l, light).to_le_bytes());
     }
     if let (Some(l), Some(w)) = (light, obj.get_mut(PEER_LIGHT_AT..PEER_LIGHT_AT + 4)) {
         w.copy_from_slice(&l.to_le_bytes());
@@ -4879,7 +4890,7 @@ fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32, light: 
     let before = obj.clone();
     obj[at..at + 4].copy_from_slice(&level.to_le_bytes());
     if let Some(f) = float_at {
-        obj[f..f + 4].copy_from_slice(&(level as f32).to_le_bytes());
+        obj[f..f + 4].copy_from_slice(&effective_rating(level, light).to_le_bytes());
     }
     if let Some(l) = light {
         obj[light_at..light_at + 4].copy_from_slice(&l.to_le_bytes());
@@ -5128,7 +5139,7 @@ fn own_peer_card(soid: u64, cards: &[(String, Vec<u8>)]) -> Option<&(String, Vec
 /// and, with `level`, carries that level (u32 at +0x68, f32 at +0x70: the peer's +0x30/+0x38 re-laid,
 /// the fields [`set_card_level`] writes). None, with a warning naming why, when there is no such card
 /// or a step fails.
-fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)], level: Option<u32>) -> Option<Vec<u8>> {
+fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)], level: Option<u32>, light: Option<u32>) -> Option<Vec<u8>> {
     let Some((name, payload)) = own_peer_card(soid, cards) else {
         let n = cards.iter().filter(|(n, _)| n.starts_with("f0t1-")).count();
         tracing::warn!("      ⛔ character select: no peer card for {soid:#x} ({n} f0t1 card(s), none named for it); the 3/1 card stays as it was");
@@ -5146,7 +5157,7 @@ fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)], 
         card[..8].copy_from_slice(&soid.to_le_bytes());
         if let Some(l) = level {
             card[0x68..0x6C].copy_from_slice(&l.to_le_bytes());
-            card[0x70..0x74].copy_from_slice(&(l as f32).to_le_bytes());
+            card[0x70..0x74].copy_from_slice(&effective_rating(l, light).to_le_bytes());
         }
         Ok(crate::vendor::encode(oracle, SELECT_CARD_TAG, &card, &crate::vendor::unique_name("select-card"))?.0)
     };
@@ -5174,10 +5185,13 @@ pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
         tracing::warn!("      ⛔ character select: the store's character is {soid:#x} but family 3 is served for {serving:#x}; the 3/1 card stays as it was");
         return None;
     }
-    let level = view(|s| s.chr().summary.as_ref().map(|m| m.level)
-        .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))).flatten();
+    let (level, light) = view(|s| (
+        s.chr().summary.as_ref().map(|m| m.level)
+            .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0))),
+        store_gear_light(s),
+    )).unwrap_or((None, None));
     let cards = roster_cards_as_stored()?;
-    select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards, level)
+    select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards, level, light)
 }
 
 /// Decode `payload` with the client's codec off the caller's task, then adopt it.
@@ -5811,21 +5825,19 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
 fn set_card_level(level: u32) -> anyhow::Result<String> {
     let m = global().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
     let oracle = crate::vendor::oracle_path();
-    let (peer_at, peer, key, (character, stored)) = {
+    let (peer_at, peer, key, (character, stored), light) = {
         let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         let peer_at = s.chr().roster.iter().position(|c| c.name.starts_with("f0t1-"))
             .ok_or_else(|| anyhow::anyhow!("no stored peer card"))?;
         let card = &s.chr().roster[peer_at];
         let key = card.name.trim_end_matches(".bin").rsplit('-').next()
             .and_then(|k| u64::from_str_radix(k, 16).ok()).ok_or_else(|| anyhow::anyhow!("peer card has no key"))?;
-        (peer_at, card.payload.clone(), key, character_or_derived(&s, &oracle)?)
+        (peer_at, card.payload.clone(), key, character_or_derived(&s, &oracle)?, store_gear_light(&s))
     };
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
-    for (o, at) in [(&mut peer_obj, 0x30usize), (&mut char_obj, 0x68usize)] {
-        o[at..at + 4].copy_from_slice(&level.to_le_bytes());
-        o[at + 8..at + 12].copy_from_slice(&(level as f32).to_le_bytes());
-    }
+    write_peer_level(&mut peer_obj, Some(level), light);
+    write_card_level(&mut char_obj, Some(level), light);
     let (peer, _) = crate::vendor::encode(&oracle, PEER_TAG, &peer_obj, &crate::vendor::unique_name("level"))?;
     let (character, _) = crate::vendor::encode(&oracle, CARD_TAG, &char_obj, &crate::vendor::unique_name("level"))?;
     remember_decoded(PEER_TAG, &peer, &peer_obj);
@@ -7186,9 +7198,9 @@ mod tests {
         let two = vec![card("f0t1-0000000000000501.bin"), card("f0t1-0000000000000502.bin")];
         assert!(own_peer_card(0x101, &two).is_none(), "several, none named for it");
         assert_eq!(own_peer_card(0x502, &two).unwrap().0, "f0t1-0000000000000502.bin", "the one named for it");
-        assert!(select_card_from_cards("unused", 0x501, &[], None).is_none());
+        assert!(select_card_from_cards("unused", 0x501, &[], None, None).is_none());
         let junk = vec![card("f0t1-0000000000000501.bin")];
-        assert!(select_card_from_cards("unused", 0x501, &junk, None).is_none(), "an undecodable card");
+        assert!(select_card_from_cards("unused", 0x501, &junk, None, None).is_none(), "an undecodable card");
     }
 
     /// The fixture's f0t1 card becomes a 3/1 card whose decoded class/race/gender are the peer's.
@@ -7209,7 +7221,7 @@ mod tests {
         // of the game: every value below is compared with what the same card decodes to.
         assert_eq!(soid, 0xD100_0000_0000_0501);
         let cards = vec![(name.to_string(), f0)];
-        let payload = select_card_from_cards("unused: native codec", soid, &cards, None).expect("derived");
+        let payload = select_card_from_cards("unused: native codec", soid, &cards, None, None).expect("derived");
         let card = decode(SELECT_CARD_TAG, &payload);
         assert_eq!(card.len(), SELECT_CARD_STRUCT);
         assert_eq!([card[8], card[9], card[0xA]], [peer[8], peer[9], peer[0xA]], "race, gender, class");
@@ -7221,7 +7233,7 @@ mod tests {
         // its own SOID, with the store's level written where the level moved to (+0x68 u32, +0x70 f32);
         // identity and emblem slot unchanged.
         const STORE_CHARACTER: u64 = 0xD100_0000_0000_0101;
-        let payload = select_card_from_cards("unused: native codec", STORE_CHARACTER, &cards, Some(1)).expect("derived");
+        let payload = select_card_from_cards("unused: native codec", STORE_CHARACTER, &cards, Some(1), None).expect("derived");
         let own = decode(SELECT_CARD_TAG, &payload);
         assert_eq!(u64::from_le_bytes(own[..8].try_into().unwrap()), STORE_CHARACTER);
         assert_eq!(own[8..0x30], card[8..0x30]);
@@ -8905,6 +8917,85 @@ content_index	stats
             let (seen, _) = rebuild_round();
             assert!(finish_rebuild_round(seen));
         });
+    }
+
+    #[test]
+    fn effective_rating_and_card_levels_follow_exported_light_curve() {
+        assert!((effective_rating(40, None) - 40.0).abs() < 1e-4);
+        assert!((effective_rating(40, Some(180)) - 40.0).abs() < 1e-4, "below level 40 Light stays at character level");
+        assert!((effective_rating(40, Some(200)) - 40.0).abs() < 1e-4);
+        assert!((effective_rating(40, Some(260)) - 46.0).abs() < 1e-4, "260 Light boundary");
+        assert!((effective_rating(40, Some(400)) - 60.0).abs() < 1e-4, "400 Light cap");
+
+        let mut peer = vec![0u8; PEER_LIGHT_AT + 4];
+        write_peer_level(&mut peer, Some(40), Some(400));
+        assert_eq!(u32::from_le_bytes(peer[0x30..0x34].try_into().unwrap()), 40);
+        assert!((f32::from_le_bytes(peer[0x38..0x3C].try_into().unwrap()) - 60.0).abs() < 1e-4);
+        assert_eq!(u32::from_le_bytes(peer[PEER_LIGHT_AT..PEER_LIGHT_AT + 4].try_into().unwrap()), 400);
+
+        let mut card = vec![0u8; 0x80];
+        write_card_level(&mut card, Some(40), Some(260));
+        assert_eq!(u32::from_le_bytes(card[0x68..0x6C].try_into().unwrap()), 40);
+        assert!((f32::from_le_bytes(card[0x70..0x74].try_into().unwrap()) - 46.0).abs() < 1e-4);
+
+        // With D1_LIGHT_FROM_GEAR unset, store_gear_light returns None so cards keep plain level.
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = std::env::var_os("D1_LIGHT_FROM_GEAR");
+        std::env::remove_var("D1_LIGHT_FROM_GEAR");
+        let d = tempdir("light-knob-off");
+        let s = open(&d.0, &lab_sources());
+        assert_eq!(store_gear_light(&s), None);
+        let mut plain_card = vec![0u8; 0x80];
+        write_card_level(&mut plain_card, Some(40), store_gear_light(&s));
+        assert!((f32::from_le_bytes(plain_card[0x70..0x74].try_into().unwrap()) - 40.0).abs() < 1e-4);
+        match saved {
+            Some(v) => std::env::set_var("D1_LIGHT_FROM_GEAR", v),
+            None => std::env::remove_var("D1_LIGHT_FROM_GEAR"),
+        }
+    }
+
+    /// `select_card_from_cards` writes the curve-derived rating at +0x70 when Light is supplied,
+    /// and keeps the plain level when `D1_LIGHT_FROM_GEAR` is off (`store_gear_light` -> `None`).
+    #[test]
+    fn select_card_from_cards_applies_light_curve_rating_and_respects_knob() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = std::env::var_os("D1_LIGHT_FROM_GEAR");
+        let name = "f0t1-d100000000000501.bin";
+        let f0 = std::fs::read(fixtures().join("characters/rosters-f0-tutorial").join(name)).unwrap();
+        let decode = |tag: &str, p: &[u8]| d1_rsat::decode(u32::from_str_radix(&tag[2..], 16).unwrap(), p).expect("native decode").object;
+        let cards = vec![(name.to_string(), f0)];
+        const STORE_CHARACTER: u64 = 0xD100_0000_0000_0101;
+
+        // With Light supplied (D1_LIGHT_FROM_GEAR=1 path): +0x68 stays 40, +0x70 becomes 60.0 (400 Light) / 46.0 (260 Light).
+        let payload_400 = select_card_from_cards("unused: native codec", STORE_CHARACTER, &cards, Some(40), Some(400)).expect("derived 400");
+        let card_400 = decode(SELECT_CARD_TAG, &payload_400);
+        assert_eq!(u32::from_le_bytes(card_400[0x68..0x6C].try_into().unwrap()), 40);
+        assert!((f32::from_le_bytes(card_400[0x70..0x74].try_into().unwrap()) - 60.0).abs() < 1e-4);
+
+        let payload_260 = select_card_from_cards("unused: native codec", STORE_CHARACTER, &cards, Some(40), Some(260)).expect("derived 260");
+        let card_260 = decode(SELECT_CARD_TAG, &payload_260);
+        assert_eq!(u32::from_le_bytes(card_260[0x68..0x6C].try_into().unwrap()), 40);
+        assert!((f32::from_le_bytes(card_260[0x70..0x74].try_into().unwrap()) - 46.0).abs() < 1e-4);
+
+        // With D1_LIGHT_FROM_GEAR off: store_gear_light yields None, so +0x70 stays at plain level 40.0.
+        std::env::remove_var("D1_LIGHT_FROM_GEAR");
+        let d = tempdir("select-card-knob-off");
+        let s = open(&d.0, &lab_sources());
+        let light_off = store_gear_light(&s);
+        assert_eq!(light_off, None);
+        let payload_off = select_card_from_cards("unused: native codec", STORE_CHARACTER, &cards, Some(40), light_off).expect("derived off");
+        let card_off = decode(SELECT_CARD_TAG, &payload_off);
+        assert_eq!(u32::from_le_bytes(card_off[0x68..0x6C].try_into().unwrap()), 40);
+        assert!((f32::from_le_bytes(card_off[0x70..0x74].try_into().unwrap()) - 40.0).abs() < 1e-4);
+
+        match saved {
+            Some(v) => std::env::set_var("D1_LIGHT_FROM_GEAR", v),
+            None => std::env::remove_var("D1_LIGHT_FROM_GEAR"),
+        }
     }
 
     /// The peer view's gear follows the created class: the kit's items land in the entries their
