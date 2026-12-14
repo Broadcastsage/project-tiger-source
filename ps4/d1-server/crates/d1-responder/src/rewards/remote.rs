@@ -611,7 +611,7 @@ pub fn execute_with(store: &mut dyn PlayerStore, cmd: &GrantCommand, index: &dyn
         a.element_template = template.map(<[u8]>::to_vec);
         restore_overlay(&mut a, own, &kept);
         a.deliver_kept_stacks();
-        let g = match &cmd.item {
+        let mut g = match &cmd.item {
             Some(NamedItem::Hash(h)) => super::loot::grant_item(&mut a, own, *h, cmd.seed)?,
             Some(NamedItem::List(items)) => place_items(&mut a, own, items, cmd.outcome == GrantOutcome::Completed, cmd.seed),
             Some(NamedItem::TutorialSpecial) => {
@@ -621,6 +621,76 @@ pub fn execute_with(store: &mut dyn PlayerStore, cmd: &GrantCommand, index: &dyn
             }
             None => super::grant_activity_rewards(&mut a, own, cmd.activity_hash, &outcome)?,
         };
+        // Opt-in (`D1_MISSION1_SHIP_GRANT=1`, default off): award Arcadia Class Jumpship
+        // (hash 2390487995 / 0x8e7bf3bb, bucket 284967655) once per character on A Guardian Rises
+        // (`0x6e0dae89`) completion. Fails closed if any existing store item cannot be decoded so
+        // an unreadable element never causes a duplicate grant, and skips if the post-game watch
+        // fixture SOID (`0xd1000000000003f1`) is already present.
+        const ARCADIA_CLASS_JUMPSHIP: u32 = 2390487995;
+        const POSTGAME_WATCH_ARCADIA_SOID: u64 = 0xD100_0000_0000_03F1;
+        if super::mission1_ship_grant_enabled()
+            && cmd.item.is_none()
+            && cmd.activity_hash == 0x6e0dae89
+            && outcome.completed
+        {
+            match crate::content::item_index(ARCADIA_CLASS_JUMPSHIP) {
+                None => {
+                    tracing::warn!("mission1 ship grant: Arcadia ({ARCADIA_CLASS_JUMPSHIP}) has no content index; skipping");
+                }
+                Some(ship_ci) => {
+                    let mut skip = a
+                        .overlay
+                        .instances
+                        .values()
+                        .any(|inst| inst.item_hash == ARCADIA_CLASS_JUMPSHIP);
+                    if !skip {
+                        for it in a.store.items() {
+                            if it.soid == POSTGAME_WATCH_ARCADIA_SOID {
+                                skip = true;
+                                break;
+                            }
+                            let ci = if it.element.len() == super::item_instance::ELEMENT_BYTES {
+                                Ok(u16::from_le_bytes([it.element[0x24], it.element[0x25]]))
+                            } else {
+                                d1_rsat::decode(0x8080_1732, &it.element)
+                                    .map_err(anyhow::Error::from)
+                                    .and_then(|dec| {
+                                    if dec.object.len() >= 0x26 {
+                                        Ok(u16::from_le_bytes([dec.object[0x24], dec.object[0x25]]))
+                                    } else {
+                                        Err(anyhow::anyhow!("decoded element too short ({} B)", dec.object.len()))
+                                    }
+                                })
+                            };
+                            match ci {
+                                Ok(c) if c == ship_ci => {
+                                    skip = true;
+                                    break;
+                                }
+                                Ok(_) => {}
+                                Err(err) => {
+                                    tracing::warn!(
+                                        "mission1 ship grant: cannot decode existing item {:#x} ({err:#}); skipping grant to avoid duplicates",
+                                        it.soid
+                                    );
+                                    skip = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if !skip {
+                        match super::loot::grant_item(&mut a, own, ARCADIA_CLASS_JUMPSHIP, cmd.seed) {
+                            Ok(ship) => {
+                                g.items.extend(ship.items);
+                                g.rules.extend(ship.rules);
+                            }
+                            Err(err) => tracing::warn!("mission1 ship grant: the Arcadia grant failed ({err:#}); no ship given"),
+                        }
+                    }
+                }
+            }
+        }
         a.finish(&format!("rewards: {line}"))?;
         (g, a.notes.clone(), overlay_attributes(&a, own), a.delivered.clone())
     };
@@ -1173,5 +1243,117 @@ mod tests {
         let counters = s.character_attribute(ATTR_COUNTERS).and_then(Value::as_array).cloned().unwrap();
         let used = counters.iter().find(|r| r[1].as_str().is_some_and(|k| k.ends_with(".bonus"))).and_then(|r| r[4].as_u64());
         assert_eq!(used, Some(u64::from(limit)), "the counter stops at the limit and is kept");
+    }
+
+    #[test]
+    fn mission1_completion_grants_arcadia_ship_once_across_repeat_and_existing_save() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = std::env::var_os("D1_MISSION1_SHIP_GRANT");
+        const ARCADIA: u32 = 2390487995;
+        let ship_ci = crate::content::item_index(ARCADIA).expect("Arcadia Class Jumpship content index");
+        let tpl = fixture("vendor-item-template.obj");
+
+        let make_cmd = |me, outcome| GrantCommand {
+            target: GrantTarget::Key(me),
+            activity_hash: 0x6e0dae89,
+            outcome,
+            page: None,
+            engrams: false,
+            seed: Some(11),
+            source: Some("mission:a-guardian-rises".into()),
+            reputation: Vec::new(),
+            item: None,
+        };
+
+        // 0. Default off: D1_MISSION1_SHIP_GRANT unset grants nothing.
+        std::env::remove_var("D1_MISSION1_SHIP_GRANT");
+        {
+            let mut s_off = lab_store_with_profile();
+            let me = s_off.identity().character;
+            let index = ResponderIndex::from_slots(&s_off.record.account.slots);
+            let off = execute_with(&mut s_off, &make_cmd(me, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+            assert_eq!(off.items, 0, "default-off knob must not grant Arcadia");
+        }
+
+        // Enable opt-in knob for the remaining cases.
+        std::env::set_var("D1_MISSION1_SHIP_GRANT", "1");
+
+        // 1. Fresh character: incomplete grants nothing; first completion grants exactly one ship;
+        //    repeat completion grants zero additional ships.
+        let mut s = lab_store_with_profile();
+        let me = s.identity().character;
+        let index = ResponderIndex::from_slots(&s.record.account.slots);
+        let inc = execute_with(&mut s, &make_cmd(me, GrantOutcome::Incomplete), &index, 0, false, Some(&tpl)).unwrap();
+        assert_eq!(inc.items, 0, "incomplete Mission 1 must not grant Arcadia");
+        assert!(inc.delivered.is_empty());
+
+        let first = execute_with(&mut s, &make_cmd(me, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+        assert_eq!(first.items, 1, "first Mission 1 completion grants Arcadia once");
+        assert_eq!(first.delivered.len(), 1, "Arcadia delivered into Ships bucket");
+        assert!(s.chr().profile_stale);
+
+        let repeat = execute_with(&mut s, &make_cmd(me, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+        assert_eq!(repeat.items, 0, "repeat Mission 1 completion must not grant a duplicate Arcadia");
+        assert!(repeat.delivered.is_empty());
+
+        // 2. Existing save that already owns Arcadia (decoded 184B element): 0 duplicate grants.
+        let mut s_raw = lab_store_with_profile();
+        let me_raw = s_raw.identity().character;
+        let mut ship_el = tpl.clone();
+        ship_el[0..8].copy_from_slice(&0xD100_0000_0000_0777u64.to_le_bytes());
+        ship_el[0x24..0x26].copy_from_slice(&ship_ci.to_le_bytes());
+        s_raw.chr_mut().items.push(crate::player_store::Item {
+            soid: 0xD100_0000_0000_0777,
+            element: ship_el,
+            attributes: Default::default(),
+        });
+        let again_raw = execute_with(&mut s_raw, &make_cmd(me_raw, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+        assert_eq!(again_raw.items, 0, "existing save with decoded Arcadia must not get a second ship");
+
+        // 3. Existing save carrying d1-agr-postgame-watch.ps1's Arcadia SOID: 0 duplicate grants.
+        let mut s_watch = lab_store_with_profile();
+        let me_watch = s_watch.identity().character;
+        s_watch.chr_mut().items.push(crate::player_store::Item {
+            soid: 0xD100_0000_0000_03F1,
+            element: vec![0xDE, 0xAD],
+            attributes: Default::default(),
+        });
+        let again_watch = execute_with(&mut s_watch, &make_cmd(me_watch, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+        assert_eq!(again_watch.items, 0, "existing save with postgame-watch Arcadia SOID must not get a second ship");
+
+        // 4. Existing save with an undecodable wire item: fail closed (log and skip grant).
+        let mut s_bad = lab_store_with_profile();
+        let me_bad = s_bad.identity().character;
+        s_bad.chr_mut().items.push(crate::player_store::Item {
+            soid: 0xD100_0000_0000_0779,
+            element: vec![0xFF, 0x00, 0xAA],
+            attributes: Default::default(),
+        });
+        let bad_res = execute_with(&mut s_bad, &make_cmd(me_bad, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+        assert_eq!(bad_res.items, 0, "undecodable store item must skip grant rather than risking a duplicate");
+
+        // 5. Existing save with wire-encoded RSAT element (when D1_EBOOT is available): 0 duplicate grants.
+        if std::env::var_os("D1_EBOOT").is_some_and(|p| std::path::Path::new(&p).is_file()) {
+            let mut clean = vec![0u8; crate::rewards::item_instance::ELEMENT_BYTES];
+            clean[0..8].copy_from_slice(&0xD100_0000_0000_0778u64.to_le_bytes());
+            clean[0x24..0x26].copy_from_slice(&ship_ci.to_le_bytes());
+            clean[0x44..0x46].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            clean[0x58..0x5A].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            let wire = d1_rsat::encode(0x8080_1732, &clean).unwrap().payload;
+            let mut s_wire = lab_store_with_profile();
+            let me_wire = s_wire.identity().character;
+            s_wire.chr_mut().items.push(crate::player_store::Item {
+                soid: 0xD100_0000_0000_0778,
+                element: wire,
+                attributes: Default::default(),
+            });
+            let again_wire = execute_with(&mut s_wire, &make_cmd(me_wire, GrantOutcome::Completed), &index, 0, false, Some(&tpl)).unwrap();
+            assert_eq!(again_wire.items, 0, "existing save with wire-encoded Arcadia must not get a second ship");
+        }
+
+        match saved {
+            Some(v) => std::env::set_var("D1_MISSION1_SHIP_GRANT", v),
+            None => std::env::remove_var("D1_MISSION1_SHIP_GRANT"),
+        }
     }
 }
