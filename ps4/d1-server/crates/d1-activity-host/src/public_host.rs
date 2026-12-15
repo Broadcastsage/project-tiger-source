@@ -50,7 +50,7 @@ use crate::open_world::{
 use crate::public_events::{schedule_for, BubbleScriptBridge, EventNotice, EventResult, PublicEventRunner};
 use crate::public_registry::{InstanceKey, JoinKind, PublicRegistry};
 use crate::rows::{reshape, Row, RowKey};
-use crate::script_bridge::{public_row_links, PublicInbox, PublicInboxRef};
+use crate::script_bridge::{public_row_links, PublicInbox, PublicInboxRef, ScriptBridge};
 
 /// `join_request +0x38`: the session type (3 starts an instance, 2 joins one).
 pub const JOIN_SESSION_TYPE: usize = 0x38;
@@ -497,6 +497,18 @@ impl RegionPlan {
     }
 }
 
+/// The ambient runs of the instances in this process. Each run has its own lock, so one's sidecar
+/// traffic never holds the map; `none` names instances whose region has no ambient script (not
+/// tried again until the instance is empty and joined anew).
+#[derive(Default)]
+struct AmbientRuns {
+    runs: HashMap<u64, Arc<Mutex<ScriptBridge>>>,
+    none: BTreeSet<u64>,
+}
+
+/// `D1_AH_PUBLIC_AMBIENT`: builds the bridge an instance's ambient run uses.
+pub type AmbientFactory = Arc<dyn Fn() -> ScriptBridge + Send + Sync>;
+
 /// The services an instance's open world calls: stream A2's script bridge and stream M's rewards.
 #[derive(Clone)]
 pub struct OpenWorldServices {
@@ -556,13 +568,20 @@ pub struct PublicRows {
     /// `D1_AH_PUBLIC_GROW`: routed rows the served list did not name when they arrived; they are
     /// taken again when a grown list names them.
     unlisted: BTreeMap<RowKey, Row>,
+    /// `D1_AH_PUBLIC_AMBIENT` is on for this host: the instance's own ambient run's rows are served.
+    ambient: bool,
+    /// The inbox of the instance's ambient run (see [`ambient_route_key`]), and whether it is registered.
+    ambient_inbox: PublicInboxRef,
+    ambient_registered: bool,
+    /// Keys the mission bridge has routed here: the mission's rows win over the ambient run's.
+    mission_keys: BTreeSet<RowKey>,
     /// `D1_AH_PUBLIC_GROW` is on: park unlisted routed rows (off: they are dropped, as before).
     park: bool,
 }
 
 impl Clone for PublicRows {
     fn clone(&self) -> Self {
-        Self { on: self.on, park: self.park, ..Self::default() }
+        Self { on: self.on, park: self.park, ambient: self.ambient, ..Self::default() }
     }
 }
 
@@ -589,7 +608,19 @@ impl PublicRows {
     }
 
     fn registered(&self) -> bool {
-        self.on && self.mission_host != 0
+        (self.on && self.mission_host != 0) || self.ambient_registered
+    }
+
+    /// `D1_AH_PUBLIC_AMBIENT`: this instance (`host_id`) serves the rows its own ambient run routes
+    /// ([`ambient_route_key`]); the shape is the served list's, as for the mission's rows.
+    fn register_ambient(&mut self, host_id: u64, list: &[SensorClientRef], slot: i16) {
+        self.shape = list.iter().map(|c| (key_of(c), (c.has_a, c.has_b))).collect();
+        if self.player.is_none() {
+            self.player = Some(RowKey { group: PUBLIC_PLAYERS_GROUP, kind: crate::row_encoders::KIND_PLAYER_BUNDLE, index: slot })
+                .filter(|k| self.shape.contains_key(k));
+        }
+        public_row_links().register(crate::script_bridge::ambient_route_key(host_id), &self.ambient_inbox);
+        self.ambient_registered = true;
     }
 
     /// `D1_AH_PUBLIC_GROW`: the served list changed (grown, or back to the first one): only its rows
@@ -626,6 +657,19 @@ impl PublicRows {
             let PublicInbox { rows, flags } = &mut *i;
             (std::mem::take(rows), flags.take())
         };
+        // The instance's own ambient run's rows (never its flags: those are the mission's).
+        let ambient_rows = if self.ambient_registered {
+            std::mem::take(&mut self.ambient_inbox.lock().unwrap_or_else(|e| e.into_inner()).rows)
+        } else {
+            Vec::new()
+        };
+        // The mission's rows win on a key both name, and no lifetime record leaves the ambient run.
+        self.mission_keys.extend(rows.iter().map(|(k, _)| *k));
+        let ambient_rows: Vec<(RowKey, Row)> = ambient_rows
+            .into_iter()
+            .filter(|(k, _)| k.kind != crate::row_encoders::KIND_LIFETIME && !self.mission_keys.contains(k))
+            .collect();
+        let rows: Vec<(RowKey, Row)> = rows.into_iter().chain(ambient_rows).collect();
         let held = std::mem::take(&mut self.unlisted);
         for (key, mut row) in held.into_iter().chain(rows) {
             let Some(&(has_a, has_b)) = self.shape.get(&key) else {
@@ -740,6 +784,10 @@ pub struct PublicHost {
     /// Shared by every connection (and, later, by matchmaking).
     registry: Arc<Mutex<PublicRegistry>>,
     role: Option<HostRole>,
+    /// `D1_AH_PUBLIC_AMBIENT`: makes a bridge for an instance's ambient run ([`Self::with_ambient_scripts`]).
+    ambient: Option<AmbientFactory>,
+    /// The ambient runs, by instance host id, shared by every connection to the instance.
+    ambient_runs: Arc<Mutex<AmbientRuns>>,
     /// The joined client's identity (the registry's key), and its 8-byte key (the open world's).
     identity: crate::rewards::CharacterRef,
     character: u64,
@@ -811,6 +859,8 @@ impl PublicHost {
             selected: None,
             plans: Arc::new(HashMap::new()),
             services: None,
+            ambient: None,
+            ambient_runs: Arc::new(Mutex::new(AmbientRuns::default())),
             worlds: Arc::new(Mutex::new(HashMap::new())),
             host_id: 0,
             public_checksums: Arc::new(HashMap::new()),
@@ -998,6 +1048,22 @@ impl PublicHost {
         self.worlds.lock().ok()?.get(&self.host_id).map(f)
     }
 
+    /// `D1_AH_PUBLIC_AMBIENT`: each instance runs its region's ambient bundles' scripts
+    /// ([`ScriptBridge::start_ambient_world`]) and serves the rows they change in its own udt 5
+    /// deltas. Without this nothing changes.
+    pub fn with_ambient_scripts(mut self, make: AmbientFactory) -> Self {
+        self.ambient = Some(make);
+        self.routed.ambient = true;
+        self
+    }
+
+    /// The ambient run of this connection's instance, for tests and the log.
+    pub fn ambient_started(&self) -> Option<bool> {
+        let run = self.ambient_runs.lock().ok()?.runs.get(&self.host_id)?.clone();
+        let started = run.lock().ok()?.ambient_started();
+        started
+    }
+
     fn world_mut<R>(&self, f: impl FnOnce(&mut InstanceWorld, &OpenWorldServices) -> Result<R, String>) -> Result<R, String> {
         let services = self.services.as_ref().ok_or("no open world on this host")?;
         let mut worlds = self.worlds.lock().map_err(|e| e.to_string())?;
@@ -1013,10 +1079,12 @@ impl PublicHost {
         let Ok(mut worlds) = self.worlds.lock() else { return };
         // Stream O3: a connection that arrives later is sent only the events that end from now on.
         self.completions_seen = worlds.get(&host_id).map_or(0, |w| w.completions.len());
+        let bundles: Vec<u32> = plan.bundles.iter().map(|(h, _)| *h).collect();
+        // D1_AH_PUBLIC_AMBIENT: the instance's ambient run, started anew when the instance was emptied.
+        self.start_ambient(key, host_id, &bundles, now);
         if worlds.contains_key(&host_id) {
             return;
         }
-        let bundles: Vec<u32> = plan.bundles.iter().map(|(h, _)| *h).collect();
         if let Ok(mut b) = services.bridge.lock() {
             if let Err(e) = b.start_bundles(host_id, &bundles) {
                 tracing::warn!("⚠ public instance {host_id:#018x}: bundles not started: {e}");
@@ -1041,10 +1109,69 @@ impl PublicHost {
         worlds.insert(host_id, InstanceWorld { key, events, loot, patrol, completions: Vec::new() });
     }
 
+    /// `D1_AH_PUBLIC_AMBIENT`: start the instance's ambient run, once (a run that is up, or that
+    /// found no script, is left as it is). The shared bridge's own bundle start is not touched. A
+    /// destination with no ambient world starts nothing and says so.
+    fn start_ambient(&self, key: InstanceKey, host_id: u64, bundles: &[u32], now: Instant) {
+        let Some(make) = self.ambient.clone() else { return };
+        let InstanceKey::Bubble { destination, region } = key else { return };
+        let Some(world) = ambient_world_of(destination) else {
+            tracing::info!("public ambient: {destination:?} region {region} has no ambient world; no ambient script started (D1_AH_PUBLIC_AMBIENT)");
+            return;
+        };
+        let Some(list) = self.lists.get(&key) else {
+            tracing::info!("public ambient: region {region} has no served list; no ambient script started (D1_AH_PUBLIC_AMBIENT)");
+            return;
+        };
+        let rows = list.iter().map(Row::from_client).collect();
+        let Ok(mut runs) = self.ambient_runs.lock() else { return };
+        if runs.runs.contains_key(&host_id) || runs.none.contains(&host_id) {
+            return;
+        }
+        let mut b = make();
+        b.start_ambient_world(world, rows, bundles, host_id, &format!("{destination:?} region {region}"), now);
+        runs.runs.insert(host_id, Arc::new(Mutex::new(b)));
+    }
+
+    /// `D1_AH_PUBLIC_AMBIENT`: the last player left `host_id`: its ambient run goes (the bridge drops,
+    /// its sidecar with it and its routed rows are forgotten) and starts again at the next first join.
+    fn stop_ambient(&self, host_id: u64) {
+        let Ok(mut runs) = self.ambient_runs.lock() else { return };
+        runs.none.remove(&host_id);
+        if runs.runs.remove(&host_id).is_some() {
+            tracing::info!("public ambient: instance {host_id:#018x} is empty; its ambient run stops (D1_AH_PUBLIC_AMBIENT)");
+        }
+    }
+
     /// Advance the instance's event rotations. Called from the host's tick; any connection to the
     /// instance may call it, and a second call at the same time does nothing more.
     pub fn tick(&self, now: Instant) {
         let host = self.host_id;
+        // D1_AH_PUBLIC_AMBIENT: the ambient run's clock; its own frames are not the instance's.
+        if self.ambient.is_some() {
+            let run = self.ambient_runs.lock().ok().and_then(|r| r.runs.get(&host).cloned());
+            if let Some(run) = run {
+                let alive = match run.lock() {
+                    Ok(mut b) => {
+                        let _ = b.sensor_due(now);
+                        b.ambient_alive()
+                    }
+                    Err(_) => {
+                        tracing::warn!("⚠ public instance {host:#018x}: the ambient run's lock is poisoned; the run is dropped (D1_AH_PUBLIC_AMBIENT)");
+                        false
+                    }
+                };
+                if !alive {
+                    // No script, a halted sidecar or a poisoned run: it is gone; not started again until the instance empties.
+                    if let Ok(mut runs) = self.ambient_runs.lock() {
+                        if runs.runs.get(&host).is_some_and(|r| Arc::ptr_eq(r, &run)) {
+                            runs.runs.remove(&host);
+                            runs.none.insert(host);
+                        }
+                    }
+                }
+            }
+        }
         let _ = self.world_mut(|world, services| {
             let mut bridge = services.bridge.lock().map_err(|e| e.to_string())?;
             let mut rewards = services.rewards.lock().map_err(|e| e.to_string())?;
@@ -1302,6 +1429,10 @@ impl PublicHost {
         if let (true, Some(mh), Some(list), true) = (self.routed.on, self.mission_host(), served, self.personal.is_some()) {
             self.routed.register(mh, list, self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16);
         }
+        // D1_AH_PUBLIC_AMBIENT: this instance's own ambient run's rows.
+        if let (true, Some(list), true) = (self.routed.ambient, served, self.personal.is_some()) {
+            self.routed.register_ambient(host_id, list, self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16);
+        }
         // F32: the joining client's own frame, as the live instance served it: the join grant
         // (blocks 0..bubbles and 64 to its machine, seq 1) and its key in the players group's
         // record at its membership peer slot (record 0 for the first or only member), with the
@@ -1410,6 +1541,38 @@ impl PublicHost {
         None
     }
 
+    /// This connection leaves the registry. With `D1_AH_PUBLIC_AMBIENT` on, the instance's ambient run
+    /// stops in the same registry critical section if no one is left, so a join cannot slip in
+    /// between the count and the stop (lock order: registry, then the ambient map).
+    fn leave_registry(&mut self, now: Instant) {
+        if let Ok(mut r) = self.registry.lock() {
+            r.leave(self.identity.clone(), now);
+            crate::public_registry::sync_with_responder(&mut r);
+            if self.ambient.is_some() {
+                self.stop_ambient_if_empty(&r, self.host_id);
+            }
+        }
+        if self.ambient.is_some() {
+            self.routed.ambient_registered = false;
+            self.routed.mission_keys.clear();
+        }
+    }
+
+    /// `D1_AH_PUBLIC_AMBIENT`: stop `host_id`'s ambient run when `registry` holds no player there.
+    /// The caller holds the registry lock, so the count cannot change under it.
+    fn stop_ambient_if_empty(&self, registry: &PublicRegistry, host_id: u64) {
+        if registry.get(host_id).is_none_or(|i| i.player_count() == 0) {
+            self.stop_ambient(host_id);
+        }
+    }
+
+    /// `D1_AH_PUBLIC_AMBIENT`: the connection's lease lapsed (it spoke no more): as a leave.
+    pub fn on_lease_expired(&mut self, now: Instant) {
+        if self.ambient.is_some() {
+            self.on_leave(now);
+        }
+    }
+
     /// The client left this instance (peer leave or lost connection).
     pub fn on_leave(&mut self, now: Instant) {
         if self.selected.take().is_some() {
@@ -1417,10 +1580,7 @@ impl PublicHost {
             self.last_current = None;
             self.routed.unlisted.clear();
             self.release_record();
-            if let Ok(mut r) = self.registry.lock() {
-                r.leave(self.identity.clone(), now);
-                crate::public_registry::sync_with_responder(&mut r);
-            }
+            self.leave_registry(now);
             // The character's patrol ends with its visit; the instance's world runs on.
             let character = self.character;
             let _ = self.world_mut(|world, _| {
@@ -1436,6 +1596,10 @@ impl PublicHost {
 impl Drop for PublicHost {
     fn drop(&mut self) {
         self.release_record();
+        // D1_AH_PUBLIC_AMBIENT: a connection that ends without a leave still empties its instance.
+        if self.ambient.is_some() && self.selected.take().is_some() {
+            self.leave_registry(Instant::now());
+        }
     }
 }
 
@@ -1765,6 +1929,226 @@ mod tests {
         assert_eq!((named(record(&fc, 0)), named(record(&fc, 1))), (ka, kc));
         let d = a.take_routed_delta();
         assert_eq!((d.len(), d[0].name_sub, named(&d[0])), (1, 1, kc));
+    }
+
+    // ---- D1_AH_PUBLIC_AMBIENT (offline: a fake sidecar, no client) ----
+
+    /// Region 56 of Earth with the player records and two squad rows of the ambient bundle, an open
+    /// world over a recording bridge, and (when `ambient`) the ambient run's factory.
+    fn ambient_template(ambient: bool) -> (PublicHost, Frames, Arc<Mutex<crate::public_events::RecordingBridge>>, Arc<Mutex<crate::script_bridge::ambient_test_support::Log>>) {
+        ambient_template_with(ambient, true)
+    }
+
+    fn ambient_template_with(
+        ambient: bool,
+        scripts: bool,
+    ) -> (PublicHost, Frames, Arc<Mutex<crate::public_events::RecordingBridge>>, Arc<Mutex<crate::script_bridge::ambient_test_support::Log>>) {
+        use crate::script_bridge::ambient_test_support as t;
+        let key = InstanceKey::Bubble { destination: Destination::Earth, region: 56 };
+        let mut text: String = (0..16).map(|i| format!("0xeaaf16e2 0xc {i} 1 1\n")).collect();
+        text.push_str(&format!("{:#x} 0x1 {} 1 1\n{:#x} 0x1 9 1 1\n", t::AMBIENT_BUNDLE, t::AMBIENT_SQUAD_INDEX, t::AMBIENT_BUNDLE));
+        let list = PublicRegionList::parse(key, "t", &text);
+        let log: Frames = Arc::default();
+        let l = log.clone();
+        let encode: PersonalEncoder = Arc::new(move |_, clients| {
+            l.lock().unwrap().push(clients.to_vec());
+            Ok(vec![0x56])
+        });
+        let bridge = Arc::new(Mutex::new(crate::public_events::RecordingBridge::default()));
+        let services = OpenWorldServices { bridge: bridge.clone(), rewards: Arc::new(Mutex::new(crate::open_world::LoggedRewards)) };
+        let mut p = host_with(&[(key, Ok(vec![0x56]))]).with_personal_frames(&[list.clone()], encode).with_open_world(&[list], services);
+        let sidecar = Arc::new(Mutex::new(t::Log::default()));
+        if ambient {
+            let s = sidecar.clone();
+            p = p.with_ambient_scripts(Arc::new(move || t::bridge(&s, scripts)));
+        }
+        (p, log, bridge, sidecar)
+    }
+
+    #[test]
+    fn with_the_ambient_knob_off_the_instance_starts_nothing_new() {
+        let (template, log, bridge, sidecar) = ambient_template(false);
+        let mut a = template.clone();
+        let host = 0xD1A0_0000_0000_0B01;
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B02, 1, host, 0);
+        let mut t = Instant::now();
+        for _ in 0..40 {
+            t += std::time::Duration::from_millis(250);
+            a.tick(t);
+        }
+        assert_eq!(a.ambient_started(), None);
+        assert_eq!(sidecar.lock().unwrap().launches, 0, "no sidecar");
+        assert!(a.take_routed_delta().is_empty(), "no rows");
+        // The shared bridge was asked for the bundles, as before.
+        assert!(bridge.lock().unwrap().calls.iter().any(|c| matches!(c, crate::public_events::BridgeCall::StartBundles { .. })));
+    }
+
+    #[test]
+    fn with_the_ambient_knob_on_the_instance_runs_its_bundles_and_serves_their_rows() {
+        use crate::script_bridge::ambient_test_support as t;
+        let (template, log, bridge, sidecar) = ambient_template(true);
+        let host = 0xD1A0_0000_0000_0B11;
+        let (mut a, mut b) = (template.clone(), template.clone());
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B12, 1, host, 0);
+        assert_eq!(a.ambient_started(), Some(false), "the run is up, its scripts not yet started");
+        assert!(
+            bridge.lock().unwrap().calls.iter().any(|c| matches!(c, crate::public_events::BridgeCall::StartBundles { .. })),
+            "the shared bridge's bundle start is as before"
+        );
+        let mut now = Instant::now();
+        let mut delta = Vec::new();
+        for _ in 0..40 {
+            now += std::time::Duration::from_millis(250);
+            a.tick(now);
+            delta.extend(a.take_routed_delta());
+        }
+        assert_eq!(a.ambient_started(), Some(true));
+        assert_eq!(sidecar.lock().unwrap().launches, 1);
+        let squad = delta.iter().find(|c| c.name_hash == t::AMBIENT_BUNDLE && c.name_sub == t::AMBIENT_SQUAD_INDEX).expect("the squad row goes out");
+        assert!(squad.a_value.is_some(), "with a value");
+        assert!(delta.iter().all(|c| c.name_sub != 9 || c.name_hash != t::AMBIENT_BUNDLE), "only the rows the scripts changed");
+        assert!(a.take_routed_delta().is_empty(), "once");
+        // A second connection to the same instance shares the run and is told the current value.
+        let (_, first) = enter(&mut b, &log, 0xD1A0_0000_0000_0B13, 2, host, 1);
+        b.tick(now);
+        assert_eq!(sidecar.lock().unwrap().launches, 1, "one run per instance");
+        let squad = first.iter().find(|c| c.name_hash == t::AMBIENT_BUNDLE && c.name_sub == t::AMBIENT_SQUAD_INDEX).expect("listed");
+        assert!(squad.a_value.is_some(), "its first full list carries the current value");
+    }
+
+    #[test]
+    fn an_ambient_run_that_finds_no_script_is_dropped_and_the_shared_bridge_is_unchanged() {
+        let (template, log, bridge, sidecar) = ambient_template_with(true, false);
+        let mut a = template.clone();
+        let host = 0xD1A0_0000_0000_0B21;
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B22, 1, host, 0);
+        assert!(bridge.lock().unwrap().calls.iter().any(|c| matches!(c, crate::public_events::BridgeCall::StartBundles { .. })));
+        let mut now = Instant::now();
+        for _ in 0..40 {
+            now += std::time::Duration::from_millis(250);
+            a.tick(now);
+        }
+        assert_eq!(a.ambient_started(), None, "the dead run is not kept");
+        assert!(a.ambient_runs.lock().unwrap().runs.is_empty());
+        assert_eq!(sidecar.lock().unwrap().launches, 1);
+        // Another connection to the same instance does not try again.
+        let mut b = template.clone();
+        enter(&mut b, &log, 0xD1A0_0000_0000_0B23, 2, host, 1);
+        assert_eq!(sidecar.lock().unwrap().launches, 1);
+    }
+
+    #[test]
+    fn the_last_player_leaving_stops_the_ambient_run_and_the_next_join_starts_it_again() {
+        let (template, log, _bridge, sidecar) = ambient_template(true);
+        let host = 0xD1A0_0000_0000_0B31;
+        let (mut a, mut b) = (template.clone(), template.clone());
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B32, 1, host, 0);
+        enter(&mut b, &log, 0xD1A0_0000_0000_0B33, 2, host, 1);
+        a.tick(Instant::now());
+        assert_eq!(sidecar.lock().unwrap().launches, 1);
+        a.on_leave(Instant::now());
+        assert!(a.ambient_runs.lock().unwrap().runs.contains_key(&host), "one member is still there");
+        b.on_leave(Instant::now());
+        assert!(a.ambient_runs.lock().unwrap().runs.is_empty(), "empty: the run is gone");
+        let mut c = template.clone();
+        enter(&mut c, &log, 0xD1A0_0000_0000_0B34, 3, host, 0);
+        c.tick(Instant::now());
+        assert_eq!(sidecar.lock().unwrap().launches, 2, "started again");
+        assert_eq!(c.ambient_started(), Some(false));
+    }
+
+    #[test]
+    fn a_join_between_the_leave_and_the_stop_keeps_the_ambient_run() {
+        let (template, log, _bridge, sidecar) = ambient_template(true);
+        let host = 0xD1A0_0000_0000_0B51;
+        let key = InstanceKey::Bubble { destination: Destination::Earth, region: 56 };
+        let mut a = template.clone();
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B52, 1, host, 0);
+        a.tick(Instant::now());
+        let now = Instant::now();
+        let reg = a.registry();
+        {
+            // A's leave is in the registry, then B attaches, then A's stop decides: B is counted.
+            let mut r = reg.lock().unwrap();
+            r.leave(a.identity.clone(), now);
+            r.attach(host, key, crate::rewards::CharacterRef { identity: vec![0xB0; 40] }, now);
+            a.stop_ambient_if_empty(&r, host);
+        }
+        assert!(a.ambient_runs.lock().unwrap().runs.contains_key(&host), "B's session keeps its run");
+        {
+            let mut r = reg.lock().unwrap();
+            r.leave(crate::rewards::CharacterRef { identity: vec![0xB0; 40] }, now);
+            a.stop_ambient_if_empty(&r, host);
+        }
+        assert!(a.ambient_runs.lock().unwrap().runs.is_empty(), "empty: stopped");
+        assert_eq!(sidecar.lock().unwrap().launches, 1);
+    }
+
+    #[test]
+    fn a_connection_that_ends_without_a_leave_stops_the_run_when_it_was_the_last() {
+        let (template, log, _bridge, sidecar) = ambient_template(true);
+        let host = 0xD1A0_0000_0000_0B61;
+        let (mut a, mut b) = (template.clone(), template.clone());
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B62, 1, host, 0);
+        enter(&mut b, &log, 0xD1A0_0000_0000_0B63, 2, host, 1);
+        a.tick(Instant::now());
+        drop(a);
+        assert!(template.ambient_runs.lock().unwrap().runs.contains_key(&host), "one connection is left");
+        // The last one's lease lapses (no leave message): the run stops.
+        b.on_lease_expired(Instant::now());
+        assert!(template.ambient_runs.lock().unwrap().runs.is_empty());
+        // Another that is dropped with no leave at all.
+        let mut c = template.clone();
+        enter(&mut c, &log, 0xD1A0_0000_0000_0B64, 3, host, 0);
+        c.tick(Instant::now());
+        assert_eq!(sidecar.lock().unwrap().launches, 2);
+        drop(c);
+        assert!(template.ambient_runs.lock().unwrap().runs.is_empty(), "dropped: the run stops");
+    }
+
+    #[test]
+    fn a_poisoned_ambient_run_is_dropped_not_polled_forever() {
+        let (template, log, _bridge, _sidecar) = ambient_template(true);
+        let host = 0xD1A0_0000_0000_0B71;
+        let mut a = template.clone();
+        enter(&mut a, &log, 0xD1A0_0000_0000_0B72, 1, host, 0);
+        let run = a.ambient_runs.lock().unwrap().runs.get(&host).unwrap().clone();
+        let r2 = run.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = r2.lock().unwrap();
+            panic!("poison the run");
+        })
+        .join();
+        drop(run);
+        a.tick(Instant::now());
+        let runs = a.ambient_runs.lock().unwrap();
+        assert!(runs.runs.is_empty() && runs.none.contains(&host));
+    }
+
+    #[test]
+    fn the_missions_row_wins_over_the_ambient_runs_on_the_same_key() {
+        use crate::script_bridge::ambient_test_support as t;
+        let (mut template, log, _bridge, _sidecar) = ambient_template(true);
+        template.set_interactable(true);
+        let host = 0xD1A0_0000_0000_0B41;
+        let mission = 0xD1A0_0000_0000_0B42;
+        let key = RowKey { group: t::AMBIENT_BUNDLE, kind: crate::row_encoders::KIND_SQUAD, index: t::AMBIENT_SQUAD_INDEX };
+        let routed = Row { has_a: true, has_b: true, a: Some((0x7777, vec![0xAB; 12])), b: None };
+        crate::script_bridge::public_row_links().route_row(mission, 41, key, &routed);
+        let mut a = template.clone();
+        let (_, first) = enter(&mut a, &log, mission, 1, host, 0);
+        let mut now = Instant::now();
+        let mut delta = Vec::new();
+        for _ in 0..40 {
+            now += std::time::Duration::from_millis(250);
+            a.tick(now);
+            delta.extend(a.take_routed_delta());
+        }
+        assert_eq!(a.ambient_started(), Some(true));
+        let served = |c: &&SensorClientRef| c.name_hash == key.group && c.name_sub == key.index;
+        assert_eq!(first.iter().find(served).unwrap().a_value, routed.a, "the mission's value in the full list");
+        assert!(delta.iter().find(served).is_none(), "the ambient run's value for it is not served");
+        crate::script_bridge::public_row_links().forget_if(mission, 41);
     }
 
     #[test]
