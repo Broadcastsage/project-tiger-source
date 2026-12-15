@@ -54,19 +54,88 @@ squad _sq_dropship_encounter_infinite_cycle_right_hogoblins
 static_array<squad, 2> _sq_seekers
 squad _sq_dropship_seekers_1
 squad _sq_dropship_seekers_2
+mission_marathon_warlock_squadwait cw_0
+mission_marathon_warlock_squadwait cw_1
+mission_marathon_warlock_squadwait cw_2
+mission_marathon_warlock_squadwait cw_3
+mission_marathon_warlock_squadwait cw_4
+mission_marathon_warlock_squadwait cw_5
+mission_marathon_warlock_squadwait cw_6
+mission_marathon_warlock_squadwait cw_7
 
 def arm_squad(sq):
     pass
 
+# The wait on a squad (ours, see mission_marathon_warlock_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
+def carry_mark(sq):
+    if sq == _sq_encounter_0_fodder_a:
+        cw_0.mark()
+    if sq == _sq_encounter_0_fodder_b:
+        cw_1.mark()
+    if sq == _sq_encounter_1_fodder_a:
+        cw_2.mark()
+    if sq == _sq_encounter_1_fodder_b:
+        cw_3.mark()
+    if sq == _sq_encounter_1_fodder_c:
+        cw_4.mark()
+    if sq == _sq_encounter_2_fodder_a:
+        cw_5.mark()
+    if sq == _sq_encounter_2_fodder_b:
+        cw_6.mark()
+    if sq == _sq_encounter_2_fodder_c:
+        cw_7.mark()
+    pass
+
+def squad_gone(sq):
+    if sq == _sq_encounter_0_fodder_a:
+        return cw_0.gone(_sq_encounter_0_fodder_a, "_sq_encounter_0_fodder_a", false, "")
+    if sq == _sq_encounter_0_fodder_b:
+        return cw_1.gone(_sq_encounter_0_fodder_b, "_sq_encounter_0_fodder_b", false, "")
+    if sq == _sq_encounter_1_fodder_a:
+        return cw_2.gone(_sq_encounter_1_fodder_a, "_sq_encounter_1_fodder_a", false, "")
+    if sq == _sq_encounter_1_fodder_b:
+        return cw_3.gone(_sq_encounter_1_fodder_b, "_sq_encounter_1_fodder_b", false, "")
+    if sq == _sq_encounter_1_fodder_c:
+        return cw_4.gone(_sq_encounter_1_fodder_c, "_sq_encounter_1_fodder_c", false, "")
+    if sq == _sq_encounter_2_fodder_a:
+        return cw_5.gone(_sq_encounter_2_fodder_a, "_sq_encounter_2_fodder_a", true, "in the last fight of this world, before its end")
+    if sq == _sq_encounter_2_fodder_b:
+        return cw_6.gone(_sq_encounter_2_fodder_b, "_sq_encounter_2_fodder_b", true, "in the last fight of this world, before its end")
+    if sq == _sq_encounter_2_fodder_c:
+        return cw_7.gone(_sq_encounter_2_fodder_c, "_sq_encounter_2_fodder_c", true, "in the last fight of this world, before its end")
+    return sq.alive_count() == 0
+
+@startup()
+script carry_clock():
+    n = 0
+    while true:
+        sleep(1)
+        held = false
+        held = cw_0.observe(_sq_encounter_0_fodder_a, "_sq_encounter_0_fodder_a", false, "") or held
+        held = cw_1.observe(_sq_encounter_0_fodder_b, "_sq_encounter_0_fodder_b", false, "") or held
+        held = cw_2.observe(_sq_encounter_1_fodder_a, "_sq_encounter_1_fodder_a", false, "") or held
+        held = cw_3.observe(_sq_encounter_1_fodder_b, "_sq_encounter_1_fodder_b", false, "") or held
+        held = cw_4.observe(_sq_encounter_1_fodder_c, "_sq_encounter_1_fodder_c", false, "") or held
+        held = cw_5.observe(_sq_encounter_2_fodder_a, "_sq_encounter_2_fodder_a", true, "in the last fight of this world, before its end") or held
+        held = cw_6.observe(_sq_encounter_2_fodder_b, "_sq_encounter_2_fodder_b", true, "in the last fight of this world, before its end") or held
+        held = cw_7.observe(_sq_encounter_2_fodder_c, "_sq_encounter_2_fodder_c", true, "in the last fight of this world, before its end") or held
+        if held:
+            n = n + 1
+            if n >= 60:
+                n = 0
+                print("mission_marathon_warlock: no squad report from the game yet in this world: waits hold")
+
 def place_group(squads):
     for sq in squads:
         arm_squad(sq)
+        carry_mark(sq)
         sq.place()
 
 def place_arrays(groups):
     for group in groups:
         for sq in group:
             arm_squad(sq)
+            carry_mark(sq)
             sq.place()
 
 def place_squads(squads, groups):
@@ -74,20 +143,24 @@ def place_squads(squads, groups):
     place_arrays(groups)
 
 def group_dead(squads):
+    ok = true
     for sq in squads:
-        if sq.alive_count() > 0:
-            return false
-    return true
+        if not squad_gone(sq):
+            ok = false
+    return ok
 
 def arrays_dead(groups):
+    ok = true
     for group in groups:
         for sq in group:
-            if sq.alive_count() > 0:
-                return false
-    return true
+            if not squad_gone(sq):
+                ok = false
+    return ok
 
 def squads_dead(squads, groups):
-    return group_dead(squads) and arrays_dead(groups)
+    a = group_dead(squads)
+    b = arrays_dead(groups)
+    return a and b
 
 # Place a group (single squads and arrays of squads) and wait for it to be dead.
 def fight(squads, groups):

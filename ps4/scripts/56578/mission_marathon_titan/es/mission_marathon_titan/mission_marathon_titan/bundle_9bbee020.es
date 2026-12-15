@@ -47,19 +47,146 @@ squad sq_ambush_cloud07
 squad sq_ambush_cloud08
 mission_marathon_titan_interact pf_placement_activate_laser
 mission_marathon_titan_interact pf_placement_focus_laser
+mission_marathon_titan_squadwait cw_0
+mission_marathon_titan_squadwait cw_1
+mission_marathon_titan_squadwait cw_2
+mission_marathon_titan_squadwait cw_3
+mission_marathon_titan_squadwait cw_4
+mission_marathon_titan_squadwait cw_5
+mission_marathon_titan_squadwait cw_6
+mission_marathon_titan_squadwait cw_7
+mission_marathon_titan_squadwait cw_8
+mission_marathon_titan_squadwait cw_9
+mission_marathon_titan_squadwait cw_10
+mission_marathon_titan_squadwait cw_11
+mission_marathon_titan_squadwait cw_12
+mission_marathon_titan_squadwait cw_13
+mission_marathon_titan_squadwait cw_14
+mission_marathon_titan_squadwait cw_15
+mission_marathon_titan_squadwait cw_16
+mission_marathon_titan_squadwait cw_17
+mission_marathon_titan_squadwait cw_18
 
 def arm_squad(sq):
     pass
 
+# The wait on a squad (ours, see mission_marathon_titan_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
+def carry_mark(sq):
+    if sq == sq_beam_emitter01:
+        cw_0.mark()
+    if sq == sq_beam_emitter02:
+        cw_1.mark()
+    if sq == sq_beam_focus01:
+        cw_2.mark()
+    if sq == sq_ambush01:
+        cw_3.mark()
+    if sq == sq_ambush02:
+        cw_4.mark()
+    if sq == sq_ambush03:
+        cw_5.mark()
+    if sq == sq_ambush04:
+        cw_6.mark()
+    if sq == sq_ambush_cloud01:
+        cw_7.mark()
+    if sq == sq_ambush_cloud02:
+        cw_8.mark()
+    if sq == sq_ambush_cloud03:
+        cw_9.mark()
+    if sq == sq_ambush_cloud04:
+        cw_10.mark()
+    if sq == sq_ambush05:
+        cw_11.mark()
+    if sq == sq_ambush06:
+        cw_12.mark()
+    if sq == sq_ambush07:
+        cw_13.mark()
+    if sq == sq_ambush08:
+        cw_14.mark()
+    if sq == sq_ambush_cloud05:
+        cw_15.mark()
+    if sq == sq_ambush_cloud06:
+        cw_16.mark()
+    if sq == sq_ambush_cloud07:
+        cw_17.mark()
+    if sq == sq_ambush_cloud08:
+        cw_18.mark()
+    pass
+
+def squad_gone(sq):
+    if sq == sq_beam_emitter01:
+        return cw_0.gone(sq_beam_emitter01, "sq_beam_emitter01", false, "")
+    if sq == sq_beam_emitter02:
+        return cw_1.gone(sq_beam_emitter02, "sq_beam_emitter02", false, "")
+    if sq == sq_beam_focus01:
+        return cw_2.gone(sq_beam_focus01, "sq_beam_focus01", false, "")
+    if sq == sq_ambush01:
+        return cw_3.gone(sq_ambush01, "sq_ambush01", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush02:
+        return cw_4.gone(sq_ambush02, "sq_ambush02", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush03:
+        return cw_5.gone(sq_ambush03, "sq_ambush03", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush04:
+        return cw_6.gone(sq_ambush04, "sq_ambush04", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush_cloud01:
+        return cw_7.skip("sq_ambush_cloud01")
+    if sq == sq_ambush_cloud02:
+        return cw_8.skip("sq_ambush_cloud02")
+    if sq == sq_ambush_cloud03:
+        return cw_9.skip("sq_ambush_cloud03")
+    if sq == sq_ambush_cloud04:
+        return cw_10.skip("sq_ambush_cloud04")
+    if sq == sq_ambush05:
+        return cw_11.gone(sq_ambush05, "sq_ambush05", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush06:
+        return cw_12.gone(sq_ambush06, "sq_ambush06", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush07:
+        return cw_13.gone(sq_ambush07, "sq_ambush07", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush08:
+        return cw_14.gone(sq_ambush08, "sq_ambush08", true, "in the last fight of this world, before its end")
+    if sq == sq_ambush_cloud05:
+        return cw_15.skip("sq_ambush_cloud05")
+    if sq == sq_ambush_cloud06:
+        return cw_16.skip("sq_ambush_cloud06")
+    if sq == sq_ambush_cloud07:
+        return cw_17.skip("sq_ambush_cloud07")
+    if sq == sq_ambush_cloud08:
+        return cw_18.skip("sq_ambush_cloud08")
+    return sq.alive_count() == 0
+
+@startup()
+script carry_clock():
+    n = 0
+    while true:
+        sleep(1)
+        held = false
+        held = cw_0.observe(sq_beam_emitter01, "sq_beam_emitter01", false, "") or held
+        held = cw_1.observe(sq_beam_emitter02, "sq_beam_emitter02", false, "") or held
+        held = cw_2.observe(sq_beam_focus01, "sq_beam_focus01", false, "") or held
+        held = cw_3.observe(sq_ambush01, "sq_ambush01", true, "in the last fight of this world, before its end") or held
+        held = cw_4.observe(sq_ambush02, "sq_ambush02", true, "in the last fight of this world, before its end") or held
+        held = cw_5.observe(sq_ambush03, "sq_ambush03", true, "in the last fight of this world, before its end") or held
+        held = cw_6.observe(sq_ambush04, "sq_ambush04", true, "in the last fight of this world, before its end") or held
+        held = cw_11.observe(sq_ambush05, "sq_ambush05", true, "in the last fight of this world, before its end") or held
+        held = cw_12.observe(sq_ambush06, "sq_ambush06", true, "in the last fight of this world, before its end") or held
+        held = cw_13.observe(sq_ambush07, "sq_ambush07", true, "in the last fight of this world, before its end") or held
+        held = cw_14.observe(sq_ambush08, "sq_ambush08", true, "in the last fight of this world, before its end") or held
+        if held:
+            n = n + 1
+            if n >= 60:
+                n = 0
+                print("mission_marathon_titan: no squad report from the game yet in this world: waits hold")
+
 def place_group(squads):
     for sq in squads:
         arm_squad(sq)
+        carry_mark(sq)
         sq.place()
 
 def place_arrays(groups):
     for group in groups:
         for sq in group:
             arm_squad(sq)
+            carry_mark(sq)
             sq.place()
 
 def place_squads(squads, groups):
@@ -67,20 +194,24 @@ def place_squads(squads, groups):
     place_arrays(groups)
 
 def group_dead(squads):
+    ok = true
     for sq in squads:
-        if sq.alive_count() > 0:
-            return false
-    return true
+        if not squad_gone(sq):
+            ok = false
+    return ok
 
 def arrays_dead(groups):
+    ok = true
     for group in groups:
         for sq in group:
-            if sq.alive_count() > 0:
-                return false
-    return true
+            if not squad_gone(sq):
+                ok = false
+    return ok
 
 def squads_dead(squads, groups):
-    return group_dead(squads) and arrays_dead(groups)
+    a = group_dead(squads)
+    b = arrays_dead(groups)
+    return a and b
 
 # Place a group (single squads and arrays of squads) and wait for it to be dead.
 def fight(squads, groups):

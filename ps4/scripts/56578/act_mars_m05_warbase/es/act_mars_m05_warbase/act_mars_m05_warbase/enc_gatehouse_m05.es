@@ -35,6 +35,73 @@ squad sq_wave_3_a
 squad sq_wave_3_b
 squad sq_miniboss
 squad sq_miniboss_backup
+act_mars_m05_warbase_squadwait cw_0
+act_mars_m05_warbase_squadwait cw_1
+act_mars_m05_warbase_squadwait cw_2
+act_mars_m05_warbase_squadwait cw_3
+act_mars_m05_warbase_squadwait cw_4
+act_mars_m05_warbase_squadwait cw_5
+act_mars_m05_warbase_squadwait cw_6
+act_mars_m05_warbase_squadwait cw_7
+
+# The wait on a squad (ours, see act_mars_m05_warbase_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
+def carry_mark(sq):
+    if sq == sq_wave_1_a:
+        cw_0.mark()
+    if sq == sq_wave_1_b:
+        cw_1.mark()
+    if sq == sq_wave_2_a:
+        cw_2.mark()
+    if sq == sq_wave_2_b:
+        cw_3.mark()
+    if sq == sq_wave_3_a:
+        cw_4.mark()
+    if sq == sq_wave_3_b:
+        cw_5.mark()
+    if sq == sq_miniboss:
+        cw_6.mark()
+    if sq == sq_miniboss_backup:
+        cw_7.mark()
+    pass
+
+def squad_gone(sq):
+    if sq == sq_wave_1_a:
+        return cw_0.gone(sq_wave_1_a, "sq_wave_1_a", false, "")
+    if sq == sq_wave_1_b:
+        return cw_1.gone(sq_wave_1_b, "sq_wave_1_b", false, "")
+    if sq == sq_wave_2_a:
+        return cw_2.gone(sq_wave_2_a, "sq_wave_2_a", false, "")
+    if sq == sq_wave_2_b:
+        return cw_3.gone(sq_wave_2_b, "sq_wave_2_b", false, "")
+    if sq == sq_wave_3_a:
+        return cw_4.gone(sq_wave_3_a, "sq_wave_3_a", false, "")
+    if sq == sq_wave_3_b:
+        return cw_5.gone(sq_wave_3_b, "sq_wave_3_b", false, "")
+    if sq == sq_miniboss:
+        return cw_6.gone(sq_miniboss, "sq_miniboss", true, "a boss")
+    if sq == sq_miniboss_backup:
+        return cw_7.gone(sq_miniboss_backup, "sq_miniboss_backup", false, "")
+    return sq.alive_count() == 0
+
+@startup()
+script carry_clock():
+    n = 0
+    while true:
+        sleep(1)
+        held = false
+        held = cw_0.observe(sq_wave_1_a, "sq_wave_1_a", false, "") or held
+        held = cw_1.observe(sq_wave_1_b, "sq_wave_1_b", false, "") or held
+        held = cw_2.observe(sq_wave_2_a, "sq_wave_2_a", false, "") or held
+        held = cw_3.observe(sq_wave_2_b, "sq_wave_2_b", false, "") or held
+        held = cw_4.observe(sq_wave_3_a, "sq_wave_3_a", false, "") or held
+        held = cw_5.observe(sq_wave_3_b, "sq_wave_3_b", false, "") or held
+        held = cw_6.observe(sq_miniboss, "sq_miniboss", true, "a boss") or held
+        held = cw_7.observe(sq_miniboss_backup, "sq_miniboss_backup", false, "") or held
+        if held:
+            n = n + 1
+            if n >= 60:
+                n = 0
+                print("act_mars_m05_warbase: no squad report from the game yet in this world: waits hold")
 
 def place_group(squads):
     for sq in squads:
@@ -50,20 +117,24 @@ def place_squads(squads, groups):
     place_arrays(groups)
 
 def group_dead(squads):
+    ok = true
     for sq in squads:
-        if sq.alive_count() > 0:
-            return false
-    return true
+        if not squad_gone(sq):
+            ok = false
+    return ok
 
 def arrays_dead(groups):
+    ok = true
     for group in groups:
         for sq in group:
-            if sq.alive_count() > 0:
-                return false
-    return true
+            if not squad_gone(sq):
+                ok = false
+    return ok
 
 def squads_dead(squads, groups):
-    return group_dead(squads) and arrays_dead(groups)
+    a = group_dead(squads)
+    b = arrays_dead(groups)
+    return a and b
 
 # Place a group (single squads and arrays of squads) and wait for it to be dead.
 def fight(squads, groups):

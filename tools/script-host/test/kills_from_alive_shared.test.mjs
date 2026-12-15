@@ -240,7 +240,7 @@ async function replay({ rowCredit }) {
 }
 
 describe("a shared-ident wait on the content export (The World's Grave, Strength)", { skip: skipReplay }, () => {
-  it("with the row credit the kill step ends and the next phase starts; on the old path it stalls", async () => {
+  it("with the row credit the kill step ends and the next phase starts; without it the squads' own reports end the wait", async () => {
     const fixed = await replay({ rowCredit: true });
     assert.ok(fixed.placed.size >= 16, `the fight placed its squads (${fixed.placed.size})`);
     assert.deepEqual(fixed.phases.slice(0, 2), ["phase_strength", "phase_strength_b"], "kill_cleared() came true: phase_strength ended");
@@ -249,7 +249,14 @@ describe("a shared-ident wait on the content export (The World's Grave, Strength
     assert.ok(lines.length >= 2, "kills were credited to rows of a shared identifier");
 
     const old = await replay({ rowCredit: false });
-    assert.ok(old.logs.some((t) => /ASSIST.*kill_gate_open/.test(t)), "without the row credit the shared squads stay 'alive': only the objective trigger (the lab assist here) ends the kill step");
+    // The row credit no longer decides whether the kill STEP ends. Why: the step waits on squads through the shared squad wait (carry.mjs), whose
+    // `gone()` is true for a squad the client reported alive once its REPORTED count (`count_at_firing_area()`, which kill credit does not touch)
+    // has held at 0 for 3 s (`held_down(3)`). `alive_count()`, the placed roster that the credit lowers, is only the other branch of the same
+    // `or`. This replay's client reports every squad down to 0, so with or without the credit the step ends on those counts, not on the
+    // objective trigger's assist. What the credit still decides, and what this test pins, is the credited lines (kills reaching the rows of the
+    // shared identifier: >= 2 with it, none without it).
+    assert.ok(!old.logs.some((t) => /ASSIST.*kill_gate_open/.test(t)), "the kill step ends on the client's own counts, not on the assist");
+    assert.deepEqual(old.phases.slice(0, 2), ["phase_strength", "phase_strength_b"], "the kill step ended without the row credit (the reported counts)");
     assert.equal(old.logs.filter((t) => /credited to the row/.test(t)).length, 0);
   });
 });

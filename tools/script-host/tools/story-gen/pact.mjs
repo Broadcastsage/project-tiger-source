@@ -117,6 +117,9 @@ def begin_cave():
     sc_cave.wake()
 
 # The squads in the order one run of the live capture shows them change; the placement is ours, the order is capture.
+# OPEN: in the live capture (51539) the last two (04a, then 04b) change about 33 s after the first cave squads and 7 to 9 s BEFORE the client reports
+# pt_fallen_cave_04_spawn, so that trigger is not what places them (gating on it can strand a player). What does place them is not known; they are
+# placed with the others, as before, and no timer is guessed.
 script sc_cave():
 ${cave.map((n) => `    ${e.P(n)}`).join("\n")}
     sleep_until(${e.D(...cave)})

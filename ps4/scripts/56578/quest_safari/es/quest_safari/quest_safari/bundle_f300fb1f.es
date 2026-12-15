@@ -47,19 +47,76 @@ squad sq_cap_left_a
 squad sq_cap_right_a
 quest_safari_prefab6 enc_intro_wave
 quest_safari_prefab2 enc_intro_snipe
+quest_safari_squadwait cw_0
+quest_safari_squadwait cw_1
+quest_safari_squadwait cw_2
+quest_safari_squadwait cw_3
+quest_safari_squadwait cw_4
+quest_safari_squadwait cw_5
 
 def arm_squad(sq):
     pass
 
+# The wait on a squad (ours, see quest_safari_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
+def carry_mark(sq):
+    if sq == sq_cap_left:
+        cw_0.mark()
+    if sq == sq_cap_right:
+        cw_1.mark()
+    if sq == sq_intro_cap:
+        cw_2.mark()
+    if sq == sq_intro_cap_a:
+        cw_3.mark()
+    if sq == sq_cap_left_a:
+        cw_4.mark()
+    if sq == sq_cap_right_a:
+        cw_5.mark()
+    pass
+
+def squad_gone(sq):
+    if sq == sq_cap_left:
+        return cw_0.gone(sq_cap_left, "sq_cap_left", false, "")
+    if sq == sq_cap_right:
+        return cw_1.gone(sq_cap_right, "sq_cap_right", false, "")
+    if sq == sq_intro_cap:
+        return cw_2.gone(sq_intro_cap, "sq_intro_cap", false, "")
+    if sq == sq_intro_cap_a:
+        return cw_3.gone(sq_intro_cap_a, "sq_intro_cap_a", true, "in the last fight of this world, before its end")
+    if sq == sq_cap_left_a:
+        return cw_4.gone(sq_cap_left_a, "sq_cap_left_a", true, "in the last fight of this world, before its end")
+    if sq == sq_cap_right_a:
+        return cw_5.gone(sq_cap_right_a, "sq_cap_right_a", true, "in the last fight of this world, before its end")
+    return sq.alive_count() == 0
+
+@startup()
+script carry_clock():
+    n = 0
+    while true:
+        sleep(1)
+        held = false
+        held = cw_0.observe(sq_cap_left, "sq_cap_left", false, "") or held
+        held = cw_1.observe(sq_cap_right, "sq_cap_right", false, "") or held
+        held = cw_2.observe(sq_intro_cap, "sq_intro_cap", false, "") or held
+        held = cw_3.observe(sq_intro_cap_a, "sq_intro_cap_a", true, "in the last fight of this world, before its end") or held
+        held = cw_4.observe(sq_cap_left_a, "sq_cap_left_a", true, "in the last fight of this world, before its end") or held
+        held = cw_5.observe(sq_cap_right_a, "sq_cap_right_a", true, "in the last fight of this world, before its end") or held
+        if held:
+            n = n + 1
+            if n >= 60:
+                n = 0
+                print("quest_safari: no squad report from the game yet in this world: waits hold")
+
 def place_group(squads):
     for sq in squads:
         arm_squad(sq)
+        carry_mark(sq)
         sq.place()
 
 def place_arrays(groups):
     for group in groups:
         for sq in group:
             arm_squad(sq)
+            carry_mark(sq)
             sq.place()
 
 def place_squads(squads, groups):
@@ -67,20 +124,24 @@ def place_squads(squads, groups):
     place_arrays(groups)
 
 def group_dead(squads):
+    ok = true
     for sq in squads:
-        if sq.alive_count() > 0:
-            return false
-    return true
+        if not squad_gone(sq):
+            ok = false
+    return ok
 
 def arrays_dead(groups):
+    ok = true
     for group in groups:
         for sq in group:
-            if sq.alive_count() > 0:
-                return false
-    return true
+            if not squad_gone(sq):
+                ok = false
+    return ok
 
 def squads_dead(squads, groups):
-    return group_dead(squads) and arrays_dead(groups)
+    a = group_dead(squads)
+    b = arrays_dead(groups)
+    return a and b
 
 # Place a group (single squads and arrays of squads) and wait for it to be dead.
 def fight(squads, groups):
