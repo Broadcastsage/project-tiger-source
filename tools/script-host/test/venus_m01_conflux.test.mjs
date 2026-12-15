@@ -55,7 +55,14 @@ async function replay(kinds, limitSeconds) {
     if (completeAt === undefined && out.some((m) => m.type === "activity_complete")) completeAt = session.runtime.now;
     if (messages.some((m) => m.type === "ended")) break;
   }
-  return { completeAt, messages, phaseAt, session };
+  return { bundles, completeAt, messages, phaseAt, session };
+}
+
+// The row name of an item in the export, "bundle:typeIndex" keyed.
+function nameIndex(bundles) {
+  const names = new Map();
+  for (const b of bundles.bundles ?? bundles) for (const r of b.rows) names.set(`${b.bundle}:${r.typeIndex}`, r.name);
+  return names;
 }
 
 describe("A Stranger's Call sensors and conflux follow the reference", () => {
@@ -82,6 +89,73 @@ describe("A Stranger's Call sensors and conflux follow the reference", () => {
       assert.ok(completeAt !== undefined, "activity_complete");
       const at = Object.fromEntries(phaseAt);
       assert.ok(at.phase_entrance_goto - at.phase_shattered_coast_sensors >= 54 + 40, "both sensor waits are served");
+    });
+
+    it("places no Vex squad during the scan of the conflux, and places them once resist the Vex begins", async () => {
+      const { bundles, messages } = await replay(["squad", "trigger", "interactable", "cinematic", "ready"], 3600);
+      const names = nameIndex(bundles);
+      const nameOf = (item) => names.get(`${item.bundle}:${item.typeIndex}`);
+      const VEX = /^sq_(?!dummies$)/;
+      // The ordered events: objective states, and squads placed (bodies in the world).
+      const events = [];
+      for (const m of messages) {
+        if (m.type !== "rows") continue;
+        for (const c of m.changes) {
+          const n = nameOf(c.item ?? {});
+          if (!n) continue;
+          if (c.kind === "playerObjective") events.push({ n: n.replace(/\._player_objective$/, "").replace(/^[^.]*\./, ""), state: c.state.state });
+          if (c.kind === "squad" && c.state?.placedAt !== undefined && c.state.bodies > 0) events.push({ squad: n });
+        }
+      }
+      const at = (f) => events.findIndex(f);
+      const scan = at((e) => e.n === "pf_vex_block");
+      const resist = at((e) => e.n === "pf_resist_vex");
+      assert.ok(scan >= 0 && resist > scan, "the scan objective is announced, then resist the Vex");
+      const placed = events.map((e, i) => [e, i]).filter(([e]) => e.squad && VEX.test(e.squad));
+      assert.ok(placed.length > 0, "the Vex squads are placed in the replay");
+      for (const [e, i] of placed) assert.ok(i > resist, `${e.squad} is placed after resist the Vex is announced (not during the scan)`);
+      for (const want of ["sq_march01", "sq_mid_snipers", "sq_def_center01"]) assert.ok(placed.some(([e]) => e.squad === want), `${want} is placed`);
+    });
+
+    it("creates the conflux's model before the scan is armed", async () => {
+      const { bundles, messages } = await replay(["squad", "trigger", "interactable", "cinematic", "ready"], 3600);
+      const names = nameIndex(bundles);
+      const objects = [];
+      for (const m of messages) {
+        if (m.type !== "rows") continue;
+        for (const c of m.changes) if (c.kind === "object" && c.state?.present) objects.push(names.get(`${c.item.bundle}:${c.item.typeIndex}`));
+      }
+      const model = objects.indexOf("o_vex_block_network_a");
+      const prompt = objects.indexOf("pf_vex_block._object");
+      assert.ok(model >= 0, "the conflux's model object is created");
+      assert.ok(prompt >= 0 && model < prompt, "the model is created before the interact object is armed");
+    });
+
+    it("places the Vex waves one after the other, each once the one before is dead", async () => {
+      const placedFirst = (bundles, messages) => {
+        const names = nameIndex(bundles);
+        const first = new Map();
+        for (const m of messages) {
+          if (m.type !== "rows") continue;
+          for (const c of m.changes) {
+            if (c.kind !== "squad" || c.state?.placedAt === undefined || !(c.state.bodies > 0)) continue;
+            const n = names.get(`${c.item.bundle}:${c.item.typeIndex}`);
+            if (!first.has(n)) first.set(n, c.state.placedAt);
+          }
+        }
+        return first;
+      };
+      // Squads killed by the assist: each wave is placed strictly after the one before.
+      const assisted = await replay(["squad", "trigger", "interactable", "cinematic", "ready"], 3600);
+      const at = placedFirst(assisted.bundles, assisted.messages);
+      const order = ["sq_march01", "sq_march02", "sq_march03", "sq_mid_snipers", "sq_def_center01", "sq_left_ledge_sniper", "sq_def_anchor01"];
+      for (const n of order) assert.ok(at.has(n), `${n} is placed`);
+      for (let i = 1; i < order.length; i++) assert.ok(at.get(order[i]) > at.get(order[i - 1]), `${order[i]} is placed after ${order[i - 1]}`);
+      // Nothing kills the squads: wave 1 stands, and wave 2 is never placed.
+      const held = await replay(["trigger", "interactable", "cinematic", "ready"], 1200);
+      const stuck = placedFirst(held.bundles, held.messages);
+      assert.ok(stuck.has("sq_march01"), "wave 1 is placed");
+      for (const n of ["sq_march02", "sq_march03", "sq_mid_snipers", "sq_def_center01"]) assert.ok(!stuck.has(n), `${n} waits for the wave before it to be dead`);
     });
 
     it("without it the mission stops at the Vex block", async () => {

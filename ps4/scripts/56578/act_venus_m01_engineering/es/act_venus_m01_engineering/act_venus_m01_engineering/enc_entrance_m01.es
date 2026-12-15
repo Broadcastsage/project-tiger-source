@@ -8,11 +8,12 @@
 # capture shows activate, in that order (the first cloud and the three marching squads, the middle
 # snipers and goblins and the fifth cloud, the anchor, centre and second cloud, the defensive
 # centre squads, the right and left ledge snipers and clouds, the defensive anchors and the fourth
-# cloud), and the three monitors of the defensive front. Not written: the Vex block network object
-# (o_vex_block_network_a), the door hack prefab, the minotaur, the tier 2 anchors, the squad
-# members, the marchers' control point paths, the spawn volumes and the action point, the squad
-# groups (the rows list no children), the candy objects and the loot: one run of the live capture
-# does not show them change and what places them is not in the rows.
+# cloud), and the three monitors of the defensive front. The Vex block network object
+# (o_vex_block_network_a) is created when the block is armed (ours: read from the name, so the
+# conflux's model shows with its prompt). Not written: the door hack prefab, the minotaur, the
+# tier 2 anchors, the squad members, the marchers' control point paths, the spawn volumes and the
+# action point, the squad groups (the rows list no children), the candy objects and the loot: one
+# run of the live capture does not show them change and what places them is not in the rows.
 
 @activity_bundle("enc_entrance_m01")
 bool march_done = false
@@ -21,6 +22,7 @@ bool defence_done = false
 player_monitor pm_spawn02
 player_monitor pm_top_left
 player_monitor pm_top_right
+object o_vex_block_network_a
 squad sq_def_center01
 squad sq_def_center02
 squad sq_right_ledge_sniper
@@ -90,7 +92,9 @@ def wait_fall(boss):
     sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
     sleep_until(not boss.is_alive())
 
+# The block's model (the bundle's first row, o_vex_block_network_a: ours, read from the names) is created with the block, before the interaction is armed; a tester saw the interact prompt (pf_vex_block's own object) with no model, and nothing else creates it.
 def arm_block():
+    o_vex_block_network_a.create()
     pf_vex_block.arm()
 
 def block_used():
@@ -99,13 +103,21 @@ def block_used():
 def block_disarm():
     pf_vex_block.disarm()
 
+def begin_dummies():
+    sc_dummies.wake()
+
+# The target dummies are placed with the scan and not waited on (ours); they are not Vex squads.
+script sc_dummies():
+    place_squads([sq_dummies], [])
+
 def begin_march():
     sc_march.wake()
 
-# The target dummies are placed and not waited on (ours); the cloud and the marchers are the squads the Vex block waits on.
+# The first cloud and the marchers are placed when resist the Vex begins (the scan is done by then).
 script sc_march():
-    place_squads([sq_dummies], [])
-    fight([sq_cloud01, sq_march01, sq_march02, sq_march03], [])
+    fight([sq_cloud01, sq_march01], [])
+    fight([sq_march02], [])
+    fight([sq_march03], [])
     march_done = true
 
 def march_cleared():
@@ -139,12 +151,14 @@ script sc_defence():
     arm_squad(sq_right_ledge_sniper)
     sq_right_ledge_sniper.set_task("0x1C116117")  # ours (name match)
     sq_right_ledge_sniper.place()
+    sleep_until(squads_dead([sq_def_center01, sq_def_center02, sq_right_ledge_sniper, sq_cloud03, sq_right_ledge_cloud], []))
     place_squads([sq_left_ledge_cloud], [])
     arm_squad(sq_left_ledge_sniper)
     sq_left_ledge_sniper.set_task("0xE150238E")  # ours (name match)
     sq_left_ledge_sniper.place()
+    sleep_until(squads_dead([sq_left_ledge_sniper, sq_left_ledge_cloud], []))
     place_squads([sq_def_anchor01, sq_def_anchor02, sq_cloud04], [])
-    sleep_until(squads_dead([sq_def_center01, sq_def_center02, sq_right_ledge_sniper, sq_cloud03, sq_right_ledge_cloud, sq_left_ledge_sniper, sq_left_ledge_cloud, sq_def_anchor01, sq_def_anchor02, sq_cloud04], []))
+    sleep_until(squads_dead([sq_def_anchor01, sq_def_anchor02, sq_cloud04], []))
     defence_done = true
 
 def defence_cleared():
