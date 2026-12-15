@@ -185,6 +185,24 @@ is still open) and show from the next launch. `python tools/item_manager/item_ma
 **Settings** (the gear at the top right, or **Options**) is a screen inside the launcher; besides Servers it has three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
 
+## Playing on your own local servers
+
+If you run the project's local servers kit (see `ps4/hosting/README.md`), Play can use your relay instead of Our
+servers. Copy the kit's tester key to the place the launcher reads it from (the same file as for Our servers), then add one line to
+`%APPDATA%\d1reimagined\launcher.env`, with the address the kit prints (the kit's relay is `ws://127.0.0.1:8475/relay/v1`):
+
+```
+D1_LOCAL_RELAY_URL=ws://127.0.0.1:8475/relay/v1
+```
+
+The address must be `ws://` or `wss://` to `127.0.0.1`, `localhost` or `[::1]` (a port and a path are as the kit prints them); a plain
+`ws://` to any other computer is refused, so your key never crosses a network in clear. While it is active, Home says "Servers: your own
+local servers (host:port)", Destiny asks the website for no address, notice or account (Settings > Change name is switched off), and a bug
+report is saved in `%LOCALAPPDATA%/d1reimagined/pending-reports/` instead of being sent: it is never uploaded, now or later, so hand it over
+yourself (the update check is unchanged). A wrong address, a key spelled in another letter case, or a `launcher.env` that is not saved as
+UTF-8 or cannot be read is shown on Home, and Play stops with "D1_LOCAL_RELAY_URL in launcher.env is not a local address: ...".
+Delete the line to go back to Our servers.
+
 ## What the network setup changes
 
 Our servers with the current emulator (its file holds the text `D1_NET_CONTAINED`) need none of this: the game's network is private inside
