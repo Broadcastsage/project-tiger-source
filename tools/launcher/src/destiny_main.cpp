@@ -77,6 +77,8 @@
 #include "report_upload.h"
 #include "resource.h"
 #include "setup_wizard.h"
+#include "ingame_report_win.h"
+#include "d1l/ingame_report.h"
 #include "snapshot.h"
 #include "terms_ui.h"
 #include "ui_controls.h"
@@ -699,6 +701,18 @@ void removeNoticeFile() {
     if (clearNoticeFile(path)) noticeFileLast = std::string();
 }
 
+// The in-game report request and result files (D1_REPORT_REQUEST, D1_REPORT_RESULT) beside the launcher's logs, and the emulator's screenshots folder.
+d1_ingame::Paths inGameReportPaths() {
+    d1_ingame::Paths p;
+    const std::wstring folder = d1_report::launcherLogFolder();
+    if (!folder.empty()) {
+        p.request = folder + L"\\" + widen(d1l::kReportRequestFileName);
+        p.result = folder + L"\\" + widen(d1l::kReportResultFileName);
+    }
+    if (!app.emulatorDir.empty()) p.screenshots = app.emulatorDir + L"\\user\\screenshots";
+    return p;
+}
+
 // The environment block for the start script: this process' environment with the additions of d1l::sessionEnvAdditions (D1_NOTICE_FILE, D1_MARK_FILE,
 // D1_LAUNCHER_SERVERS; never set empty), and when hosted the Guardian name and the relay address as before. This process' own environment is not changed.
 std::wstring sessionEnvironment(bool hosted, const std::string& relayUrl, const std::string& playerName) {
@@ -716,7 +730,9 @@ std::wstring sessionEnvironment(bool hosted, const std::string& relayUrl, const 
     const std::wstring folder = d1_report::launcherLogFolder();
     if (!folder.empty()) d1lw::makeDirs(folder);
     const std::wstring markFile = folder.empty() ? std::wstring() : folder + L"\\" + widen(d1l::markFileName(t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond));
-    const auto add = d1l::sessionEnvAdditions(hosted, noticeOff(), narrow(noticeFilePath()), narrow(markFile), d1items::hostedUrl());
+    const d1_ingame::Paths report = inGameReportPaths();
+    const auto add = d1l::sessionEnvAdditions(hosted, noticeOff(), narrow(noticeFilePath()), narrow(markFile), d1items::hostedUrl(), narrow(report.request),
+                                              narrow(report.result));
     if (hosted) {
         current = d1l::withEnvEntry(current, d1l::kPlayerNameEnv, d1l::accountNameOk(playerName) ? widen(playerName) : std::wstring());
         current = d1l::withEnvEntry(current, d1l::kRelayUrlEnv, widen(relayUrl));
@@ -946,6 +962,7 @@ void stopEverything() {
         app.process = nullptr;
     }
     removeNoticeFile();  // the session is over: the emulator reads no more
+    d1_ingame::end();    // no more in-game reports; the request and result files are deleted
     restoreFiles();
 }
 
@@ -1355,6 +1372,7 @@ void launch() {
     localView(true);   // read launcher.env again now: the notice file of this session must follow what it says at this start
     syncNoticeFile();  // the file is there before the emulator starts (or a stale one is removed)
     std::wstring childEnv = sessionEnvironment(app.hosted, app.relayUrl, app.account.name);
+    d1_ingame::begin(inGameReportPaths());  // stale request/result files deleted; the worker watches for the F10 panel's "Report a problem"
     const BOOL ok = CreateProcessW(nullptr, wide.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
                                    childEnv.data(), app.root.c_str(), &si, &pi);
     const DWORD error = GetLastError();
@@ -1381,6 +1399,8 @@ void launch() {
         facts.lastOutcome = "the start is under way";
         d1_upload::setTesterId(app.hosted ? app.testerId : std::string());  // This PC: no tester id in a report
     }
+    // What an in-game report is built from (the worker may not read UI data); until it is given the worker leaves a request alone. Not per tick: it reads files.
+    d1_ingame::publish(d1l_wizard::currentReportInputs(app.root), d1_report::sessionFacts());
     logEvent(L"start script started: pid=" + std::to_wstring(pi.dwProcessId) + L", session " + widen(d1l::sessionWithActivity(app.session, app.activity)) +
              (app.hosted ? L", our servers" : L", This PC") + L", try " + std::to_wstring(app.retriesFull + app.retriesKey + 1));
     app.tracker = std::make_unique<d1l::SessionTracker>(GetCurrentProcessId(), app.startedFileTime,
@@ -1936,6 +1956,7 @@ void tick() {
             d1_report::sessionFacts().windowSeen = 1;
             setOutcome(L"the game is running");
             app.phase = Phase::Playing;
+            d1_ingame::publish(d1l_wizard::currentReportInputs(app.root), d1_report::sessionFacts());  // the game is up: the facts a report shows have changed
             // Never hidden, on any route: minimised without activating (the taskbar and Alt+Tab), with "End session" (and Items on Our servers)
             // here. A mission started from Missions & strikes has no way to Orbit: holding triangle on the Activity Rewards screen goes
             // nowhere. End session ends this session's processes like Cancel and returns to the menu.
@@ -3042,10 +3063,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     stopEverything();  // the session job and the emulator's files first: never dependent on graphics teardown
     d1_upload::waitForAutoSubmit(5000);
+    // An in-game report still sending was queued first: a cut-off one is retried at the next start.
+    const bool inGameStillSending = d1_ingame::shutdown(5000);
 #ifdef D1L_WEBVIEW_UI
     app.webUi.reset();
 #endif
     d1ui::gfxShutdown();
     if (once) CloseHandle(once);
+    // A detached report worker would otherwise run on while static objects it uses are destroyed after return.
+    if (inGameStillSending) TerminateProcess(GetCurrentProcess(), static_cast<UINT>(app.exitCode));
     return app.exitCode;
 }
