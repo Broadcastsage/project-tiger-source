@@ -1285,14 +1285,19 @@ impl ActivityInstance {
         self.drive_framework(msg);
         // ── stream R hook ── a Crucible match (pvp_wire.rs): the join and the client's incidents.
         if self.crucible.is_some() {
-            // The index matters only at the join (reading the follow file on every message would not).
-            let index = match msg {
-                ClientMessage::JoinRequest { .. } => self.followed_activity_index().map_or(self.activity_index, |(_, i)| i),
-                _ => self.activity_index,
-            };
+            // The follow file is read only at the join, the one message it can matter for.
+            let joining = matches!(msg, ClientMessage::JoinRequest { .. });
+            let followed = if joining { self.followed_activity_index() } else { None };
+            let index = followed.map_or(self.activity_index, |(_, i)| i);
             let (slot, physics) = self.group.as_ref().map_or((None, true), |g| (g.slot(), g.is_physics_host()));
             let host = self.ah_id;
+            let world_served = if joining { Some(self.activity_name.clone()) } else { None };
             if let Some(c) = self.crucible.as_mut() {
+                if let Some(world) = world_served {
+                    // the served world and the launched activity, for a Private Match mode
+                    c.joined_world = Some(world);
+                    c.launched_hash = followed.map(|(h, _)| h);
+                }
                 c.on_client_message(msg, host, index, slot, physics, now);
             }
         }
@@ -1459,7 +1464,13 @@ impl ActivityInstance {
             }
         }
         // ── stream R hook ── a Crucible map's udt 5 is its match's (pvp_wire.rs).
-        if let Some(c) = self.crucible.as_mut().filter(|c| c.active()) {
+        // the match's rows only after the plain frame loaded the map.
+        let crucible_ready = self.sensors_sent >= 4;
+        if let Some(c) = self.crucible.as_mut().filter(|c| crucible_ready && c.active()) {
+            if let Some(s) = self.sensor_stamp.as_mut() {
+                c.session_stamp = Some((s.tick(now), now));
+                c.align_stamp(s.tick(now), now);
+            }
             let payload = c.sensor_due(now)?;
             self.sensors_sent += 1;
             self.last_pushed = now;
@@ -1661,6 +1672,8 @@ impl ActivityInstance {
             .unwrap_or_else(|_| GlobalActivityState::empty());
         // ⭐⭐ The field rung 33 gates on. See `GlobalActivityState::ACTIVITY_INDEX`.
         s.set_activity_index(self.activity_index);
+        // a Private Match game type is also the playlist the client takes the mode from
+        name_playlist(&mut s, self.activity_index, std::env::var("D1_AH_PLAYLIST_ACTIVITIES").ok().as_deref());
         // ⭐⭐ The field that aborts rung 33's world transition when it disagrees with content.
         s.set_activity_checksum(self.activity_checksum);
         // ⭐⭐ The bubble count + unchosen bytes that FUN_002A0320 validates right after. Bounded
@@ -2637,6 +2650,26 @@ impl ActivityInstance {
                 }
                 continue;
             }
+            // the mod's bots join the Crucible match and report their own incidents.
+            let hex64 = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+            match f.as_slice() {
+                ["crucible-bot-join", id, ft] => {
+                    match (hex64(id), hex64(ft), self.crucible.as_mut()) {
+                        (Some(id), Some(ft), Some(c)) => c.bot_join(id, ft, Instant::now()),
+                        _ => tracing::warn!("control: ignored line {line:?} (bad id, or no Crucible match)"),
+                    }
+                    continue;
+                }
+                ["crucible-bot-report", id, rest @ ..] => {
+                    let inc: Vec<u32> = rest.iter().filter_map(|t| t.parse().ok()).collect();
+                    match (hex64(id), self.crucible.as_mut()) {
+                        (Some(id), Some(c)) => c.bot_report(id, &inc, Instant::now()),
+                        _ => tracing::warn!("control: ignored line {line:?} (bad id, or no Crucible match)"),
+                    }
+                    continue;
+                }
+                _ => {}
+            }
             let parsed = match f.as_slice() {
                 ["incident", t, hex] => t.parse::<u32>().ok().zip(
                     (0..hex.len()).step_by(2)
@@ -3258,9 +3291,43 @@ impl ActivityInstance {
     }
 }
 
+/// `D1_AH_PLAYLIST_ACTIVITIES` (comma-separated activity indices): when `index` is listed, the
+/// global activity state also names it as the playlist the client takes the match mode from
+/// (`+0x682`, entry 0 at `+0x684`; see [`GlobalActivityState::set_playlist`]). 56578 eboot
+/// address, unverified: `0x817841..0x817855` passes the state copy's `+0x1918` / `+0x191A` /
+/// `+0x191C` (the activity, this activity, its entry) to `0x7DD170`, which picks the mode and with
+/// it the scoreboard definition. With them 0 the client took activity 0's (the Tower's) mode, whose
+/// team list has no score (native run, 14 Dec). Which entry the live service named is open; 0 is
+/// the first. Unset, or the index not listed: the state is not touched.
+fn name_playlist(s: &mut GlobalActivityState, index: u16, knob: Option<&str>) {
+    if knob.is_some_and(|v| v.split(',').filter_map(|t| t.trim().parse::<u16>().ok()).any(|i| i == index)) {
+        s.set_playlist(index, 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_playlist_knob_leaves_the_state_byte_identical_unless_it_names_the_activity() {
+        let base = || {
+            let mut s = GlobalActivityState::empty();
+            s.set_activity_index(401);
+            s
+        };
+        for knob in [None, Some(""), Some("400,402"), Some("junk")] {
+            let mut s = base();
+            name_playlist(&mut s, 401, knob);
+            assert_eq!(s.blob, base().blob, "knob {knob:?}: byte-identical");
+        }
+        let mut s = base();
+        name_playlist(&mut s, 401, Some("400, 401"));
+        let at = GlobalActivityState::ACTIVITY_INDEX + 2;
+        let diff: Vec<usize> = s.blob.iter().zip(&base().blob).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
+        assert!(diff.iter().all(|i| (at..at + 6).contains(i)), "only +0x682..+0x688 change: {diff:?}");
+        assert_eq!(u16::from_le_bytes([s.blob[at], s.blob[at + 1]]), 401);
+    }
 
     /// Tests that set the public-threshold knobs own the process environment one at a time.
     static PUBLIC_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
