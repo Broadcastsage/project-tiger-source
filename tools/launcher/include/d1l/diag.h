@@ -132,6 +132,28 @@ PackageScan scanPackageDirs(const std::vector<std::filesystem::path>& dirs, int 
 // How the scan reads in system.txt's "among ..." text: "2100 package files in 2 packages folders (stopped after the first 20000 entries)".
 std::string packageScanText(const PackageScan& scan, std::size_t folderCount);
 
+// --- a mixed install: the emulator or the relay from another release than the launcher ---------------------------------------------
+
+// One program folder the launcher starts (label "emulator" or "relay") as the launcher is configured: `path` as configured, and `version`
+// from the RELEASE.txt at the root of the release it sits in ("" when none was found). `resolved` is the same folder with links, ".." and
+// short names resolved by the caller, when it could ("" : `path` is compared as text).
+struct ReleasePart {
+    std::string label, path, version, resolved;
+};
+// The plain warnings for a tester, empty when all is well: a part outside `launcherRoot` (the launcher's release folder), and a part whose
+// release version differs from `launcherVersion` (compared only when both are known). A part with no path is skipped. Never blocks Play.
+std::vector<std::string> releaseMixWarnings(std::string_view launcherRoot, std::string_view launcherVersion, const std::vector<ReleasePart>& parts);
+// What the check says, line by line: "WARNING: <warning>" for each mix, "<label> not checked yet: ..." for a part whose folder is not known
+// (never "no mix" for it), and "no mix of releases found" only when every part was known and none mixed.
+std::vector<std::string> releaseCheckLines(std::string_view launcherRoot, std::string_view launcherVersion, const std::vector<ReleasePart>& parts);
+
+// The "[release folders]" section of system.txt (starts with a blank line): the lines of releaseCheckLines, "not checked (timed out)" when
+// the check did not finish in time, "not checked: this is not a tester release" when there are no lines.
+std::string releaseSectionText(const std::vector<std::string>& lines, bool timedOut);
+// The folder a path resolver printed, or "": only when the output holds exactly one non-empty line and that is an absolute path (a drive
+// letter and a separator, or a \\server share), with surrounding blanks and quotes removed. Anything else (errors, several lines) gives "".
+std::string singleAbsolutePath(std::string_view resolverOutput);
+
 struct SystemFacts {
     Val windows, elevated;
     Val cpuName, cpuCount, cpuFeatures;

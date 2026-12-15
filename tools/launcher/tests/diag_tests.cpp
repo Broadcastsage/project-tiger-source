@@ -914,6 +914,59 @@ int main() {
         EXPECT(onlineOnlyNote("previous-1/emulator.log") == "previous-1/emulator.log: online only (stored in the cloud, not on this PC), not read");
     }
 
+    // --- a mixed install: the emulator or the relay from another release than the launcher (synthetic folder names only).
+    {
+        const std::string root = "fixture\\rel-a";
+        // Everything inside the launcher's folder with the same version: no warning (case, slash type and spelling of the folder do not matter).
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "FIXTURE/rel-a/bin/shadPS4", "0.1.20"}, {"relay", root + "\\bin", "0.1.20"}}).empty());
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", root + "\\", ""}}).empty());  // no RELEASE.txt found: no version claim
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\rel-a\\bin\\..\\bin\\.\\shadPS4", ""}}).empty());  // "." and ".."
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\\\rel-a\\\\bin\\", ""}}).empty());  // doubled and trailing separators
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", std::string("\\\\?\\") + "fixture\\rel-a\\bin", ""}}).empty());  // extended-length prefix
+        EXPECT(releaseMixWarnings(std::string("\\\\?\\") + root, "0.1.20", {{"emulator", "fixture/rel-a/bin", ""}}).empty());
+        // Outside by "..": still one warning. The resolved path, when the caller gives one, decides (a link into the folder is inside).
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\rel-a\\..\\rel-b\\bin", ""}}).size() == 1);
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\link", "", "fixture\\rel-a\\bin"}}).empty());
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\rel-a\\bin", "", "fixture\\rel-b\\bin"}}).size() == 1);
+        // Outside the folder: one named warning (a sibling folder with a longer name is not inside).
+        const auto outside = releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\rel-b\\bin\\shadPS4", ""}});
+        EXPECT(outside.size() == 1 && has(outside[0], "The emulator is not from this launcher's release folder") && has(outside[0], "rel-b"));
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"relay", root + "-old\\bin", ""}}).size() == 1);
+        // Another folder with another version: both warnings; the same version elsewhere: only the folder one.
+        const auto both = releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\old\\shadPS4", "0.1.19"}, {"relay", "fixture\\old\\bin", "0.1.19"}});
+        EXPECT(both.size() == 4 && has(both[1], "release 0.1.19") && has(both[1], "this launcher is release 0.1.20") && has(both[2], "The relay"));
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "fixture\\copy\\shadPS4", "0.1.20"}}).size() == 1);
+        // Same folder but a different version in its RELEASE.txt: the version warning alone.
+        const auto ver = releaseMixWarnings(root, "0.1.20", {{"emulator", root + "\\bin\\shadPS4", "0.1.19"}});
+        EXPECT(ver.size() == 1 && has(ver[0], "release 0.1.19"));
+        // Unknown launcher version or no path configured: no mix to name.
+        EXPECT(releaseMixWarnings(root, "", {{"emulator", root + "\\bin", "0.1.19"}}).empty());
+        EXPECT(releaseMixWarnings(root, "0.1.20", {{"emulator", "", "0.1.19"}}).empty());
+        // The lines of the check: an unknown folder is "not checked yet", never "no mix".
+        const auto unknown = releaseCheckLines(root, "0.1.20", {{"emulator", "", ""}, {"relay", root + "\\bin", "0.1.20"}});
+        EXPECT(unknown.size() == 1 && has(unknown[0], "emulator not checked yet") && !has(unknown[0], "no mix"));
+        EXPECT(releaseCheckLines(root, "0.1.20", {{"emulator", "", ""}, {"relay", "", ""}}).size() == 2);
+        const auto fine = releaseCheckLines(root, "0.1.20", {{"emulator", root + "\\bin", "0.1.20"}, {"relay", root + "\\bin", ""}});
+        EXPECT(fine.size() == 1 && has(fine[0], "no mix of releases found"));
+        const auto warned = releaseCheckLines(root, "0.1.20", {{"emulator", "fixture\\rel-b", ""}, {"relay", "", ""}});
+        EXPECT(warned.size() == 2 && has(warned[0], "relay not checked yet") && has(warned[1], "WARNING: The emulator is not from"));
+        // The report's section: the lines, "not checked" for a non-tester layout, "timed out" when the check ran out of time. It is no part of
+        // the PC facts, so a slow check cannot take them away.
+        EXPECT(releaseSectionText(fine, false) == "\n[release folders]\nemulator and relay: no mix of releases found\n");
+        EXPECT(has(releaseSectionText(warned, false), "WARNING: The emulator is not from this launcher's release folder"));
+        EXPECT(releaseSectionText({}, false) == "\n[release folders]\nnot checked: this is not a tester release\n");
+        EXPECT(releaseSectionText(fine, true) == "\n[release folders]\nnot checked (timed out)\n");
+        EXPECT(!has(formatSystemText(SystemFacts{}), "[release folders]"));
+        // What a path resolver may print: one absolute path only (a drive path or a share), else nothing.
+        EXPECT(singleAbsolutePath("X:\\fixture\\rel-a\\bin\\shadPS4\r\n") == "X:\\fixture\\rel-a\\bin\\shadPS4");
+        EXPECT(singleAbsolutePath("\n  \"X:/fixture/bin\"  \n\n") == "X:/fixture/bin");
+        EXPECT(singleAbsolutePath("\\\\fixture-host\\share\\bin") == "\\\\fixture-host\\share\\bin");
+        EXPECT(singleAbsolutePath("").empty() && singleAbsolutePath("\r\n").empty());
+        EXPECT(singleAbsolutePath("fixture\\rel-a\\bin").empty() && singleAbsolutePath(".\\bin").empty());  // not absolute
+        EXPECT(singleAbsolutePath("warning: something\nX:\\fixture\\bin").empty());                        // two lines
+        EXPECT(singleAbsolutePath("D1Paths: ShadPS4 is not set").empty() && singleAbsolutePath("\\\\").empty() && singleAbsolutePath("X:").empty());
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
