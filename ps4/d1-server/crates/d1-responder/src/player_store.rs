@@ -1927,6 +1927,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                     start_control(path);
                 }
                 start_periodic_save(cfg.save_every);
+                crate::vendor::repair_loadout_after_signon();
                 Some(Mutex::new(s))
             }
             Err(e) => {
@@ -2873,6 +2874,16 @@ fn rekey_peer_card(peer: &[u8], key: u64, profile: u64) -> anyhow::Result<Vec<u8
 /// Default off so `D1_TALENT_NODE_TOOL` in `session-base.env` does not activate it implicitly.
 pub fn live_perk_rebuild_enabled() -> bool {
     std::env::var("D1_LIVE_PERK_REBUILD").is_ok_and(|v| v == "1")
+}
+
+/// The instance the stored peer card (`f0t1-`) names at equipped entry `index`; None when there is
+/// no card, it does not decode, or the index is out of range. Read-only: the sign-on loadout repair
+/// compares it with the profile's equipped entry.
+pub fn peer_equipped_instance(index: usize) -> Option<u64> {
+    let payload = view(|s| s.chr().roster.iter().find(|c| c.name.starts_with("f0t1-")).map(|c| c.payload.clone()))??;
+    let obj = decoded(&crate::vendor::oracle_path(), PEER_TAG, &payload).ok()?;
+    let at = PEER_EQUIPMENT_AT + PEER_EQUIPMENT_STRIDE * index + PEER_ELEMENT_SOID;
+    Some(u64::from_le_bytes(obj.get(at..at + 8)?.try_into().ok()?))
 }
 
 /// An equip in the game: the in-world loadout follows. The character screen reads the profile (the

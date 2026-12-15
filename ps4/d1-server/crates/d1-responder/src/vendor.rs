@@ -1222,6 +1222,233 @@ pub fn give_item(hash: u32, quantity: u32) -> anyhow::Result<String> {
     Ok(what)
 }
 
+/// `D1_SIGNON_LOADOUT_REPAIR`: unset, empty or anything but "0" is on.
+pub fn signon_loadout_repair_enabled() -> bool {
+    std::env::var("D1_SIGNON_LOADOUT_REPAIR").map(|v| v.trim() != "0").unwrap_or(true)
+}
+
+/// The buckets the sign-on repair equips: the ship (0x0C, entry 9) and the primary weapon (0x02,
+/// entry 6). Special, heavy and armour are never touched.
+const REPAIR_BUCKETS: [u8; 2] = [0x0C, 0x02];
+
+/// The first instance a character bucket holds (content set, instance non-zero), as `(instance, content)`.
+fn first_held(profile: &[u8], ordinal: u8) -> Option<(u64, u16)> {
+    let (first, count, _) = bucket(ordinal)?;
+    (first..first + count).find_map(|s| {
+        let e = PROFILE_SLOTS + 32 * s as usize;
+        let entry = profile.get(e..e + 16)?;
+        let content = u16::from_le_bytes([entry[0], entry[1]]);
+        let instance = u64::from_le_bytes(entry[8..16].try_into().ok()?);
+        (content != 0xFFFF && instance != 0).then_some((instance, content))
+    })
+}
+
+/// Whether the ship bucket holds an instance.
+fn holds_ship(profile: &[u8]) -> bool {
+    first_held(profile, 0x0C).is_some()
+}
+
+/// Sign-on repair, step 2: for the ship and primary buckets whose equipped entry is empty (8 zero
+/// bytes) while a slot holds an instance, equip the first one ([`apply_equip`]). A filled entry or an
+/// empty bucket is left alone. Returns `(instance, content, equipped index)` for each one equipped.
+fn equip_held_unequipped(profile: &mut [u8]) -> Vec<(u64, u16, usize)> {
+    let mut done = Vec::new();
+    for ordinal in REPAIR_BUCKETS {
+        let Some(index) = equipped_index(ordinal) else { continue };
+        let at = EQUIPPED + 8 * index;
+        if profile.get(at..at + 8).is_none_or(|b| b.iter().any(|x| *x != 0)) {
+            continue;
+        }
+        let Some((instance, content)) = first_held(profile, ordinal) else { continue };
+        if apply_equip(profile, instance).is_ok() {
+            done.push((instance, content, index));
+        }
+    }
+    done
+}
+
+/// What [`repair_state`] changed, to publish: the summary and the new item's sidecar (the ship backfill).
+#[derive(Debug)]
+struct Repair {
+    what: String,
+    sidecar: Option<(u64, Vec<u8>)>,
+}
+
+/// What the player store holds that the repair decides on, read under the state lock right before
+/// [`repair_state`] (never before the wait for a pending push: a live award or a grant during that wait
+/// must be seen, or the Arcadia could be given twice).
+#[derive(Debug, Default, Clone)]
+struct Record {
+    /// The record shows A Guardian Rises (activity 164) completed.
+    completed: bool,
+    /// The stored items, `(instance, element)`.
+    stored: Vec<(u64, Vec<u8>)>,
+}
+
+/// The sign-on repair on the purchase state, all or nothing: the Arcadia backfill (when `backfill`:
+/// the knob is on and the record shows A Guardian Rises completed; only when the ship bucket is empty
+/// and [`crate::rewards::arcadia_already_held`] says the store has none), then
+/// [`equip_held_unequipped`]. None when nothing needed repair; on an error the state is as it was.
+fn repair_state(
+    st: &mut State,
+    backfill: bool,
+    record: &Record,
+    enc: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>,
+) -> anyhow::Result<Option<Repair>> {
+    let before = Snapshot::of(st);
+    let built = (|| -> anyhow::Result<Option<Repair>> {
+        let mut parts: Vec<String> = Vec::new();
+        let mut sidecar = None;
+        if backfill && record.completed && !holds_ship(&st.profile) {
+            let hash = crate::rewards::ARCADIA_CLASS_JUMPSHIP;
+            let ci = crate::content::item_index(hash).ok_or_else(|| anyhow::anyhow!("Arcadia ({hash}) has no content index"))?;
+            if !crate::rewards::arcadia_already_held(ci, [], record.stored.iter().map(|(soid, e)| (*soid, e.as_slice()))) {
+                let (what, sc) = build_give(st, hash, 1, enc)?;
+                parts.push(format!("Arcadia given ({what})"));
+                sidecar = sc;
+            }
+        }
+        for (instance, content, index) in equip_held_unequipped(&mut st.profile) {
+            parts.push(format!("{instance:#x} (content {content}) equipped at index {index}"));
+        }
+        Ok((!parts.is_empty()).then(|| Repair { what: parts.join("; "), sidecar }))
+    })();
+    if !matches!(built, Ok(Some(_))) {
+        before.restore(st);
+    }
+    built
+}
+
+/// The entries the in-world loadout must follow: for the ship and primary buckets, an equipped entry
+/// that names an instance while the stored peer card's entry at that index is empty, unreadable or
+/// names another instance. `peer(index)` reads the peer card's instance at that equipped index. A
+/// profile equip whose follow failed earlier (no peer card yet, a codec failure) is found again here,
+/// so the repair is idempotent on the loadout too. Returns `(instance, content, index)`.
+fn loadout_to_follow(profile: &[u8], peer: impl Fn(usize) -> Option<u64>) -> Vec<(u64, u16, usize)> {
+    REPAIR_BUCKETS
+        .iter()
+        .filter_map(|&ordinal| {
+            let index = equipped_index(ordinal)?;
+            let at = EQUIPPED + 8 * index;
+            let instance = u64::from_le_bytes(profile.get(at..at + 8)?.try_into().ok()?);
+            if instance == 0 {
+                return None;
+            }
+            let (content, _) = equipped_entry(profile, instance)?;
+            (peer(index) != Some(instance)).then_some((instance, content, index))
+        })
+        .collect()
+}
+
+/// The result of one attempt of the repair.
+#[derive(Debug)]
+enum Outcome {
+    /// Nothing needed repair, or the store is off.
+    Nothing,
+    /// The store has no profile yet or the purchase state is not up: try again shortly.
+    NotReady(String),
+    /// What the in-world loadout must now follow, `(instance, content, index)`.
+    Done(Vec<(u64, u16, usize)>),
+}
+
+/// How often and how many times the repair waits for the store's profile and the purchase state.
+const REPAIR_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+const REPAIR_ATTEMPTS: u32 = 24;
+
+/// `D1_SIGNON_LOADOUT_REPAIR` (on unless "0"; on by design, it repairs saved records): a saved Guardian
+/// that finished A Guardian Rises before the first-ship award existed has no ship, and one whose primary
+/// was never equipped shows no ship in orbit and the Ghost in hand in the world. Called from the store's
+/// initialisation, so it runs once per store open: on the hosted server every session starts a fresh
+/// responder, so that is every sign-in there; elsewhere it is once per responder start, not per
+/// sign-on. Returns at once; a background thread, as the store's own player (the knobs' one, not
+/// whoever's connection opened the store), waits for the store (its first read waits for that
+/// initialisation to return) and retries every 5 s up to 2 min until the store holds a profile and
+/// the purchase state (`D1_VENDOR_SALES`) is up, then, under the locks and publish a `give` and a live
+/// equip use: backfills the Arcadia once (`D1_MISSION1_SHIP_GRANT`, activity 164 completed, no ship
+/// held), equips a held-but-unequipped ship and primary in the profile and publishes once. Whatever the
+/// profile then equips for them is followed into the in-world loadout
+/// ([`crate::player_store::follow_equip`]) when the stored peer card does not already name it, so a
+/// follow that failed earlier is retried by the next run.
+pub fn repair_loadout_after_signon() {
+    if !signon_loadout_repair_enabled() {
+        return;
+    }
+    std::thread::spawn(|| {
+        crate::players::run_as(None, || {
+            let mut why = String::new();
+            for attempt in 0..REPAIR_ATTEMPTS {
+                if attempt > 0 {
+                    std::thread::sleep(REPAIR_RETRY);
+                }
+                match repair_loadout() {
+                    Ok(Outcome::Nothing) => return,
+                    Ok(Outcome::NotReady(w)) => why = w,
+                    Ok(Outcome::Done(follow)) => {
+                        for (instance, content, index) in follow {
+                            match crate::player_store::follow_equip(instance, content, index) {
+                                Ok(w) => tracing::warn!("      ⭐⭐ SIGN-ON REPAIR LOADOUT: {w}"),
+                                Err(e) => tracing::warn!("      ⛔ sign-on repair: the in-world loadout did not follow ({e:#}); the next store open tries again"),
+                            }
+                        }
+                        return;
+                    }
+                    Err(e) => {
+                        tracing::warn!("      ⛔ sign-on loadout repair failed: {e:#}");
+                        return;
+                    }
+                }
+            }
+            tracing::warn!("      sign-on loadout repair not run: {why}");
+        })
+    });
+}
+
+/// One attempt of [`repair_loadout_after_signon`], under the state lock.
+fn repair_loadout() -> anyhow::Result<Outcome> {
+    // The first store read waits for the store's initialisation and is None when the store is off.
+    let Some(has_profile) = crate::player_store::view(|s| s.chr().profile_object.is_some() || s.chr().profile.is_some()) else {
+        tracing::warn!("      sign-on loadout repair not run: the player store is off (D1_STORE)");
+        return Ok(Outcome::Nothing);
+    };
+    if !has_profile {
+        return Ok(Outcome::NotReady("the store holds no profile yet".into()));
+    }
+    // A profile push already waiting for the client goes first, as for an equip.
+    crate::player_store::wait_for_push_taken();
+    let mut guard = state().lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+    let Some(st) = guard.as_mut() else {
+        return Ok(Outcome::NotReady("the purchase state is off (D1_VENDOR_SALES)".into()));
+    };
+    sync_from_store(st)?;
+    // Read the record only now, with the state lock held and the push taken: a live award or a grant
+    // that landed during the wait is seen, so the Arcadia is never given twice.
+    let record = crate::player_store::view(|s| Record {
+        completed: s.chr().completions.contains_key(&SIGNON_BACKFILL_ACTIVITY),
+        stored: s.chr().items.iter().map(|i| (i.soid, i.element.clone())).collect(),
+    })
+    .ok_or_else(|| anyhow::anyhow!("the player store went away"))?;
+    let backfill = crate::rewards::mission1_ship_grant_enabled();
+    let oracle = st.oracle.clone();
+    let before = Snapshot::of(st);
+    if let Some(r) = repair_state(st, backfill, &record, |item| Ok(encode(&oracle, "0x80801732", item, "item")?.0))? {
+        let what = format!("sign-on repair: {}", r.what);
+        if let Err(e) = publish(st, r.sidecar, &what, None) {
+            before.restore(st);
+            return Err(e);
+        }
+        tracing::warn!("      ⭐⭐ {what}; profile push written");
+    }
+    let profile = st.profile.clone();
+    drop(guard);
+    // Outside the locks: which entries the stored peer card does not name yet.
+    let follow = loadout_to_follow(&profile, crate::player_store::peer_equipped_instance);
+    Ok(if follow.is_empty() { Outcome::Nothing } else { Outcome::Done(follow) })
+}
+
+
+/// The activity index of A Guardian Rises (hash 0x6e0dae89) in the record's completions.
+const SIGNON_BACKFILL_ACTIVITY: u16 = 164;
+
 /// The 404/405/902/903/905 services: decode, apply, publish.
 pub(crate) fn on_social(id: u16, req: Vec<u8>) {
     if state().lock().map(|s| s.is_none()).unwrap_or(true) {
@@ -1545,6 +1772,196 @@ mod tests {
         p[e + 8..e + 16].copy_from_slice(&0xD100_0000_0000_0601u64.to_le_bytes());
         apply_equip(&mut p, 0xD100_0000_0000_0601).unwrap();
         assert_eq!(&p[0x2B80 + 96..0x2B80 + 104], &0xD100_0000_0000_0601u64.to_le_bytes());
+    }
+
+    fn put_item(p: &mut [u8], slot: usize, ci: u16, soid: u64) {
+        let e = PROFILE_SLOTS + 32 * slot;
+        p[e..e + 2].copy_from_slice(&ci.to_le_bytes());
+        p[e + 8..e + 16].copy_from_slice(&soid.to_le_bytes());
+    }
+
+    fn entry(p: &[u8], index: usize) -> u64 {
+        u64::from_le_bytes(p[EQUIPPED + 8 * index..EQUIPPED + 8 * index + 8].try_into().unwrap())
+    }
+
+    /// An empty equipped entry with a held instance is equipped; both buckets in one pass; the first
+    /// held slot wins.
+    #[test]
+    fn the_repair_equips_a_held_ship_and_primary_in_one_pass() {
+        let mut p = st(0).profile;
+        put_item(&mut p, 124, 111, 0xD100_0000_0000_0701);
+        put_item(&mut p, 125, 112, 0xD100_0000_0000_0702);
+        put_item(&mut p, 95, 3598, 0xD100_0000_0000_0703);
+        let done = equip_held_unequipped(&mut p);
+        assert_eq!(done, vec![(0xD100_0000_0000_0701, 111, 9), (0xD100_0000_0000_0703, 3598, 6)]);
+        assert_eq!(entry(&p, 9), 0xD100_0000_0000_0701);
+        assert_eq!(entry(&p, 6), 0xD100_0000_0000_0703);
+        // Idempotent: nothing more to do the second time.
+        let after = p.clone();
+        assert!(equip_held_unequipped(&mut p).is_empty());
+        assert_eq!(p, after);
+    }
+
+    /// A filled entry is never replaced, an empty bucket is left alone, and special, heavy and armour
+    /// are never touched.
+    #[test]
+    fn the_repair_leaves_filled_entries_empty_buckets_and_other_buckets_alone() {
+        let mut p = st(0).profile;
+        put_item(&mut p, 93, 3598, 0xD100_0000_0000_0801);
+        put_item(&mut p, 94, 3598, 0xD100_0000_0000_0802);
+        p[EQUIPPED + 48..EQUIPPED + 56].copy_from_slice(&0xD100_0000_0000_0802u64.to_le_bytes());
+        // Special (0x03, entry 7), heavy (0x04, entry 8) and a helmet (0x07, entry 1) held, none equipped.
+        put_item(&mut p, 103, 3598, 0xD100_0000_0000_0803);
+        put_item(&mut p, 113, 3598, 0xD100_0000_0000_0804);
+        put_item(&mut p, 43, 3598, 0xD100_0000_0000_0805);
+        let before = p.clone();
+        assert!(equip_held_unequipped(&mut p).is_empty(), "no ship held, primary entry filled");
+        assert_eq!(p, before);
+    }
+
+    #[test]
+    fn a_held_ship_is_seen_in_the_ship_bucket_only() {
+        let mut p = st(0).profile;
+        assert!(!holds_ship(&p));
+        put_item(&mut p, 93, 3598, 0xD100_0000_0000_0901);
+        assert!(!holds_ship(&p), "a primary is not a ship");
+        put_item(&mut p, 130, 111, 0xD100_0000_0000_0902);
+        assert!(holds_ship(&p));
+    }
+
+    fn arcadia() -> (u32, u16) {
+        let hash = crate::rewards::ARCADIA_CLASS_JUMPSHIP;
+        (hash, crate::content::item_index(hash).expect("the Arcadia has a content index"))
+    }
+
+    fn raw_element(ci: u16, soid: u64) -> Vec<u8> {
+        let mut e = vec![0u8; crate::rewards::item_instance::ELEMENT_BYTES];
+        e[0..8].copy_from_slice(&soid.to_le_bytes());
+        e[0x24..0x26].copy_from_slice(&ci.to_le_bytes());
+        e
+    }
+
+    /// The shared "holds the Arcadia" rule: holds, does not hold, undecodable (fail closed), the
+    /// post-game fixture SOID, and an overlay instance.
+    #[test]
+    fn the_shared_arcadia_rule_fails_closed() {
+        let (hash, ci) = arcadia();
+        let other = raw_element(ci.wrapping_add(1), 0xD100_0000_0000_0A01);
+        let ship = raw_element(ci, 0xD100_0000_0000_0A02);
+        let held = |items: &[(u64, Vec<u8>)], overlay: &[u32]| {
+            crate::rewards::arcadia_already_held(ci, overlay.iter().copied(), items.iter().map(|(s, e)| (*s, e.as_slice())))
+        };
+        assert!(!held(&[], &[]));
+        assert!(!held(&[(1, other.clone())], &[]), "another item is not the Arcadia");
+        assert!(held(&[(1, other.clone()), (2, ship)], &[]), "a stored Arcadia");
+        assert!(held(&[(1, other.clone()), (2, vec![1, 2, 3])], &[]), "an undecodable element means do not grant");
+        assert!(held(&[(0xD100_0000_0000_03F1, other)], &[]), "the post-game fixture's SOID");
+        assert!(held(&[], &[hash]), "an overlay instance");
+    }
+
+    /// The backfill: a completed character with no ship gets the Arcadia and it is equipped, in one
+    /// state change with one sidecar; a second pass changes nothing.
+    #[test]
+    fn the_repair_backfills_the_arcadia_and_equips_it() {
+        let (hash, ci) = arcadia();
+        let mut s = st(0);
+        let r = repair_state(&mut s, true, &done(&[]), |i| Ok(i.to_vec())).unwrap().expect("a repair");
+        let (soid, _) = r.sidecar.clone().expect("the Arcadia's element");
+        assert_eq!(soid, 0x601);
+        let _ = (ci, hash);
+        assert_eq!(entry(&s.profile, 9), 0x601);
+        assert!(r.what.contains("Arcadia given") && r.what.contains("equipped at index 9"), "{}", r.what);
+        let after = (s.profile.clone(), s.next_soid);
+        assert!(repair_state(&mut s, true, &done(&[]), |i| Ok(i.to_vec())).unwrap().is_none(), "a second pass changes nothing");
+        assert_eq!((s.profile, s.next_soid), after);
+    }
+
+    /// No backfill when the knob or the completion is missing, when any ship is held, when the store
+    /// holds the Arcadia, or when a stored element is undecodable; a codec failure changes nothing.
+    #[test]
+    fn the_repair_does_not_give_when_it_should_not() {
+        let (_, ci) = arcadia();
+        let mut s = st(0);
+        assert!(repair_state(&mut s, false, &done(&[]), |i| Ok(i.to_vec())).unwrap().is_none(), "the backfill knob is off");
+        let not_done = Record { completed: false, stored: Vec::new() };
+        assert!(repair_state(&mut s, true, &not_done, |i| Ok(i.to_vec())).unwrap().is_none(), "A Guardian Rises is not completed");
+        assert_eq!(s.next_soid, 0x601);
+        let stored = vec![(0xD100_0000_0000_0B01u64, raw_element(ci, 0xD100_0000_0000_0B01))];
+        assert!(repair_state(&mut s, true, &done(&stored), |i| Ok(i.to_vec())).unwrap().is_none(), "the store holds the Arcadia");
+        let junk = vec![(0xD100_0000_0000_0B02u64, vec![9u8; 5])];
+        assert!(repair_state(&mut s, true, &done(&junk), |i| Ok(i.to_vec())).unwrap().is_none(), "undecodable: do not grant");
+        let before = (s.profile.clone(), s.next_soid);
+        let e = repair_state(&mut s, true, &done(&[]), |_| anyhow::bail!("codec refused")).unwrap_err();
+        assert!(e.to_string().contains("codec refused"));
+        assert_eq!((s.profile.clone(), s.next_soid), before, "a failed repair changes nothing");
+        // Any held ship: no Arcadia, and an unequipped one is just equipped.
+        put_item(&mut s.profile, 123, 111, 0xD100_0000_0000_0C01);
+        let r = repair_state(&mut s, true, &done(&[]), |i| Ok(i.to_vec())).unwrap().expect("equip only");
+        assert!(r.sidecar.is_none() && s.next_soid == 0x601);
+        assert_eq!(entry(&s.profile, 9), 0xD100_0000_0000_0C01);
+    }
+
+    fn done(stored: &[(u64, Vec<u8>)]) -> Record {
+        Record { completed: true, stored: stored.to_vec() }
+    }
+
+    /// The record is read late (after the wait for a pending push): an Arcadia a live award stored in
+    /// the meantime is seen, and nothing is given a second time.
+    #[test]
+    fn a_record_read_after_the_wait_stops_a_second_arcadia() {
+        let (_, ci) = arcadia();
+        let early = done(&[]);
+        let late = done(&[(0xD100_0000_0000_0D01, raw_element(ci, 0xD100_0000_0000_0D01))]);
+        let mut s = st(0);
+        assert!(repair_state(&mut s, true, &late, |i| Ok(i.to_vec())).unwrap().is_none(), "the late record holds the Arcadia");
+        assert_eq!((s.next_soid, holds_ship(&s.profile)), (0x601, false));
+        assert!(repair_state(&mut s, true, &early, |i| Ok(i.to_vec())).unwrap().is_some(), "the early record would have given one");
+    }
+
+    /// The in-world loadout follows when the profile names an instance the peer card does not (empty,
+    /// unreadable or another one), for the ship and primary only; equal entries ask for nothing.
+    #[test]
+    fn the_loadout_follows_when_the_peer_card_lags_the_profile() {
+        let mut p = st(0).profile;
+        put_item(&mut p, 123, 111, 0xD100_0000_0000_0E01);
+        put_item(&mut p, 93, 3598, 0xD100_0000_0000_0E02);
+        put_item(&mut p, 103, 3598, 0xD100_0000_0000_0E03);
+        for (i, inst) in [(9, 0xD100_0000_0000_0E01u64), (6, 0xD100_0000_0000_0E02), (7, 0xD100_0000_0000_0E03)] {
+            p[EQUIPPED + 8 * i..EQUIPPED + 8 * i + 8].copy_from_slice(&inst.to_le_bytes());
+        }
+        let both = vec![(0xD100_0000_0000_0E02, 3598, 6), (0xD100_0000_0000_0E01, 111, 9)];
+        let mut got = loadout_to_follow(&p, |_| Some(0));
+        got.sort_by_key(|g| g.2);
+        assert_eq!(got, both, "empty peer entries (special at 7 is never followed)");
+        assert_eq!(loadout_to_follow(&p, |_| None).len(), 2, "an unreadable card asks for a follow");
+        let only_ship = loadout_to_follow(&p, |i| Some(if i == 6 { 0xD100_0000_0000_0E02 } else { 0xD100_0000_0000_0999 }));
+        assert_eq!(only_ship, vec![(0xD100_0000_0000_0E01, 111, 9)], "a different instance follows, an equal one does not");
+        assert!(loadout_to_follow(&p, |i| Some(entry(&p, i))).is_empty(), "equal entries: nothing");
+        assert!(loadout_to_follow(&st(0).profile, |_| Some(0)).is_empty(), "nothing equipped, nothing to follow");
+    }
+
+    /// Restores `D1_SIGNON_LOADOUT_REPAIR` however the test ends.
+    struct KnobGuard(Option<std::ffi::OsString>);
+    impl Drop for KnobGuard {
+        fn drop(&mut self) {
+            match self.0.take() {
+                Some(v) => std::env::set_var("D1_SIGNON_LOADOUT_REPAIR", v),
+                None => std::env::remove_var("D1_SIGNON_LOADOUT_REPAIR"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_knob_off_does_nothing() {
+        // Default on; "0" off. (Process-wide env: this is the only test that sets it.)
+        let _guard = KnobGuard(std::env::var_os("D1_SIGNON_LOADOUT_REPAIR"));
+        std::env::set_var("D1_SIGNON_LOADOUT_REPAIR", "0");
+        assert!(!signon_loadout_repair_enabled());
+        repair_loadout_after_signon(); // returns without spawning: no store is needed
+        std::env::set_var("D1_SIGNON_LOADOUT_REPAIR", "1");
+        assert!(signon_loadout_repair_enabled());
+        std::env::remove_var("D1_SIGNON_LOADOUT_REPAIR");
+        assert!(signon_loadout_repair_enabled());
     }
 
     /// A refund record lands where the client's refund screen reads it: type 2 at +0x98, the item at
