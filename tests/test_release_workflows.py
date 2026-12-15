@@ -89,6 +89,12 @@ class RollingGate(unittest.TestCase):
         self.assertIn("sleep", gate)   # bounded wait for a run that is still going
         self.assertIn("exit 1", gate)
 
+    def test_gh_has_a_repository_in_jobs_without_a_checkout(self):
+        # The gate and publish jobs have no checkout; "gh workflow run" there needs GH_REPO, or it ends
+        # with "not a git repository" and no release is made (the 15 Dec scheduled run).
+        head = self.text.split("\njobs:", 1)[0]
+        self.assertIn("GH_REPO: ${{ github.repository }}", head)
+
     def test_build_and_publish_need_the_gate(self):
         self.assertRegex(job_block(self.text, "build"), r"needs: \[plan, ci-gate\]")
         self.assertRegex(job_block(self.text, "publish"), r"needs: \[plan, ci-gate, build\]")
