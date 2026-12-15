@@ -9,3 +9,8 @@ __pycache__/
 *.bin
 variants/
 backups/
+*.png
+*.pkl
+*.pickle
+*.npy
+*.npz
