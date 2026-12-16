@@ -182,6 +182,35 @@ def py(*a, env=None, timeout=None):
     return r.returncode, (r.stdout + r.stderr)
 
 
+def mode_env(mode):
+    """The brain's mode settings for a Crucible mode row: CB_MODE (revives are gated by mode) and CB_CONTROL (zone play
+    only in Control modes, cleared otherwise so a Control round followed by Clash leaves no zone goals behind)."""
+    m = str(mode.get('id', ''))
+    return {'CB_MODE': m, 'CB_CONTROL': 'auto' if m in ('control', 'zone_control') else ''}
+
+
+def nav_tiles(scan):
+    """navscan.py's output (a list of tags, or one tag) -> (the tags with layers, their layer count)."""
+    tiles = [t for t in (scan if isinstance(scan, list) else [scan]) if isinstance(t, dict) and t.get('layers')]
+    return tiles, sum(len(t['layers']) for t in tiles)
+
+
+# The bots' identities in the activity host's control file (`crucible-bot-join CHARACTER FIRETEAM`): ids the lab makes
+# up, not game values. Fireteams: one per team (A for odd bots, E for even), one per bot in a free-for-all.
+BOT_CHARACTER, BOT_FIRETEAM_ODD, BOT_FIRETEAM_EVEN, BOT_FIRETEAM_SOLO = (
+    0xCB0B000000000000, 0xCB0BE00000000000, 0xCB0BA00000000000, 0xCB0BF00000000000)
+
+
+def bot_join_lines(n, ffa):
+    """The control-file lines that join bots 1..n to the match before they are placed: odd bots first (one team),
+    then even (the other)."""
+    out = []
+    for i in [i for i in range(1, n + 1) if i % 2] + [i for i in range(1, n + 1) if not i % 2]:
+        ft = (BOT_FIRETEAM_SOLO | i) if ffa else (BOT_FIRETEAM_ODD if i % 2 else BOT_FIRETEAM_EVEN)
+        out.append(f'crucible-bot-join {BOT_CHARACTER | i:#x} {ft:#x}\n')
+    return out
+
+
 def one_match(world):
     h = launched()
     mode = mode_for(h) if h is not None else None
@@ -193,10 +222,7 @@ def one_match(world):
     ffa = int(mode['teams']) == 0
     key = 'default' if world == 'pvp_factory' else world          # Rusted Lands kept its old key (navmesh-factory.json)
     env = dict(os.environ, CB_MAP_KEY=key, CB_TEAM_MODE='ffa' if ffa else 'two')
-    env['CB_MODE'] = str(mode.get('id', ''))       # 16 Dec 07:00 (B7): brain gates teammate revives by mode
-    # 16 Dec 07:15 (B8): Control's zone play (simulated ownership, said in the log) only in Control modes; any other mode
-    # clears it, so a Control round followed by Clash leaves no zone goals behind
-    env['CB_CONTROL'] = 'auto' if env['CB_MODE'] in ('control', 'zone_control') else ''
+    env.update(mode_env(mode))                     # 16 Dec: revives by mode; zone play only in Control
     if 'keys' in sys.argv[1:]:
         env['CB_BOT_KEYS'] = '1'
     # CB_BOT_KEYS=1 (phantom.build_record) gives each bot its own scoreboard key; off: bots stopped fighting with it (14 Dec 11:20)
@@ -214,13 +240,10 @@ def one_match(world):
         # 16 Dec 07:25 (G3, your 15 Dec notes): navscan writes a LIST of tags, and this read called .get('layers') on it,
         # so even a good scan counted 0 and was never kept. Count every tag's layers and keep the tags with layers as
         # {"tiles": [...]}, the shape GameNav reads for several tiles.
-        tiles_ = []
         try:
-            d_ = json.load(open(live)) if rc == 0 and os.path.exists(live) else []
-            tiles_ = [t_ for t_ in (d_ if isinstance(d_, list) else [d_]) if t_.get('layers')]
+            tiles_, layers = nav_tiles(json.load(open(live)) if rc == 0 and os.path.exists(live) else [])
         except Exception:
-            tiles_ = []
-        layers = sum(len(t_['layers']) for t_ in tiles_)
+            tiles_, layers = [], 0
         if layers:                                          # an empty scan is not kept: the next match scans again
             json.dump({'tiles': tiles_}, open(mesh, 'w'))
             say(f'nav mesh for {world} saved ({os.path.basename(mesh)}: {len(tiles_)} tags, {layers} layers)')
@@ -238,9 +261,7 @@ def one_match(world):
         import lab
         cf = lab.run_folder()[1]
         with open(cf, 'a', encoding='utf-8') as f:
-            for i in [i for i in range(1, n + 1) if i % 2] + [i for i in range(1, n + 1) if not i % 2]:
-                ft = (0xCB0BF00000000000 | i) if ffa else (0xCB0BE00000000000 if i % 2 else 0xCB0BA00000000000)
-                f.write(f'crucible-bot-join {0xCB0B000000000000 | i:#x} {ft:#x}\n')
+            f.writelines(bot_join_lines(n, ffa))
         say(f'{n} bots joined the match before placement (the match starts once they have)')
     except BaseException as e:  # noqa: BLE001
         say(f'early bot join failed ({e})')

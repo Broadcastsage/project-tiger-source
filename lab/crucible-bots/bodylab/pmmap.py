@@ -96,7 +96,7 @@ def lobby(proc_handle, modes, maps, regions=None):
                     if len(idx):
                         nxt = a[idx + 1]
                         after = a[idx + 2].astype(np.uint32) | (a[idx + 3].astype(np.uint32) << 16)
-                        ok = np.isin(nxt, allowed) & ((after < 0x100) | (after == 0xFFFFFFFF))
+                        ok = np.isin(nxt, allowed) & ((after < 0x100) | (after == NO_OPTIONS))
                         for j, md, m in zip(idx[ok], a[idx][ok], nxt[ok]):
                             votes[int(md)][int(m)] += 1
                             addrs.append(base + off + 2 * int(j))
@@ -115,6 +115,26 @@ def lobby(proc_handle, modes, maps, regions=None):
     return votes
 
 
+# What follows a lobby copy's (mode, map) pair: an option count below 0x100, or 0xFFFF in both words (no options).
+NO_OPTIONS = 0xFFFFFFFF
+
+
+def read_copy(words, wanted, allowed):
+    """One lobby copy at a found address, as 16-bit words: (mode, map, option pairs or None), or None when the words no
+    longer look like a lobby pair for a wanted mode and an allowed map (the copy was reused)."""
+    if len(words) < 4:
+        return None
+    after = words[2] | (words[3] << 16)
+    if words[0] not in wanted or words[1] not in allowed or not (after < 0x100 or after == NO_OPTIONS):
+        return None
+    n, pairs = words[2], None
+    if 0 < n <= 8 and words[3] == 0 and 4 + 2 * n <= len(words):
+        p_ = [(words[4 + 2 * q], words[5 + 2 * q]) for q in range(n)]
+        if all(0 <= o < 256 and v < 64 for o, v in p_):
+            pairs = p_
+    return words[0], words[1], pairs
+
+
 def reread(proc_handle, modes, maps):
     """14 Dec 17:45: the same vote as lobby(), from only the copies the last lobby() scan found (a few bytes each,
     milliseconds instead of ~10 s), so a map changed just before the launch is seen in time (14:27: you switched to
@@ -128,17 +148,13 @@ def reread(proc_handle, modes, maps):
         buf = ctypes.create_string_buffer(40); got = ctypes.c_size_t()
         if not k32.ReadProcessMemory(proc_handle, ctypes.c_void_p(at), buf, 40, ctypes.byref(got)) or got.value < 40:
             continue
-        a = np.frombuffer(buf.raw, dtype=np.uint16)
-        after = int(a[2]) | (int(a[3]) << 16)
-        if int(a[0]) not in wanted or int(a[1]) not in allowed or not (after < 0x100 or after == 0xFFFFFFFF):
+        got_ = read_copy([int(x) for x in np.frombuffer(buf.raw, dtype=np.uint16)], wanted, allowed)
+        if got_ is None:
             continue
-        md, m = int(a[0]), int(a[1])
+        md, m, pairs = got_
         votes[md][m] += 1
-        n = int(a[2])
-        if 0 < n <= 8 and a[3] == 0 and 4 + 2 * n <= len(a):
-            pairs = [(int(a[4 + 2 * q]), int(a[5 + 2 * q])) for q in range(n)]
-            if all(0 <= o < 256 and v < 64 for o, v in pairs):
-                LAST_OPTIONS[(md, m)] = pairs
+        if pairs is not None:
+            LAST_OPTIONS[(md, m)] = pairs
     return votes
 
 
