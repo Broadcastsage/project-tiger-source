@@ -136,6 +136,7 @@ a row says otherwise.
 | Health and shield fields | Not found yet. Damage numbers come from the hook instead. |
 | PvE (strikes, Nightfalls, raids) | Early: bots target mission squads with per-enemy health offsets; not tuned. |
 | Play away from Rusted Lands | Poor. No nav data was found on The Anomaly, so bots walk into walls and jump at ledges; grenades often hit themselves; reaction is slow (the aim waits to settle before firing). |
+| Matchmade Crucible (16 Dec) | A tester on release 0.1.22 (source `1e185823`, emulator `576a1ce`), running this branch's `matchbots.py` and brain: bots filled a **matchmade** Crucible match on the Moon for the first time, and in Private Matches the same day. The tester's verdict: they now play "like bad players, not the unusable ones they were". They still fire and kill, but react slowly after seeing you, rush often (mostly shotgun pushes) and miss a target that stands still by a little. One super was seen. |
 | Crash guards (`guard*.py`) | Each patches a client crash seen after bot rebuilds or in PvE. Each checks the 7-12 bytes it replaces (exactly the bytes its jump overwrites) and that its 14-byte trampoline slot is empty, and refuses to install otherwise. Build 56578 only, unverified. |
 
 ## Where help is wanted
