@@ -2099,6 +2099,12 @@ pub fn save_all(what: &str) {
     }
 }
 
+/// The current character's Light from its equipped gear now ([`store_gear_light`]; `D1_LIGHT_FROM_GEAR`),
+/// for the Cryptarch's decode under `D1_DECODE_AT_GUARDIAN_LIGHT`. None with the store or the knob off.
+pub fn gear_light_now() -> Option<u32> {
+    current_store()?.lock().ok().and_then(|s| store_gear_light(&s))
+}
+
 /// The store the current work is for (`players::current`): the connection's or thread's player,
 /// else the responder's own.
 pub fn current_store() -> Option<&'static Mutex<Store>> {
@@ -4047,6 +4053,29 @@ pub struct DroppedItem {
 /// content that is not a listed subclass.
 pub fn subclass_class(content: u16) -> Option<u8> {
     subclass_table().get(&content).map(|&(_, class)| class)
+}
+
+/// The Guardian's class (0 Titan, 1 Hunter, 2 Warlock) for the item rules: `D1_CHARACTER_CLASS` when it
+/// names one, else the class of the EQUIPPED subclass in the decoded profile, else the class in the
+/// profile's look (only a created look writes that byte, so on a seeded store it can be the
+/// fixture's). None when none of them says. Without it every Guardian was a Titan to the Cryptarch, to
+/// the equip rule for class gear and to activity rewards (#1093).
+pub fn guardian_class(profile: Option<&[u8]>) -> Option<u8> {
+    let named = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse::<u8>().ok()).filter(|c| *c < 3);
+    named.or_else(|| profile.and_then(|p| equipped_subclass_class(p).or_else(|| profile_class(p))))
+}
+
+/// The class of the subclass in equipped entry 0; None when it is empty or not a known subclass.
+fn equipped_subclass_class(profile: &[u8]) -> Option<u8> {
+    let worn = u64::from_le_bytes(profile.get(layout::EQUIPPED..layout::EQUIPPED + 8)?.try_into().ok()?);
+    if worn == 0 {
+        return None;
+    }
+    (0..340usize).find_map(|s| {
+        let e = crate::store::PROFILE_SLOTS + 32 * s;
+        let x = profile.get(e..e + 16)?;
+        (u64::from_le_bytes(x[8..16].try_into().ok()?) == worn).then(|| u16::from_le_bytes([x[0], x[1]]))
+    }).and_then(subclass_class)
 }
 
 /// The class an armour piece or class item is locked to (0 Titan, 1 Hunter, 2 Warlock); None for an
@@ -6260,7 +6289,6 @@ fn grant_for_player(g: &crate::rewards::remote::GrantCommand) -> anyhow::Result<
 fn run_grant(m: &Mutex<Store>, g: &crate::rewards::remote::GrantCommand) -> anyhow::Result<String> {
     use crate::rewards::remote;
     anyhow::ensure!(crate::rewards::enabled(), "D1_REWARDS is off: the grant is not applied");
-    let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     let template = std::env::var_os("D1_VENDOR_ITEM_TEMPLATE").and_then(|p| std::fs::read(p).ok());
     // The profile object the character buckets are edited in: the store's (the one source of
     // truth for the current profile, integration review finding 3; the vendor state starts each op
@@ -6286,6 +6314,7 @@ fn run_grant(m: &Mutex<Store>, g: &crate::rewards::remote::GrantCommand) -> anyh
         }
         let before = (s.record.account.slots.clone(), s.record.account.slot_instances.clone());
         let index = remote::ResponderIndex::from_slots(&before.0);
+        let class = u32::from(guardian_class(s.chr().profile_object.as_deref()).unwrap_or(0));
         let summary = remote::execute_with(&mut *s, g, &index, class, crate::mp::enabled(), template.as_deref())?;
         s.save(&format!("rewards: {}", summary.line))?;
         let after = (s.record.account.slots.clone(), s.record.account.slot_instances.clone());
@@ -9541,6 +9570,24 @@ content_index	stats
             assert_eq!(p, before);
             assert_eq!(profile_class(&p), Some(class as u8));
         }
+    }
+
+    /// The class comes from the equipped subclass, then the look; a Hunter is not a Titan (#1093).
+    #[test]
+    fn the_guardians_class_is_its_equipped_subclass_then_its_look() {
+        let mut p = blank_profile();
+        p[d1_bap::character_lifecycle::LOOK_AT + 2] = 2;
+        set_equipped(&mut p, 0, 0);
+        assert_eq!(equipped_subclass_class(&p), None, "nothing equipped");
+        assert_eq!(guardian_class(Some(&p)), Some(2), "the look");
+        let first = crate::store::bucket(SUBCLASS_BUCKET).unwrap().first as usize;
+        for class in 0u8..3 {
+            let sub = *subclass_table().iter().find(|(_, v)| v.1 == class).unwrap().0;
+            put_slot(&mut p, first, sub, 0xD100_0000_0000_0501);
+            set_equipped(&mut p, 0, 0xD100_0000_0000_0501);
+            assert_eq!(guardian_class(Some(&p)), Some(class), "the equipped subclass wins over the look");
+        }
+        assert_eq!(guardian_class(None), None);
     }
 
     /// Class-locked armour of another class goes the same way; armour of any class stays.

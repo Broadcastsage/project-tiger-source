@@ -264,14 +264,14 @@ class SessionScript(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_tower_dry_run_is_the_start_phase_route(self):
-        text = self._dry("tower", "D1_FPS=120\nD1_LAUNCHER_WIDTH=2560\n")
+        text = self._dry("tower", "D1_FPS=120\nD1_LAUNCHER_WIDTH=2560\nD1_LAUNCHER_TOWER_NPCS=0\n")
         for expected in ("d1-full-game.ps1", "D1_AH_SCRIPTS_START_PHASE=164:6", "activities-start-phase-6.txt", "regions=5:104,6:105",
                          "D1_AH_SCRIPTS_LIST_RETRY=0", "D1_AH_SCRIPTS_START_DELAY=5", "profile-tutorial-t.bin"):
             self.assertIn(expected, text)
         self.assertNotIn("d1-agr-postgame-watch.ps1", text)
         self.assertNotIn("D1_LAUNCHER", text)
         self.assertRegex(text, r"D1_FPS\s+=\s+120")  # the setting reached the emulator section, as an optional knob
-        self.assertNotIn("d1-tower-npcs.py", text)  # characters are off unless the setting is on
+        self.assertNotIn("d1-tower-npcs.py", text)  # characters are on unless the setting is 0
         self.assertNotIn("D1_AH_SENSOR_AUTHORITY=3,1,0", text)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
@@ -283,6 +283,20 @@ class SessionScript(unittest.TestCase):
         self.assertIn("sensor-clients-city_tower_all-areas.txt", text)
         if not (ROOT / "tools" / "ps4_setup" / "d1-tower-npcs.py").is_file():
             self.assertIn("MISSING tools/ps4_setup/d1-tower-npcs.py", text)  # said clearly when the tool is not in the checkout
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_tower_characters_reach_the_orbit_session_and_0_turns_them_off(self):
+        # The orbit session's world table names the Tower North list only, so an orbit session that went to
+        # the Tower had no plaza or hangar vendors. The setting now places them there too; 0, nothing changes.
+        off = self._dry("orbit", "D1_LAUNCHER_TOWER_NPCS=0\n")
+        self.assertNotIn("d1-tower-npcs.py", off)
+        self.assertNotIn("sensor-clients-city_tower_all-areas.txt", off)
+        self.assertNotIn("D1_AH_SENSOR_AUTHORITY=3,1,0", off)
+        on = self._dry("orbit", "")
+        self.assertIn("d1-tower-npcs.py", on)
+        self.assertIn("sensor-clients-city_tower_all-areas.txt", on)
+        self.assertIn("D1_AH_SENSOR_AUTHORITY=3,1,0", on)
+        self.assertNotIn("D1_LAUNCHER", on)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_frame_rate_above_30_switch_picks_the_60hz_client_patch(self):
