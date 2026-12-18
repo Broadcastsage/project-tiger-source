@@ -229,5 +229,26 @@ class CaveAndAddressTests(unittest.TestCase):
             self.assertTrue(src.startswith('# SPDX-License-Identifier: GPL-2.0-or-later'), name)
 
 
+
+class StrikeModeTests(unittest.TestCase):
+    """brainsrun.py's strike options, read from the sources (no game, no emulator)."""
+
+    def test_each_strike_option_sets_its_brain_setting(self):
+        src = (BODYLAB / 'brainsrun.py').read_text(encoding='utf-8')
+        for option, setting in (("'withyou'", 'brain.WITH_YOU[0] = True'), ("'nosynth'", 'brain.SYNTH_PVE = False'),
+                                ("'unlimited'", 'brain.UNLIMITED = True'), ("'follow'", 'brain.FOLLOW = True'),
+                                ("'pveonly'", 'brain.PVE_ONLY = True')):
+            i = src.find(option)
+            self.assertGreaterEqual(i, 0, option)
+            self.assertIn(setting, src[i:i + 300], option)
+
+    def test_playing_alongside_leaves_your_guardian_to_you(self):
+        # The strike route moves or uses for player 0 (you) only when you do not play alongside (WITH_YOU).
+        src = (BODYLAB / 'brain.py').read_text(encoding='utf-8')
+        guarded = [l for l in src.splitlines() if 'STRIKE_ROUTE' in l and l.strip().startswith('if ') and 'WITH_YOU' in l]
+        self.assertGreaterEqual(len(guarded), 3)
+        self.assertTrue(all('not WITH_YOU[0]' in l for l in guarded), guarded)
+
+
 if __name__ == '__main__':
     unittest.main()
