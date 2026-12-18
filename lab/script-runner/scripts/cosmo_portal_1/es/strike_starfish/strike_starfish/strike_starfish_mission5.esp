@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\strike_starfish_mission5.esp
+#
+# Phase 5, phase04: the blast furnace. One kill objective ("eliminate fallen"): the ground Fallen,
+# the shanks, the anti-cheese squad and the tank with its dropship. The door object is placed
+# while they stand and removed when they are down; the phase ends when the party reaches the
+# ship's entry volume (pt_d9_ship_entry). 17 Dec 19:10 (the tester: not all voice lines play): the dialogue
+# trigger pt_play_s01_x100_s01_x110 (29/48; your 18:04 run reported it with no script for it) plays its two lines,
+# s01_x100 then s01_x110 (transcript line 8, "The Lair is up ahead ..."; the live capture reported this trigger 2 s
+# after entering the blast).
+
+strike_starfish_objective obj_s1_phase04_m1
+object o_cosmo_strike01_door01
+encounter_handle enc_blast_starfish
+encounter_handle dl_audio
+trigger_volume tv_play_s01_x100_s01_x110
+player_trigger pt_play_s01_x100_s01_x110 bind(tv_play_s01_x100_s01_x110)
+trigger_volume tv_d9_ship_entry
+player_trigger pt_d9_ship_entry bind(tv_d9_ship_entry)
+
+script init(): pass
+
+script complete(): pass
+
+script sc_lines():
+    pt_play_s01_x100_s01_x110.reset()
+    sleep_until(pt_play_s01_x100_s01_x110.is_triggered())
+    dl_audio.play_x100_x110()
+
+script main():
+    sc_lines.wake()
+    obj_s1_phase04_m1.announce()
+    enc_blast_starfish.begin_blast()
+    sleep_until(enc_blast_starfish.blast_cleared())
+    # 17 Dec 20:10 (the tester, 20:01: the blast cleared, "Find Sepiks" showed, the door stayed shut): a door is OPENED as the
+    # project's reference-script ports open theirs (The Dark Within's basement door, the dome's o_door01: create, then
+    # device position 1, which the host sends as the device command the client animates). Deleting it (our old way)
+    # left it shut. It is no longer placed at the phase's start either (that changed nothing you could see).
+    o_cosmo_strike01_door01.create()
+    o_cosmo_strike01_door01.set_device_position(1)
+    obj_s1_phase04_m1.finish()
+    pt_d9_ship_entry.reset()
+    sleep_until(pt_d9_ship_entry.is_triggered())

@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\strike_starfish_mission3.esp
+#
+# Phase 3, phase02: the refinery's alarm. The alarm line (m02_alarm) plays, the player objective
+# po_repel_fallen01 shows and the objective's kill squads come: three Fallen rounds with a captain
+# major, then the Hive and the suppressors. The objective's encounter binding row (a countdown)
+# and the five dialogue lines (m02_x20 to m02_x60) are not used.
+
+strike_starfish_objective_nav obj_s1_phase02_m1
+player_objective po_repel_fallen01
+encounter_handle enc_refinery_starfish
+encounter_handle dl_audio
+sequence m02_alarm
+sequence m02_x20
+sequence m02_x30
+sequence m02_x40
+sequence m02_x50
+sequence m02_x60
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script sc_alarm():
+    sleep_until(m02_x30.is_done())
+    m02_alarm.start()
+
+script main():
+    # 2014 (your playthrough): sealed in, the Ghost speaks, deploy your Ghost at the scan cage, fight the waves, unsealed.
+    # The five refinery lines m02_x20..x60 in order (the lab's dialogue notes: medium confidence on which line is which).
+    m02_x20.start()
+    # the first Fallen round guards the console: clear it, then deploy your Ghost
+    enc_refinery_starfish.begin_guards()
+    sleep_until(enc_refinery_starfish.guards_cleared())
+    enc_refinery_starfish.arm_ghost_scan()
+    obj_s1_phase02_m1.announce()
+    # deploy your Ghost at the console (sp_placement_array, an interactable for the players): no timer
+    sleep_until(enc_refinery_starfish.ghost_deployed())
+    enc_refinery_starfish.ghost_scan_started()
+    # 17 Dec 20:15 (the tester: every line after the Ghost deploy is missing; the ones before play): the line first, the alarm
+    # only after it ends, and the alarm ONCE (it was started from two rows in the same tick as the line: the mission's
+    # m02_alarm and the audio bundle's, the same content). Lead suspect: the alarm blocks the Ghost's lines. If x40-x60
+    # still do not play, the alarm is the cause (test it live: lab-live.txt 'call m02_x40 start').
+    m02_x30.start()
+    sc_alarm.wake()
+    show(po_repel_fallen01)
+    # "Mesh Layers Deactivated" 0/3 (the objective's counter: client 0x40b29b, state +0x30 / +0x34)
+    po_repel_fallen01.progress_activate(0, 3)
+    enc_refinery_starfish.begin_objective()
+    # one mesh layer down per wave cleared (see enc_refinery_starfish.drop_layer)
+    sleep_until(enc_refinery_starfish.wave() >= 2)
+    enc_refinery_starfish.drop_layer(1)
+    po_repel_fallen01.progress_update(1)
+    m02_x40.start()
+    sleep_until(enc_refinery_starfish.wave() >= 3)
+    enc_refinery_starfish.drop_layer(2)
+    po_repel_fallen01.progress_update(2)
+    m02_x50.start()
+    # 17 Dec 19:10 (the tester: not all lines play): the transcript's last refinery line ("... there's more Fallen and Hive
+    # on the way", m02_x60 in our reading) comes BEFORE the Hive and suppressors round, which is placed now; it played
+    # after that round. It follows x50 (no overlap: the next line starts when x50 is done).
+    sleep_until(m02_x50.is_done())
+    m02_x60.start()
+    sleep_until(enc_refinery_starfish.objective_cleared())
+    enc_refinery_starfish.drop_layer(3)
+    po_repel_fallen01.progress_update(3)
+    enc_refinery_starfish.clear_ghost_scan()
+    done(po_repel_fallen01)
+    obj_s1_phase02_m1.finish()

@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\strike_starfish_mission6.esp
+#
+# Phase 6, phase05: the ship. Two objectives: go to the ship's volume (m1) and then kill the
+# guards behind the hangar door (m2: the ship's Fallen, the sweeper and the anti-cheese squads). The
+# hangar door (a device) opens when m1 is reached (17 Dec 20:45, run 2). 17 Dec 19:10: the dialogue trigger pt_play_s01_x120 (29/49, the live
+# capture reported it 1 s after the boss-area slice) plays s01_x120 (transcript line 9, "So this is the Devils' Lair").
+
+strike_starfish_goto_nav obj_s1_phase05_m1
+strike_starfish_objective obj_s1_phase05_m2
+encounter_handle enc_ship_starfish
+encounter_handle dl_audio
+object o_cosmo_strike01_hangar_door01
+trigger_volume tv_play_s01_x120
+player_trigger pt_play_s01_x120 bind(tv_play_s01_x120)
+
+script init(): pass
+
+script complete(): pass
+
+script sc_lines():
+    pt_play_s01_x120.reset()
+    sleep_until(pt_play_s01_x120.is_triggered())
+    dl_audio.play_x120()
+
+script main():
+    sc_lines.wake()
+    obj_s1_phase05_m1.announce()
+    sleep_until(obj_s1_phase05_m1.reached())
+    # 17 Dec 20:45 (the tester's run 2: the door stayed shut, and the guards would not come out of their room): the guards stand
+    # BEHIND the hangar door (read live: you at (-5, -357), the guard squads 20-45 m west of you, inside the ship's
+    # volume), so the door cannot wait for them. It opens (create, then device position 1, as the blast door) when you
+    # reach the ship (m1); the guards are the fight inside (m2). Which event opens it in the live game is not known: no
+    # capture of this world.
+    o_cosmo_strike01_hangar_door01.create()
+    o_cosmo_strike01_hangar_door01.set_device_position(1)
+    obj_s1_phase05_m1.finish()
+    obj_s1_phase05_m2.announce()
+    enc_ship_starfish.begin_guards()
+    sleep_until(enc_ship_starfish.guards_cleared())
+    obj_s1_phase05_m2.finish()

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# 17 Dec 05:40: an interactable placement (the refinery's sp_placement_array: the Ghost deploy point), written as the
+# restored missions' own prefab (ps4/scripts/56578/act_cosmo_m1_dome_a/.../act_cosmo_m1_dome_a_interact.esu): the
+# object; a filter of the players with this placement's activity flag; the interactable enabled for that filter;
+# the flag activated (the host puts it in the player rows). used() is the interactable being used.
+object _object
+object_filter _object_filter
+activity_flag _activity_flag
+interactable _use
+
+def user_import():
+    _use.import_only_bind(_object)
+    _activity_flag.import_only_bind("strike_starfish_interact")
+    _activity_flag.import_only_bind(_object.import_identifier())
+
+def arm():
+    user_import()
+    _object.create()
+    _object_filter.add_players_with_activity_flag(_activity_flag)
+    _use.set_enabled_player_filter(_object_filter)
+    _activity_flag.activate()
+
+def disarm():
+    _activity_flag.clear()
+    _use.set_disabled_player_filter(_object_filter)
+
+# The console's device position through the scan: 0.4 once used, 1 when done. Analogy: the 56578 reference script
+# of The Dark Within does this to its keypad placement (README of ps4/scripts/56578/act_cosmo_m1_dome_a: 0.4, then 1
+# 5.2 s later). Here the scan lasts the waves. Not observed in this world.
+def scanning():
+    _object.set_device_position(0.4)
+
+def finish():
+    _object.set_device_position(1)
+
+def used():
+    return _use.is_active()

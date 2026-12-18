@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Mod staging for the Spire. Each milestone creates fresh objects once.
+
+object o_laser
+object o_tower
+object o_scaffolding
+object o_frame
+object o_eye
+
+def grow(stage):
+    if stage == 1:
+        o_scaffolding.create()
+        o_frame.create()
+        sc_frame.wake()
+    if stage == 2:
+        o_tower.create()
+        sc_tower.wake()
+    if stage == 3:
+        o_eye.create()
+        o_laser.create()
+        sc_beam.wake()
+
+# Send a separate, revisioned position command after each placement.
+# Each stage has its own task so simultaneous captures cannot skip a part.
+script sc_frame():
+    sleep(1)
+    o_scaffolding.set_device_position(1)
+    o_frame.set_device_position(1)
+
+script sc_tower():
+    sleep(1)
+    o_tower.set_device_position(1)
+
+script sc_beam():
+    sleep(1)
+    o_eye.set_device_position(1)
+    o_laser.set_device_position(1)

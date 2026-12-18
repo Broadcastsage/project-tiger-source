@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# 17 Dec: a dialogue trigger as the audio bundle keeps it (cosmo_portal1_audio, rows dt_play_<line>t, type 59, with
+# ._player_trigger, ._trigger_volume[0] and ._dialog_sequence): the line plays when a player walks into its volume.
+# Evidence: Bungie's live server armed dt_play_s01_xx45t's trigger (0xc65adeef/29/37 reported at 169.9 s, live capture
+# summary ps4/fixtures/56578/activities/sequences/strike-the-devils-lair.json); the line is the instance's own
+# dialogue sequence, not the plain s01_* row. Our name for the class.
+player_trigger _player_trigger
+sequence _dialog_sequence
+
+def arm():
+    _player_trigger.arm()
+
+def play_when_entered():
+    sleep_until(_player_trigger.is_triggered())
+    _dialog_sequence.start()

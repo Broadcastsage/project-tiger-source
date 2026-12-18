@@ -1,0 +1,344 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\enc_ship_starfish.es
+#
+# The ship: the encounter of phase05 and phase06, in the bundle enc_ship_starfish (slice set 120).
+# The ship's Fallen, the sweeper and two anti-cheese squads (the guards), and the boss fight: the
+# servitor (squad sq_bossbattle_boss01, member __servitor), two reinforcement squads, a dropship
+# with two drop squads, four shank squads and the three cannons (arc, solar, void) with their
+# supports. Authored from the row names; which squads are the guards and which the boss's is ours
+# (the rows say neither). Not written: the servitor's shield and invulnerability hop-ons, the soul
+# effects, the teleport points, the arena entry volume, the pit and air kill volumes, the
+# quarantine volume, the tendril clouds, the stim and ammo drops, the AI
+# objectives and the squad groups (the rows list no children).
+
+@activity_bundle("enc_ship_starfish")
+bool guards_done = false
+bool boss_done = false
+squad_member sq_bossbattle_boss01__servitor
+squad sq_bossbattle_fallen01
+squad sq_bossbattle_fallen02
+squad sq_bossbattle_fallen03
+squad sq_bossbattle_fallen04
+squad sq_bossbattle_sweeper01
+squad sq_bossbattle_anticheese01
+squad sq_bossbattle_anticheese02
+player_monitor pm_cheesetest01
+player_monitor pm_cheesetest02
+squad sq_bossbattle_boss01
+squad sq_bossbattle_shanks01
+squad sq_bossbattle_shanks02
+squad sq_bossbattle_shanks03
+squad sq_bossbattle_shanks04
+squad sq_bossbattle_reinf01
+squad sq_bossbattle_reinf02
+squad sq_dropship_fallen01
+squad sq_bossbattle_dropsquad01
+squad sq_bossbattle_dropsquad02
+squad sq_arc_cannon
+squad sq_solar_cannon
+squad sq_void_cannon
+squad sq_arc_cannon_1
+squad sq_solar_cannon_1
+squad sq_void_cannon_1
+squad sq_bossbattle_cannon_support_a1
+squad sq_bossbattle_cannon_support_a2
+squad sq_bossbattle_cannon_support_s1
+squad sq_bossbattle_cannon_support_s2
+squad sq_bossbattle_cannon_support_v1
+squad sq_bossbattle_cannon_support_v2
+strike_starfish_squadwait cw_0
+strike_starfish_squadwait cw_1
+strike_starfish_squadwait cw_2
+strike_starfish_squadwait cw_3
+strike_starfish_squadwait cw_4
+strike_starfish_squadwait cw_5
+strike_starfish_squadwait cw_6
+strike_starfish_squadwait cw_7
+strike_starfish_squadwait cw_8
+strike_starfish_squadwait cw_9
+strike_starfish_squadwait cw_10
+strike_starfish_squadwait cw_11
+strike_starfish_squadwait cw_12
+strike_starfish_squadwait cw_13
+strike_starfish_squadwait cw_14
+strike_starfish_squadwait cw_15
+strike_starfish_squadwait cw_16
+strike_starfish_squadwait cw_17
+strike_starfish_squadwait cw_18
+strike_starfish_squadwait cw_19
+strike_starfish_squadwait cw_20
+strike_starfish_squadwait cw_21
+strike_starfish_squadwait cw_22
+strike_starfish_squadwait cw_23
+strike_starfish_squadwait cw_24
+strike_starfish_squadwait cw_25
+strike_starfish_squadwait cw_26
+strike_starfish_squadwait cw_27
+strike_starfish_squadwait cw_28
+
+def arm_squad(sq):
+    pass
+
+# The wait on a squad (ours, see strike_starfish_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
+def carry_mark(sq):
+    if sq == sq_bossbattle_fallen01:
+        cw_0.mark()
+    if sq == sq_bossbattle_fallen02:
+        cw_1.mark()
+    if sq == sq_bossbattle_fallen03:
+        cw_2.mark()
+    if sq == sq_bossbattle_fallen04:
+        cw_3.mark()
+    if sq == sq_bossbattle_sweeper01:
+        cw_4.mark()
+    if sq == sq_bossbattle_anticheese01:
+        cw_5.mark()
+    if sq == sq_bossbattle_anticheese02:
+        cw_6.mark()
+    if sq == sq_dropship_fallen01:
+        cw_7.mark()
+    if sq == sq_bossbattle_dropsquad01:
+        cw_8.mark()
+    if sq == sq_bossbattle_dropsquad02:
+        cw_9.mark()
+    if sq == sq_arc_cannon:
+        cw_10.mark()
+    if sq == sq_solar_cannon:
+        cw_11.mark()
+    if sq == sq_void_cannon:
+        cw_12.mark()
+    if sq == sq_arc_cannon_1:
+        cw_13.mark()
+    if sq == sq_solar_cannon_1:
+        cw_14.mark()
+    if sq == sq_void_cannon_1:
+        cw_15.mark()
+    if sq == sq_bossbattle_cannon_support_a1:
+        cw_16.mark()
+    if sq == sq_bossbattle_cannon_support_a2:
+        cw_17.mark()
+    if sq == sq_bossbattle_cannon_support_s1:
+        cw_18.mark()
+    if sq == sq_bossbattle_cannon_support_s2:
+        cw_19.mark()
+    if sq == sq_bossbattle_cannon_support_v1:
+        cw_20.mark()
+    if sq == sq_bossbattle_cannon_support_v2:
+        cw_21.mark()
+    if sq == sq_bossbattle_boss01:
+        cw_22.mark()
+    if sq == sq_bossbattle_shanks01:
+        cw_23.mark()
+    if sq == sq_bossbattle_shanks02:
+        cw_24.mark()
+    if sq == sq_bossbattle_shanks03:
+        cw_25.mark()
+    if sq == sq_bossbattle_shanks04:
+        cw_26.mark()
+    if sq == sq_bossbattle_reinf01:
+        cw_27.mark()
+    if sq == sq_bossbattle_reinf02:
+        cw_28.mark()
+    pass
+
+def squad_gone(sq):
+    if sq == sq_bossbattle_fallen01:
+        return cw_0.gone(sq_bossbattle_fallen01, "sq_bossbattle_fallen01", false, "")
+    if sq == sq_bossbattle_fallen02:
+        return cw_1.gone(sq_bossbattle_fallen02, "sq_bossbattle_fallen02", false, "")
+    if sq == sq_bossbattle_fallen03:
+        return cw_2.gone(sq_bossbattle_fallen03, "sq_bossbattle_fallen03", false, "")
+    if sq == sq_bossbattle_fallen04:
+        return cw_3.gone(sq_bossbattle_fallen04, "sq_bossbattle_fallen04", false, "")
+    if sq == sq_bossbattle_sweeper01:
+        return cw_4.gone(sq_bossbattle_sweeper01, "sq_bossbattle_sweeper01", false, "")
+    if sq == sq_bossbattle_anticheese01:
+        return cw_5.gone(sq_bossbattle_anticheese01, "sq_bossbattle_anticheese01", false, "")
+    if sq == sq_bossbattle_anticheese02:
+        return cw_6.gone(sq_bossbattle_anticheese02, "sq_bossbattle_anticheese02", false, "")
+    if sq == sq_dropship_fallen01:
+        return cw_7.skip("sq_dropship_fallen01")
+    if sq == sq_bossbattle_dropsquad01:
+        return cw_8.gone(sq_bossbattle_dropsquad01, "sq_bossbattle_dropsquad01", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_dropsquad02:
+        return cw_9.gone(sq_bossbattle_dropsquad02, "sq_bossbattle_dropsquad02", true, "in the last fight of this world, before its end")
+    if sq == sq_arc_cannon:
+        return cw_10.gone(sq_arc_cannon, "sq_arc_cannon", true, "in the last fight of this world, before its end")
+    if sq == sq_solar_cannon:
+        return cw_11.gone(sq_solar_cannon, "sq_solar_cannon", true, "in the last fight of this world, before its end")
+    if sq == sq_void_cannon:
+        return cw_12.gone(sq_void_cannon, "sq_void_cannon", true, "in the last fight of this world, before its end")
+    if sq == sq_arc_cannon_1:
+        return cw_13.gone(sq_arc_cannon_1, "sq_arc_cannon_1", true, "in the last fight of this world, before its end")
+    if sq == sq_solar_cannon_1:
+        return cw_14.gone(sq_solar_cannon_1, "sq_solar_cannon_1", true, "in the last fight of this world, before its end")
+    if sq == sq_void_cannon_1:
+        return cw_15.gone(sq_void_cannon_1, "sq_void_cannon_1", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_cannon_support_a1:
+        return cw_16.gone(sq_bossbattle_cannon_support_a1, "sq_bossbattle_cannon_support_a1", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_cannon_support_a2:
+        return cw_17.gone(sq_bossbattle_cannon_support_a2, "sq_bossbattle_cannon_support_a2", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_cannon_support_s1:
+        return cw_18.gone(sq_bossbattle_cannon_support_s1, "sq_bossbattle_cannon_support_s1", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_cannon_support_s2:
+        return cw_19.gone(sq_bossbattle_cannon_support_s2, "sq_bossbattle_cannon_support_s2", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_cannon_support_v1:
+        return cw_20.gone(sq_bossbattle_cannon_support_v1, "sq_bossbattle_cannon_support_v1", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_cannon_support_v2:
+        return cw_21.gone(sq_bossbattle_cannon_support_v2, "sq_bossbattle_cannon_support_v2", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_boss01:
+        return cw_22.gone(sq_bossbattle_boss01, "sq_bossbattle_boss01", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_shanks01:
+        return cw_23.gone(sq_bossbattle_shanks01, "sq_bossbattle_shanks01", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_shanks02:
+        return cw_24.gone(sq_bossbattle_shanks02, "sq_bossbattle_shanks02", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_shanks03:
+        return cw_25.gone(sq_bossbattle_shanks03, "sq_bossbattle_shanks03", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_shanks04:
+        return cw_26.gone(sq_bossbattle_shanks04, "sq_bossbattle_shanks04", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_reinf01:
+        return cw_27.gone(sq_bossbattle_reinf01, "sq_bossbattle_reinf01", true, "in the last fight of this world, before its end")
+    if sq == sq_bossbattle_reinf02:
+        return cw_28.gone(sq_bossbattle_reinf02, "sq_bossbattle_reinf02", true, "in the last fight of this world, before its end")
+    return sq.alive_count() == 0
+
+@startup()
+script carry_clock():
+    n = 0
+    while true:
+        sleep(1)
+        held = false
+        held = cw_0.observe(sq_bossbattle_fallen01, "sq_bossbattle_fallen01", false, "") or held
+        held = cw_1.observe(sq_bossbattle_fallen02, "sq_bossbattle_fallen02", false, "") or held
+        held = cw_2.observe(sq_bossbattle_fallen03, "sq_bossbattle_fallen03", false, "") or held
+        held = cw_3.observe(sq_bossbattle_fallen04, "sq_bossbattle_fallen04", false, "") or held
+        held = cw_4.observe(sq_bossbattle_sweeper01, "sq_bossbattle_sweeper01", false, "") or held
+        held = cw_5.observe(sq_bossbattle_anticheese01, "sq_bossbattle_anticheese01", false, "") or held
+        held = cw_6.observe(sq_bossbattle_anticheese02, "sq_bossbattle_anticheese02", false, "") or held
+        held = cw_8.observe(sq_bossbattle_dropsquad01, "sq_bossbattle_dropsquad01", true, "in the last fight of this world, before its end") or held
+        held = cw_9.observe(sq_bossbattle_dropsquad02, "sq_bossbattle_dropsquad02", true, "in the last fight of this world, before its end") or held
+        held = cw_10.observe(sq_arc_cannon, "sq_arc_cannon", true, "in the last fight of this world, before its end") or held
+        held = cw_11.observe(sq_solar_cannon, "sq_solar_cannon", true, "in the last fight of this world, before its end") or held
+        held = cw_12.observe(sq_void_cannon, "sq_void_cannon", true, "in the last fight of this world, before its end") or held
+        held = cw_13.observe(sq_arc_cannon_1, "sq_arc_cannon_1", true, "in the last fight of this world, before its end") or held
+        held = cw_14.observe(sq_solar_cannon_1, "sq_solar_cannon_1", true, "in the last fight of this world, before its end") or held
+        held = cw_15.observe(sq_void_cannon_1, "sq_void_cannon_1", true, "in the last fight of this world, before its end") or held
+        held = cw_16.observe(sq_bossbattle_cannon_support_a1, "sq_bossbattle_cannon_support_a1", true, "in the last fight of this world, before its end") or held
+        held = cw_17.observe(sq_bossbattle_cannon_support_a2, "sq_bossbattle_cannon_support_a2", true, "in the last fight of this world, before its end") or held
+        held = cw_18.observe(sq_bossbattle_cannon_support_s1, "sq_bossbattle_cannon_support_s1", true, "in the last fight of this world, before its end") or held
+        held = cw_19.observe(sq_bossbattle_cannon_support_s2, "sq_bossbattle_cannon_support_s2", true, "in the last fight of this world, before its end") or held
+        held = cw_20.observe(sq_bossbattle_cannon_support_v1, "sq_bossbattle_cannon_support_v1", true, "in the last fight of this world, before its end") or held
+        held = cw_21.observe(sq_bossbattle_cannon_support_v2, "sq_bossbattle_cannon_support_v2", true, "in the last fight of this world, before its end") or held
+        held = cw_22.observe(sq_bossbattle_boss01, "sq_bossbattle_boss01", true, "in the last fight of this world, before its end") or held
+        held = cw_23.observe(sq_bossbattle_shanks01, "sq_bossbattle_shanks01", true, "in the last fight of this world, before its end") or held
+        held = cw_24.observe(sq_bossbattle_shanks02, "sq_bossbattle_shanks02", true, "in the last fight of this world, before its end") or held
+        held = cw_25.observe(sq_bossbattle_shanks03, "sq_bossbattle_shanks03", true, "in the last fight of this world, before its end") or held
+        held = cw_26.observe(sq_bossbattle_shanks04, "sq_bossbattle_shanks04", true, "in the last fight of this world, before its end") or held
+        held = cw_27.observe(sq_bossbattle_reinf01, "sq_bossbattle_reinf01", true, "in the last fight of this world, before its end") or held
+        held = cw_28.observe(sq_bossbattle_reinf02, "sq_bossbattle_reinf02", true, "in the last fight of this world, before its end") or held
+        if held:
+            n = n + 1
+            if n >= 60:
+                n = 0
+                print("strike_starfish: no squad report from the game yet in this world: waits hold")
+
+def place_group(squads):
+    for sq in squads:
+        arm_squad(sq)
+        carry_mark(sq)
+        sq.place()
+
+def place_arrays(groups):
+    for group in groups:
+        for sq in group:
+            arm_squad(sq)
+            carry_mark(sq)
+            sq.place()
+
+def place_squads(squads, groups):
+    place_group(squads)
+    place_arrays(groups)
+
+def group_dead(squads):
+    ok = true
+    for sq in squads:
+        if not squad_gone(sq):
+            ok = false
+    return ok
+
+def arrays_dead(groups):
+    ok = true
+    for group in groups:
+        for sq in group:
+            if not squad_gone(sq):
+                ok = false
+    return ok
+
+def squads_dead(squads, groups):
+    a = group_dead(squads)
+    b = arrays_dead(groups)
+    return a and b
+
+# Place a group (single squads and arrays of squads) and wait for it to be dead.
+def fight(squads, groups):
+    place_squads(squads, groups)
+    sleep_until(squads_dead(squads, groups))
+
+# A boss killed before it is seen standing must not hang the phase: wait
+# briefly for it to stand, then for it to fall.
+def wait_fall(boss):
+    sleep_until(boss.is_alive())  # 17 Dec 17:45: no timeout (the tester: no bypasses; a boss must stand and fall)
+    sleep_until(not boss.is_alive())
+
+def begin_guards():
+    sc_guards.wake()
+
+# 18 Dec 05:20 (the tester: decode which guard took which orders). Content places these (tools/squadmap.py, the AI areas):
+# phase05's 'kill guards' point is at (-20, -383, 24), on the room's upper ring, among the four Fallen squads spawned
+# there; their tasks are the ship-trash objective's default_fallen01..04, each beside its squad's spawn (4-9 m). The
+# sweeper spawns at the room's east door, lower level; no task carries its name (it keeps its place). The two
+# anti-cheese squads are NOT guards: they spawn outside the room and their tasks are the two cheese spots, which are the
+# cheese-test volumes of the two player monitors (below, sc_cheese).
+script sc_guards():
+    fight([sq_bossbattle_fallen01, sq_bossbattle_fallen02, sq_bossbattle_fallen03, sq_bossbattle_fallen04, sq_bossbattle_sweeper01], [])
+    guards_done = true
+
+def guards_cleared():
+    return guards_done
+
+def begin_boss():
+    sc_boss.wake()
+    sc_cheese1.wake()
+    sc_cheese2.wake()
+
+# 18 Dec 05:20: the room's anti-cheese, as the blast's (enc_blast_starfish.es sc_cheese). Content pairs them by place:
+# tv_cheesetest01 (centre (0, -372, 27), pm_cheesetest01's volume) holds fa_anticheese01, the only area of task
+# 'anticheese', sq_bossbattle_anticheese01's; tv_cheesetest02 (centre (1, -347, 25)) holds fa_anticheese02, the only
+# area of task 20, sq_bossbattle_anticheese02's. A squad comes while someone stands in its volume during the boss
+# fight; how long the original waited first is not in content (open: none here). Nothing waits on them.
+script sc_cheese1():
+    sleep_until(pm_cheesetest01.test_any_inside())
+    print("strike_starfish: a player is in the ship's cheese volume 1 (pm_cheesetest01): the first anti-cheese squad comes")
+    place_squads([sq_bossbattle_anticheese01], [])
+
+script sc_cheese2():
+    sleep_until(pm_cheesetest02.test_any_inside())
+    print("strike_starfish: a player is in the ship's cheese volume 2 (pm_cheesetest02): the second anti-cheese squad comes")
+    place_squads([sq_bossbattle_anticheese02], [])
+
+# The servitor with its shanks and reinforcements, the dropship and the cannons. 17 Dec 21:10 (the tester's run 2: the three
+# servitors died and the strike did not end; the skiffs never dropped their two squads, and this script waited on them,
+# then on the cannons, before it asked whether the servitor was down): the boss fight ends when the servitor falls, as a
+# strike ends at its boss's death. The skiff, its drop squads and the cannons are placed with the boss (ours: what starts
+# each in the live game is not known; whether the level-8 strike has the cannons at all is open) and no wait holds on them.
+script sc_boss():
+    place_squads([sq_bossbattle_boss01, sq_bossbattle_shanks01, sq_bossbattle_shanks02, sq_bossbattle_shanks03, sq_bossbattle_shanks04, sq_bossbattle_reinf01, sq_bossbattle_reinf02], [])
+    place_squads([sq_dropship_fallen01, sq_bossbattle_dropsquad01, sq_bossbattle_dropsquad02], [])
+    place_squads([sq_arc_cannon, sq_solar_cannon, sq_void_cannon, sq_arc_cannon_1, sq_solar_cannon_1, sq_void_cannon_1, sq_bossbattle_cannon_support_a1, sq_bossbattle_cannon_support_a2, sq_bossbattle_cannon_support_s1, sq_bossbattle_cannon_support_s2, sq_bossbattle_cannon_support_v1, sq_bossbattle_cannon_support_v2], [])
+    wait_fall(sq_bossbattle_boss01__servitor)
+    boss_done = true
+
+def boss_cleared():
+    return boss_done
