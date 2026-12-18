@@ -37,6 +37,29 @@ pub fn pool(t: &Tables, bucket: u8, tier: u8, class: u8) -> Vec<u16> {
     v
 }
 
+/// `D1_ENGRAM_SOURCES`: on with `1` (unset, empty or `0`: off).
+pub fn engram_sources_on() -> bool {
+    std::env::var("D1_ENGRAM_SOURCES").is_ok_and(|v| v.trim() == "1")
+}
+
+/// [`pool`] limited to what the engram could give in the original (`D1_ENGRAM_SOURCES`): the items
+/// sharing a manifest source (sourceHashes) with the engram. An engram with no sources, or whose sources
+/// no item of that bucket, tier and class shares (the generic engrams), keeps the items with a source some
+/// engram has (so no raid-only item) or no source at all; only if that leaves nothing does the plain
+/// [`pool`] stay.
+pub fn pool_for_engram(t: &Tables, engram: u16, bucket: u8, tier: u8, class: u8) -> Vec<u16> {
+    let all = pool(t, bucket, tier, class);
+    if let Some(es) = t.sources.get(&engram) {
+        let own: Vec<u16> = all.iter().copied().filter(|c| t.sources.get(c).is_some_and(|s| s.iter().any(|h| es.contains(h)))).collect();
+        if !own.is_empty() {
+            return own;
+        }
+    }
+    let any = t.engram_sources();
+    let keep: Vec<u16> = all.iter().copied().filter(|c| t.sources.get(c).is_none_or(|s| s.iter().any(|h| any.contains(h)))).collect();
+    if keep.is_empty() { all } else { keep }
+}
+
 /// `D1_DECODE_AT_GUARDIAN_LIGHT`: on with `1` (unset, empty or `0`: off).
 fn decode_at_guardian_light() -> bool {
     std::env::var("D1_DECODE_AT_GUARDIAN_LIGHT").is_ok_and(|v| v.trim() == "1")
@@ -70,7 +93,7 @@ pub fn decode<S: PlayerStore + Clone>(s: &mut S, m: &Market, chr: CharacterId, v
     let row = m.t.items.get(&sold.item).copied();
     let tier = row.map(|r| r.tier).unwrap_or(0);
     let bucket = sold.bucket;
-    let candidates = pool(m.t, bucket, tier, c.class);
+    let candidates = if engram_sources_on() { pool_for_engram(m.t, engram, bucket, tier, c.class) } else { pool(m.t, bucket, tier, c.class) };
     if candidates.is_empty() {
         return refuse(Status::UnknownError, format!("no tier-{tier} item for bucket {bucket:#x}, class {}", c.class));
     }
@@ -171,5 +194,60 @@ mod tests {
         }
         // Some decode sales are materials or consumables (no gear pool); most must have one.
         assert!(empty * 4 < t.decode_sales.len(), "{empty} of {} decode sales have no pool", t.decode_sales.len());
+    }
+
+    /// A Legendary primary-weapon engram (manifest hash 197430987, from the manifest, a test target).
+    #[test]
+    fn a_legendary_primary_engram_decodes_only_into_its_sources_with_a_grid() {
+        use crate::rewards::item_instance::{fill_absent_grid, ExportedIndex, ELEMENT_BYTES};
+        let t = crate::tables::tables();
+        let engram = crate::content::item_index(197430987).expect("the engram is in the item table");
+        let es = t.sources.get(&engram).expect("the engram has sources");
+        let crota = crate::content::item_index(437329200);
+        for class in 0..3 {
+            let old = pool(t, 2, 5, class);
+            let new = pool_for_engram(t, engram, 2, 5, class);
+            assert!(!new.is_empty() && new.len() < old.len(), "class {class}: {} of {}", new.len(), old.len());
+            assert!(crota.is_none_or(|c| !new.contains(&c)), "Word of Crota is not an engram drop");
+            for c in &new {
+                assert!(t.sources.get(c).is_some_and(|s| s.iter().any(|h| es.contains(h))), "{c} shares no source");
+                let mut e = vec![0u8; ELEMENT_BYTES];
+                e[0x24..0x26].copy_from_slice(&c.to_le_bytes());
+                e[0x44..0x46].copy_from_slice(&0xFFFFu16.to_le_bytes());
+                e[0x58..0x5A].copy_from_slice(&0xFFFFu16.to_le_bytes());
+                assert!(fill_absent_grid(&mut e, &ExportedIndex).unwrap().is_some(), "{c} has no talent grid to give");
+            }
+        }
+        // Knob off: the stand-in pool is the old one, raid weapons included.
+        assert!(crota.is_some_and(|c| pool(t, 2, 5, 0).contains(&c) || pool(t, 2, 5, 1).contains(&c) || pool(t, 2, 5, 2).contains(&c)));
+    }
+
+    #[test]
+    fn an_engram_without_sources_gives_no_item_only_a_non_engram_source_has() {
+        let t = crate::tables::tables();
+        let any = t.engram_sources();
+        let (&engram, _) = t.items.iter().find(|(c, r)| r.item_type == 8 && r.tier == 5 && r.bucket == 2 && !t.sources.contains_key(c)).expect("a source-less engram");
+        for class in 0..3 {
+            for c in pool_for_engram(t, engram, 2, 5, class) {
+                assert!(t.sources.get(&c).is_none_or(|s| s.iter().any(|h| any.contains(h))));
+            }
+        }
+    }
+
+    #[test]
+    fn no_rare_or_legendary_engram_gives_word_of_crota() {
+        let t = crate::tables::tables();
+        let crota = crate::content::item_index(437329200).expect("Word of Crota is in the item table");
+        let mut checked = 0;
+        // Every decode sale of a Rare or Legendary engram, as decode() pools it (the sale's bucket and tier).
+        for r in t.engrams.values().filter(|r| r.tier == 4 || r.tier == 5) {
+            let Some(bucket) = r.bucket else { continue };
+            for class in 0..3 {
+                let p = pool_for_engram(t, r.engram, bucket, r.tier, class);
+                assert!(!p.contains(&crota), "engram {} class {class}", r.engram);
+                checked += usize::from(!p.is_empty());
+            }
+        }
+        assert!(checked > 0);
     }
 }
