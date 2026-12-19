@@ -2217,6 +2217,11 @@ pub struct ScriptBridge {
     encoders: RowEncoders,
     codec: Option<CodecWorker>,
     in_flight: Option<FramePlan>,
+    /// Members of a shared instance who are owed a full list of their own, the member the frame
+    /// being encoded is for, and the member the frame just returned is for (None: everyone).
+    copies_wanted: VecDeque<u64>,
+    copy_in_flight: Option<u64>,
+    frame_member: Option<u64>,
     codec_retry: Option<Instant>,
     run: Option<Run>,
     players: Vec<CharacterRef>,
@@ -2476,6 +2481,9 @@ impl ScriptBridge {
             encoders,
             codec: None,
             in_flight: None,
+            copies_wanted: VecDeque::new(),
+            copy_in_flight: None,
+            frame_member: None,
             codec_retry: None,
             run: None,
             players: Vec::new(),
@@ -2839,6 +2847,27 @@ impl ScriptBridge {
         let (Some(machine), Some(bubbles)) = (re::machine_of_identity(&p.identity), bubbles) else { return None };
         tracing::info!("⭐ script bridge: the join grant: authority blocks 0..{bubbles} and 64 to the player's machine, seq 1 (F32)");
         Some(d1_oracle::sensor::SensorAuthority::join_grant(machine, bubbles))
+    }
+
+    /// The player bundle each member after the first is linked by: the client waits on the loading
+    /// screen until a bundle names its own key (lab two21: only the first player's did). Member N's
+    /// is the record N after `players[0]`, with the flags and the armed state the first one holds.
+    fn name_later_players(&mut self) {
+        use crate::row_encoders as re;
+        let Some(run) = self.run.as_ref() else { return };
+        let (group, flags) = (run.activity.lifetime.group, run.activity_flags.clone());
+        let key = |slot: usize| RowKey { group, kind: re::KIND_PLAYER_BUNDLE, index: re::MISSION_PLAYER_SUB + slot as i16 };
+        let armed = self.rows.get(&key(0)).and_then(|r| r.a.as_ref()).is_none_or(|(_, image)| bundle_armed(image));
+        for (slot, player) in self.players.iter().enumerate().take(PLAYER_BUNDLES).skip(1) {
+            let Some(id) = re::player_key_of_identity(&player.identity) else { continue };
+            let Some(mut row) = self.rows.get(&key(slot)).filter(|r| r.has_a && r.a.is_none()).cloned() else { continue };
+            let mut image = re::player_bundle_image(id, true);
+            set_bundle_armed(&mut image, armed);
+            re::set_player_flags(&mut image, &flags);
+            row.a = Some((re::TAG_PLAYER_BUNDLE, image));
+            self.rows.set(key(slot), row);
+            tracing::info!("⭐ script bridge: the player bundle {} names member {slot}", key(slot));
+        }
     }
 
     /// The instance's teleport request to `region` finished (`state.rs`: state 1, then 3, then
@@ -3268,6 +3297,7 @@ impl ScriptBridge {
                 // The same world joined again: the client set its world up again, so every row
                 // goes out once more, with its current value.
                 tracing::info!("script bridge: {} joined again; the full list goes out again", activity.activity);
+                self.name_later_players();
                 self.rows.request_full();
                 return;
             }
@@ -4459,7 +4489,7 @@ impl ScriptBridge {
                 }
                 use crate::row_encoders as re;
                 let group = run.activity.lifetime.group;
-                for index in re::MISSION_PLAYER_SUB..re::MISSION_PLAYER_SUB + 16 {
+                for index in re::MISSION_PLAYER_SUB..re::MISSION_PLAYER_SUB + PLAYER_BUNDLES as i16 {
                     let key = RowKey { group, kind: re::KIND_PLAYER_BUNDLE, index };
                     let Some(mut row) = self.rows.get(&key).cloned() else { continue };
                     let Some((tag, image)) = row.a.as_mut() else { continue };
@@ -4861,6 +4891,22 @@ impl ScriptBridge {
 
     // ── udt 5 ─────────────────────────────────────────────────────────────────────────────────
 
+    /// A member of a shared instance is in the world now. A game drops a list that comes before its
+    /// world is built, and the others' lists went out when they arrived: unless one for everyone is
+    /// about to go out, this member is owed its own, with the current values (lab two20: the second
+    /// player never held the mission's lifetime and stayed on the loading screen).
+    pub fn member_arrived(&mut self, member: u64) {
+        if self.run.is_some() && !self.rows.full_wanted() && !self.copies_wanted.contains(&member) {
+            tracing::info!("script bridge: a later member is in the world; the full list goes out to it alone");
+            self.copies_wanted.push_back(member);
+        }
+    }
+
+    /// Who the frame [`Self::sensor_due`] just returned is for; None is everyone.
+    pub fn take_frame_member(&mut self) -> Option<u64> {
+        self.frame_member.take()
+    }
+
     /// The next udt 5 frame for a scripted activity, if one is due: the full list, a delta, or a
     /// heartbeat. Also runs the sidecar (events in, the clock). Call it on every poll.
     pub fn sensor_due(&mut self, now: Instant) -> Option<Vec<u8>> {
@@ -4902,7 +4948,14 @@ impl ScriptBridge {
         }
         let backing_off = self.codec_retry.is_some_and(|t| now < t);
         if self.in_flight.is_none() && !backing_off {
-            if let Some(plan) = self.rows.plan() {
+            let plan = self.rows.plan().or_else(|| {
+                let member = *self.copies_wanted.front()?;
+                let plan = self.rows.plan_copy()?;
+                self.copies_wanted.pop_front();
+                self.copy_in_flight = Some(member);
+                Some(plan)
+            });
+            if let Some(plan) = plan {
                 let codec = self.codec.get_or_insert_with(|| (self.config.codec)());
                 codec.submit(CodecJob::Frame(plan.clone()));
                 self.in_flight = Some(plan);
@@ -4958,6 +5011,7 @@ impl ScriptBridge {
     }
 
     fn finish(&mut self, plan: FramePlan, result: Result<crate::row_encoders::EncodedFrame, String>, now: Instant) -> Option<Vec<u8>> {
+        let member = self.copy_in_flight.take();
         let failed = |this: &mut Self, plan: FramePlan, e: String| {
             tracing::warn!("udt 5 {} not sent: {e}", if plan.full { "full list" } else { "delta" });
             this.rows.failed(plan);
@@ -4993,6 +5047,7 @@ impl ScriptBridge {
                     }
                     self.codec_retry = None;
                     self.frames_sent += 1;
+                    self.frame_member = member;
                     dump_frame(stamp, &plan, &f.bytes);
                     tracing::info!(
                         "udt 5 {} ({} rows, stamp {stamp})",
@@ -5216,6 +5271,9 @@ pub fn parse_unarmed_until(text: &str) -> HashMap<u16, i32> {
         })
         .collect()
 }
+
+/// How many player bundles a mission's world group has (`players[0]`..).
+const PLAYER_BUNDLES: usize = 16;
 
 /// The player bundle's field-0 bools `+8` and `+9` (`0x80800540`), which the live host raised
 /// together when the player took the rifle.
@@ -6196,6 +6254,25 @@ mod tests {
 
     fn flag(hash: u32, active: bool) -> SidecarMsg {
         SidecarMsg::ActivityFlag { hash, active }
+    }
+
+    /// Every member's game waits on its loading screen for a bundle that names it (lab two21).
+    #[test]
+    fn each_member_has_a_player_bundle_with_the_mission_flags() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = interactable_bridge(&shared, true);
+        let t = Instant::now();
+        b.on_client_message(&join(7), 165, HOST, t);
+        b.apply(flag(TEST_FLAG, true), t);
+        b.on_client_message(&join(8), 165, HOST, t);
+        b.on_client_message(&join(8), 165, HOST, t);
+        let rows = player_rows(&b);
+        assert_eq!(rows.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [5, 6], "one each, however often one joins");
+        for ((_, image), n) in rows.iter().zip([7u8, 8]) {
+            assert_eq!(image[0x40..0x48], [n; 8], "its own key");
+            assert!(bundle_armed(image));
+            assert_eq!((u32_at(image, 0x4C), u32_at(image, 0x50)), (1, TEST_FLAG));
+        }
     }
 
     #[test]
@@ -7657,6 +7734,14 @@ mod tests {
         assert_eq!((a.take_region_request(), b.take_region_request()), (Some(25), Some(25)), "both members are moved");
         a.on_client_message(&slice(25), 165, HOST, t);
         step(&a, &b, &mut t, 3.0, &mut fa, &mut fb);
+        // Member B's game reaches the area later: the full list, with the lifetime as it stands, for B alone.
+        b.on_client_message(&slice(25), 165, HOST, t);
+        let (na, nb) = (fa.len(), fb.len());
+        step(&a, &b, &mut t, 0.5, &mut fa, &mut fb);
+        assert_eq!((fa.len() - na, fb.len() - nb), (0, 1), "the late member's own list");
+        fb.pop();
+        let late = shared.lock().unwrap().frames.last().cloned().unwrap();
+        assert!(late.full && lifetime_of(&late).is_some_and(|v| v > 0), "{late:?}");
         // Member B finishes the first cinematic: the one script moves on for both.
         b.on_client_message(&incident(891, Some((CINE, 6, 0))), 165, HOST, t);
         step(&a, &b, &mut t, 0.5, &mut fa, &mut fb);
