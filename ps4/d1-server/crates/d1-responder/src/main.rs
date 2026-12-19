@@ -115,6 +115,10 @@ struct Args {
     key: Option<PathBuf>,
     #[arg(long, default_value = "0.0.0.0")]
     bind: String,
+    /// One more address to serve plain HTTP on: the emulator's own WebAPI address, when this responder
+    /// answers it too. With D1_MP=1 it must: what a player's session is there, the game asks here.
+    #[arg(long)]
+    webapi_bind: Option<SocketAddr>,
     #[arg(long, default_value = "D1Guardian")]
     npid: String,
     #[arg(long, default_value_t = 1)]
@@ -406,17 +410,20 @@ async fn oauth_token(
     (StatusCode::OK, Json(resp))
 }
 
-/// shadNet WebAPI friend list. Empty list is the honest answer: the fixture account has no friends.
+/// shadNet WebAPI friend list. Empty unless `D1_MP=1`: the fixture account has no friends.
 async fn friend_list(
     AxPath(npid): AxPath<String>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
     headers: HeaderMap,
-) -> impl IntoResponse {
+) -> axum::response::Response {
     log_req("GET", &headers, &format!("/v1/users/{npid}/friendList"), &Bytes::new());
+    if let Some(r) = mp::friend_list(&npid, query.as_deref().unwrap_or("")) { return r; } // MP(H)
     info!("<-- 200 friendList (empty)");
     (
         StatusCode::OK,
         Json(json!({"friendList": [], "totalResults": 0, "size": 0, "start": 0})),
     )
+        .into_response()
 }
 
 
@@ -679,6 +686,14 @@ impl Inactivity {
     }
 }
 
+/// The address this game has among the players (10.78.0.0/16), as its emulator states it (the fork's
+/// `D1_NET_SELF`, `X-D1-Net-Self`). The game publishes the sign-on's address to the players it invites, so
+/// with one shared address each player would call itself.
+fn own_address(headers: &HeaderMap) -> Option<std::net::Ipv4Addr> {
+    let ip: std::net::Ipv4Addr = headers.get("x-d1-net-self")?.to_str().ok()?.trim().parse().ok()?;
+    (ip.octets()[..2] == [10, 78]).then_some(ip)
+}
+
 fn signon_success(build: Option<&str>, c: &SignonCfg) -> Vec<u8> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -786,13 +801,14 @@ async fn signon(
         _ => {
             let ev = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
             let cfg = SignonCfg {
-                silo_id: ev("D1_SIGNON_SILO", "12345").parse().unwrap_or(12345),
+                silo_id: signon_silo(),
                 environment: ev("D1_SIGNON_ENV", "live"),
                 // Default to the sealed namespace's own address: the next gate is the client trying
                 // to reach BAP, and we want that attempt to land somewhere we can observe.
                 bap_ip: ev("D1_BAP_IP", "10.77.0.2").parse().unwrap_or([10, 77, 0, 2].into()),
                 bap_port: ev("D1_BAP_PORT", "3075").parse().unwrap_or(3075),
-                client_ip: ev("D1_CLIENT_IP", "10.77.0.2").parse().unwrap_or([10, 77, 0, 2].into()),
+                client_ip: own_address(&headers)
+                    .unwrap_or_else(|| ev("D1_CLIENT_IP", "10.77.0.2").parse().unwrap_or([10, 77, 0, 2].into())),
                 // http:// deliberately, not https:// - the CDN client's TLS stack is unidentified
                 // `[U]`, so plain HTTP removes one variable. `cdn.deadorbit.net` is already
                 // hosts-redirected to us by run-signon-experiment.sh.
@@ -2422,7 +2438,7 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                             extras.push((
                                                                                 d1_bap::FAMILY42_INSTANCE_TYPE,
                                                                                 acct,
-                                                                                d1_bap::FAMILY42_KEY_ONLY_PAYLOAD.to_vec(),
+                                                                                player_store::with_ids(d1_bap::FAMILY42_KEY_ONLY_PAYLOAD.to_vec(), player_store::Identity { account: acct, character: chr, profile: prof }),
                                                                             ));
                                                                         }
                                                                         // ⭐ D1_INVENTORY=<dir-or-file> - family 4/type 3 items.
@@ -2756,7 +2772,11 @@ const ROSTER_INSTANCE_TYPES: &[((u32, u32), u32)] = &[
 fn build_roster_family_body(family: u32, root_soid: u64) -> Option<Vec<u8>> {
     // ⭐ D1_STORE=1: the player store's cards (seeded from this directory, then the loot grants'), else
     // the directory itself, sorted by name.
-    let cards = player_store::roster_cards()?;
+    // With D1_MP=1 a client also subscribes to its friends' rosters: each gets that account's own cards.
+    let cards = match players::of_account(root_soid) {
+        Some(owner) => players::run_as(Some(owner), player_store::roster_cards)?,
+        None => player_store::roster_cards()?,
+    };
     let mut items: Vec<(u32, u64, Vec<u8>)> = Vec::new();
     for (name, raw) in cards {
         let name = name.as_str();
@@ -2779,6 +2799,7 @@ fn build_roster_family_body(family: u32, root_soid: u64) -> Option<Vec<u8>> {
         if fam != family {
             continue;
         }
+        let raw = if (fam, ty) == (2, 1) { mp::with_fireteam_state(root_soid, raw) } else { raw };
         let Some(&(_, instance)) = ROSTER_INSTANCE_TYPES.iter().find(|&&(k, _)| k == (fam, ty))
         else {
             warn!("      ⛔ D1_ROSTER_DIR: family {fam}/type {ty} has no known instance checksum - SKIPPED");
@@ -2795,14 +2816,27 @@ fn build_roster_family_body(family: u32, root_soid: u64) -> Option<Vec<u8>> {
         return None;
     }
     warn!("      ⭐ FAMILY {family} ROSTER BODY: {} object(s), root {root_soid:#018x}", items.len());
+    Some(family_body(family, root_soid, &items))
+}
+
+/// The silo id sign-on names (field 5).
+fn signon_silo() -> u64 {
+    std::env::var("D1_SIGNON_SILO").ok().and_then(|v| v.parse().ok()).unwrap_or(12345)
+}
+
+/// The party family: which fireteam an account is in ([`mp::party_family`]).
+const PARTY_FAMILY: u32 = 7;
+
+/// A family's first update: its objects as `(instance type, key, payload)`, the root first.
+fn family_body(family: u32, root_soid: u64, items: &[(u32, u64, Vec<u8>)]) -> Vec<u8> {
     let mut b = d1_bap::queuez_family_header_for(family, root_soid, items.len() as u32);
-    for (ty, key, payload) in &items {
+    for (ty, key, payload) in items {
         b.extend_from_slice(&ty.to_be_bytes());
         b.extend_from_slice(&key.to_be_bytes());
         b.extend_from_slice(&(payload.len() as u32).to_be_bytes());
         b.extend_from_slice(payload);
     }
-    Some(b)
+    b
 }
 
 
@@ -3087,6 +3121,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_STARTING_KIT", "<unset>", "a starting-kit file, or content for the exported first default-gear list; grant policy remains unverified"),
     ("D1_CREATION_FLAGS", "<unset>", "content: a created Guardian's completion record (profile field [11]) is its class/race creation record's (subs 341, 673, 693, 706, 826 = 2; new-guardian-defaults.json) instead of the served save's"),
     ("D1_MP", "0", "MP(H): 1 = multiplayer services (identities, fireteams, the 42/43 matchmaking directory, PSN sessions); mp.rs, d1-mp"),
+    ("D1_SHADNET_PUSH", "<unset>", "with D1_MP=1: shadnet-server's --push-bind address; a sent invitation is pushed to the invitee's console through it. Unset: the invitee is not told"),
     ("D1_MM_CONFIG_FILE", "<unset>", "MP(H): the kind-4 matchmaking configurations (ps4/fixtures/56578/matchmaking/configurations.json)"),
     ("D1_MP_ACCOUNTS", "<unset>", "MP(H): explicit online id -> account SOID bindings, <online id>=<soid>,..."),
     ("D1_MP_FIRETEAM_CAP", "3", "MP(H): the fireteam cap with no activity selected"),
@@ -3776,9 +3811,12 @@ async fn main() -> Result<()> {
 
     let mut tasks = Vec::new();
 
+    let mut http_addrs: Vec<SocketAddr> = args.webapi_bind.into_iter().collect();
     for p in args.http_ports.split(',').filter(|s| !s.is_empty()) {
         let port: u16 = p.trim().parse().with_context(|| format!("bad port {p}"))?;
-        let addr: SocketAddr = format!("{}:{port}", args.bind).parse()?;
+        http_addrs.push(format!("{}:{port}", args.bind).parse()?);
+    }
+    for addr in http_addrs {
         let app = router(cfg.clone());
         tasks.push(tokio::spawn(async move {
             match tokio::net::TcpListener::bind(addr).await {
@@ -4057,6 +4095,7 @@ async fn main() -> Result<()> {
                                                                     warn!("      ⛔ D1_BAP_DUMP_DIR {}: {e}", path.display());
                                                                 }
                                                             }
+                                                            mp::note_request(conn_index, &plain);
                                                             let inner_type = inner.as_ref().ok().map(|i| i.msg_type);
                                                             if let Some(t) = inner_type {
                                                                 social_hooks::note_clan_stub(t); // D1_CLAN_STUB=1: log only, the reply path is untouched
@@ -4134,6 +4173,10 @@ async fn main() -> Result<()> {
                                                                 Ok(i) if i.msg_type == d1_bap::TYPE_ECHO_REQUEST => {
                                                                     info!("      -> echo rsp (0x00fb), seq {}", i.sequence);
                                                                     Some(d1_bap::reply_header(d1_bap::TYPE_ECHO_RESPONSE, i.sequence))
+                                                                }
+                                                                Ok(i) if i.msg_type == d1_bap::TYPE_UNSUBSCRIBE_REQUEST => {
+                                                                    info!("      -> unsubscribe rsp (0x000f), seq {}", i.sequence);
+                                                                    Some(d1_bap::reply_header(d1_bap::TYPE_UNSUBSCRIBE_RESPONSE, i.sequence))
                                                                 }
                                                                 // ---- the `profile_setup` conversation (§26.49) --------------------
                                                                 // Once investment_signin completes, the client opens three exchanges
@@ -4248,7 +4291,7 @@ async fn main() -> Result<()> {
                                                                                          .to_string())
                                                                                      .collect::<Vec<_>>());
                                                                             // MP(H): each platform id its own account.
-                                                                            let entries: Vec<_> = mp::translate(conn_index, &ids)
+                                                                            let entries: Vec<_> = mp::translate(&ids)
                                                                                 .unwrap_or_else(|| ids.iter().map(|id| (*id, acct)).collect());
                                                                             warn!("      -> 0x0018 rsp: {} id(s) -> account SOID {acct:#018x}, \
                                                                                    seq {}", entries.len(), i.sequence);
@@ -4374,6 +4417,7 @@ async fn main() -> Result<()> {
                                                                         .split(',')
                                                                         .filter_map(|v| v.trim().parse::<u32>().ok())
                                                                         .any(|f| f == class)
+                                                                        || (class == PARTY_FAMILY && mp::enabled())
                                                                     {
                                                                         // Ordering is NOT free: the ACK dequeues the in-flight
                                                                         // request, and a reply that arrives ahead of it makes
@@ -5485,6 +5529,9 @@ async fn main() -> Result<()> {
                                                                         2 => build_family2_body(root),
                                                                         _ => d1_bap::queuez_empty_family_body_for(class, root),
                                                                     }),
+                                                                    PARTY_FAMILY => mp::party_family(root)
+                                                                        .map(|o| family_body(class, root, &o))
+                                                                        .unwrap_or_else(|| d1_bap::queuez_empty_family_body_for(class, root)),
                                                                     _ => d1_bap::queuez_empty_family_body_for(class, root),
                                                                 };
                                                                 // R5: routed through the accept-set check rather than a
@@ -5499,7 +5546,10 @@ async fn main() -> Result<()> {
                                                                         continue;
                                                                     }
                                                                 };
-                                                                reset_loadout_version(class as u32);
+                                                                // Another player's cards are not a baseline of this one's.
+                                                                if !players::of_account(root).is_some_and(|o| o.account != acct) {
+                                                                    reset_loadout_version(class as u32);
+                                                                }
                                                                 warn!("      ⭐ FAMILY {class} ANSWER seq {server_seq} root {root:#018x} \
                                                                        ({}B body) - answering the SUBSCRIPTION, not pushing",
                                                                       fbody.len());
@@ -6159,6 +6209,16 @@ mod tests {
 
     /// The version numbering across one connection, as the responder drives it: a profile delta
     /// that goes out between the baseline and the availability ping must not be repeated by it.
+    /// Each player's game counts the updates of a family from its own baseline.
+    #[test]
+    fn loadout_versions_are_counted_per_player() {
+        let (a, b) = (Some(player_store::Identity::allocated(91)), Some(player_store::Identity::allocated(92)));
+        assert_eq!(players::run_as(a, || (next_loadout_version(0), next_loadout_version(0))), (1, 2));
+        assert_eq!(players::run_as(b, || next_loadout_version(0)), 1);
+        players::run_as(a, || reset_loadout_version(0));
+        assert_eq!((players::run_as(a, || next_loadout_version(0)), players::run_as(b, || next_loadout_version(0))), (1, 2));
+    }
+
     #[test]
     fn family4_delta_versions_stay_above_what_the_client_holds() {
         // working order: baseline v0, ping v1, profile v2, re-served full (v0), ping v1, profile v2, v3, v4
@@ -6440,6 +6500,20 @@ mod tests {
         assert_ne!(v6, v14, "the two address fields must not be packed identically");
     }
 
+    /// Each player's game states its own address; anything outside the players' range is ignored.
+    #[test]
+    fn a_game_states_its_own_address() {
+        let with = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("x-d1-net-self", v.parse().unwrap());
+            super::own_address(&h)
+        };
+        assert_eq!(with("10.78.0.2"), Some([10, 78, 0, 2].into()));
+        assert_eq!(with("10.77.0.2"), None);
+        assert_eq!(with("nonsense"), None);
+        assert_eq!(super::own_address(&HeaderMap::new()), None);
+    }
+
     /// All seven `f2.1`-`f2.7` are required with no default; omitting one yields
     /// `missing required field`, and omitting field 2 entirely yields the misleading
     /// `Unable to parse signon response`.
@@ -6706,15 +6780,16 @@ fn result_only_service(id: u16) -> bool {
     .contains(&id)
 }
 
-static LOADOUT_VERSIONS: [std::sync::atomic::AtomicU32; 4] = [
-    std::sync::atomic::AtomicU32::new(0),
-    std::sync::atomic::AtomicU32::new(0),
-    std::sync::atomic::AtomicU32::new(0),
-    std::sync::atomic::AtomicU32::new(0),
-];
+/// Per (account, family): with D1_MP=1 each player's game counts its own.
+static LOADOUT_VERSIONS: std::sync::Mutex<std::collections::BTreeMap<(u64, u32), u32>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 fn next_loadout_version(family: u32) -> u32 {
-    LOADOUT_VERSIONS.get(family as usize).map_or(1, |v| v.fetch_add(1, Ordering::SeqCst) + 1)
+    let account = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
+    LOADOUT_VERSIONS.lock().map_or(1, |mut v| {
+        let n = v.entry((account, family)).or_default();
+        *n += 1;
+        *n
+    })
 }
 
 /// A family's baseline (or subscription answer) was sent again: the client's version for it starts
@@ -6722,8 +6797,8 @@ fn next_loadout_version(family: u32) -> u32 {
 /// Nov, 11:20-11:23) left the counter at 9 and the next loadout delta (version 10) was refused with
 /// `error.investment_server_object_queuez_version_out_of_order`, which removed the player from the game.
 fn reset_loadout_version(family: u32) {
-    if let Some(v) = LOADOUT_VERSIONS.get(family as usize) {
-        v.store(0, Ordering::SeqCst);
+    if let Ok(mut v) = LOADOUT_VERSIONS.lock() {
+        v.remove(&(env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001), family));
     }
 }
 
