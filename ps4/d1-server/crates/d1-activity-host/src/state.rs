@@ -385,6 +385,12 @@ fn body_bits(image: &[u8], at: usize, n: usize) -> Option<u64> {
     Some(v)
 }
 
+/// Whether an incident image's body names the player `id` (a u64 at any bit, MSB first).
+pub fn body_names(image: &[u8], id: u64) -> bool {
+    let len = image.get(0xD4..0xD8).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize).min(500);
+    (0..(len * 8).saturating_sub(63)).any(|at| body_bits(image, at, 64) == Some(id))
+}
+
 /// The client's `interaction` incident (56578 index 3569, name hash `0xE882D22F`).
 pub const INCIDENT_INTERACTION: u32 = 3569;
 
@@ -502,6 +508,8 @@ pub struct ActivityInstance {
     ah_id: u64,
     /// This instance's claim on `ah_id` in the process-wide live-host set.
     live_host: LiveHost,
+    /// `D1_AH_PUBLIC_PLAYER_MIRROR` (see `PublicHost::player_rows_sensed`).
+    player_mirror: u8,
     session_id: String,
     state: InstanceState,
     entities: EntitySlotAllocator,
@@ -622,6 +630,8 @@ pub struct ActivityInstance {
     incidents: Vec<(u32, Instant)>,
     /// The slice set the client last reported as current (udt 21), for [`StepWhen::OnSlice`].
     current_slice: Option<u32>,
+    /// The client's transition token when it arrived in `current_slice`.
+    current_slice_token: u8,
     /// The last udt-21 slice records logged (diagnostic, see `track_current_slice`).
     slice_records_seen: Option<(u32, u32, u32, u32, u8)>,
     /// Player-trigger reports (incident 3403) by name, and whether a step has used each.
@@ -723,6 +733,8 @@ pub struct ActivityInstance {
     activity_remaps: std::collections::HashSet<u32>,
     /// This join's launched hash, when a remap served another activity in its place.
     remapped_launch: Option<u32>,
+    /// The Private Match game type launched, when `activity_index` is the map it plays on.
+    launched_mode: Option<u16>,
     /// ⭐ `D1_AH_SENSOR_STAMP=1`: frame udt 5 as the live hosts did (see [`SensorStamp`]).
     /// `None` (default) keeps every frame as built: stamp 0, `init = 1`, no heartbeats.
     sensor_stamp: Option<SensorStamp>,
@@ -922,6 +934,7 @@ impl ActivityInstance {
         Self {
             ah_id,
             live_host: LiveHost::new(ah_id),
+            player_mirror: std::env::var("D1_AH_PUBLIC_PLAYER_MIRROR").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0),
             session_id: session_id.into(),
             state: InstanceState::Allocated,
             entities: EntitySlotAllocator::new(),
@@ -966,6 +979,7 @@ impl ActivityInstance {
             mission_step_at: None,
             incidents: Vec::new(),
             current_slice: None,
+            current_slice_token: 0,
             slice_records_seen: None,
             trigger_reports: Vec::new(),
             interaction_drop_logged: false,
@@ -1006,6 +1020,7 @@ impl ActivityInstance {
             activity_follow: None,
             activity_remaps: std::collections::HashSet::new(),
             remapped_launch: None,
+            launched_mode: None,
             sensor_last_sent: None,
             sensor_stamp: None,
             script_bridge: None,
@@ -1121,8 +1136,9 @@ impl ActivityInstance {
     /// received goes once to the mission bridge its join named (process-wide link), which runs it as
     /// its own connection's incidents (interactions excepted: [`Self::forward_interaction`]).
     fn forward_incidents(&mut self, image: &[u8], types: &[u32]) {
-        let Some(mh) = self.public.as_ref().and_then(|p| p.mission_host()) else { return };
-        if crate::script_bridge::interaction_links().deliver_incidents(mh, image) {
+        let Some(p) = self.public.as_ref() else { return };
+        let (Some(mh), from) = (p.mission_host(), p.player_key()) else { return };
+        if crate::script_bridge::interaction_links().deliver_incidents(mh, image, from) {
             tracing::info!("⭐ public instance {:#x}: incidents {types:?} → mission host {mh:#x}", self.ah_id);
         } else if !self.incidents_drop_logged {
             self.incidents_drop_logged = true;
@@ -1306,11 +1322,13 @@ impl ActivityInstance {
             let index = followed.map_or(self.activity_index, |(_, i)| i);
             let (slot, physics) = self.group.as_ref().map_or((None, true), |g| (g.slot(), g.is_physics_host()));
             let host = self.ah_id;
+            let bubbles = Some(self.bubble_count as usize).filter(|&n| n > 0);
             let world_served = if joining { Some(self.activity_name.clone()) } else { None };
             if let Some(c) = self.crucible.as_mut() {
                 if let Some(world) = world_served {
                     // the served world and the launched activity, for a Private Match mode
                     c.joined_world = Some(world);
+                    c.world_bubbles = bubbles;
                     c.launched_hash = followed.map(|(h, _)| h);
                 }
                 c.on_client_message(msg, host, index, slot, physics, now);
@@ -1623,7 +1641,24 @@ impl ActivityInstance {
     /// (and its player row's flags) as one udt 5 delta, `init = 0`, after its full list went out.
     /// Stamped like every frame (stamp mode, `D1_AH_SENSOR_STAMP`); without it nothing is sent.
     fn public_rows_due(&mut self, now: Instant) -> Option<AhPush> {
+        let runs_the_world = self.group.as_ref().is_some_and(|g| g.is_physics_host());
         let public = self.public.as_mut().filter(|p| p.is_public_instance())?;
+        if let Some(grant) = runs_the_world.then(|| public.take_over()).flatten() {
+            let built = grant.and_then(|mut payload| {
+                let stamp = self.sensor_stamp.as_mut().ok_or("no stamp mode (D1_AH_SENSOR_STAMP)")?;
+                stamp.stamp_init(&mut payload, now, false, crate::codec::SchemaCodec::sensor_stamp_bit)?;
+                Ok(payload)
+            });
+            match built {
+                Ok(payload) => {
+                    tracing::info!("⭐ public instance {:#x}: its world passes to this member", self.ah_id);
+                    self.sensors_sent += 1;
+                    self.last_pushed = now;
+                    return Some(AhPush::new(self.ah_id, AhMessage::SensorAuthUpdate { payload }));
+                }
+                Err(e) => tracing::warn!("public instance {:#x}: the grant was not sent: {e}", self.ah_id),
+            }
+        }
         let clients = public.take_routed_delta();
         if clients.is_empty() {
             return None;
@@ -1695,7 +1730,7 @@ impl ActivityInstance {
         // ⭐⭐ The field rung 33 gates on. See `GlobalActivityState::ACTIVITY_INDEX`.
         s.set_activity_index(self.activity_index);
         // a Private Match game type is also the playlist the client takes the mode from
-        name_playlist(&mut s, self.activity_index, std::env::var("D1_AH_PLAYLIST_ACTIVITIES").ok().as_deref());
+        name_playlist(&mut s, self.launched_mode.unwrap_or(self.activity_index), std::env::var("D1_AH_PLAYLIST_ACTIVITIES").ok().as_deref());
         // ⭐⭐ The field that aborts rung 33's world transition when it disagrees with content.
         s.set_activity_checksum(self.activity_checksum);
         // ⭐⭐ The bubble count + unchosen bytes that FUN_002A0320 validates right after. Bounded
@@ -1891,6 +1926,21 @@ impl ActivityInstance {
                         self.activity_index
                     );
                 }
+                // A Private Match: the launched game type has no world; the map chosen with it has.
+                let host = crate::group::requested_host(struct_image).unwrap_or(self.ah_id);
+                // joining again, `activity_index` is already the map
+                let mode = self
+                    .launched_mode
+                    .filter(|m| self.group.as_ref().and_then(|g| g.launched_map(host, *m)) == Some(self.activity_index))
+                    .unwrap_or(self.activity_index);
+                let map = self.group.as_ref().and_then(|g| g.launched_map(host, mode)).filter(|m| *m != mode);
+                self.launched_mode = map
+                    .filter(|m| self.world_table.contains_key(m) && playlist_named(mode, std::env::var("D1_AH_PLAYLIST_ACTIVITIES").ok().as_deref()))
+                    .map(|_| mode);
+                if let (Some(_), Some(map)) = (self.launched_mode, map) {
+                    tracing::info!("⭐ private match: game type {mode} on map {map}");
+                    self.activity_index = map;
+                }
                 self.presence_gen = crate::discord_status::announce_activity(self.activity_index);
                 if let Some(w) = self.world_table.get(&self.activity_index).cloned() {
                     tracing::info!(
@@ -1951,8 +2001,8 @@ impl ActivityInstance {
                             tracing::info!("⭐ shared instance {host:#018x}: slot {}, physics host {:?}, peers {:?}",
                                 j.slot, j.physics_host, link.peers());
                             if host != self.ah_id {
-                                self.ah_id = host;
-                                self.session_id = format!("d1ah-{host:016x}");
+                                // Claims the id: the host lives on while any member is in it.
+                                self.set_ah_id(host);
                             }
                             group_host = Some(host);
                             group_slot = Some(j.slot);
@@ -1970,6 +2020,7 @@ impl ActivityInstance {
                 if let Some(p) = self.public.as_mut() {
                     // The membership peer slot is the players group's record index.
                     p.set_peer_slot(group_slot);
+                    p.set_guest(group_slot.is_some() && !self.group.as_ref().is_some_and(|g| g.is_physics_host()));
                     if p.on_join(struct_image, &self.activity_name, self.ah_id, now).is_public_instance() {
                         // Stream O3 (integration review, finding 10): a public instance runs no
                         // mission script and grants nothing for the mission: the mission host
@@ -2214,6 +2265,13 @@ impl ActivityInstance {
             ClientMessage::Other { user_defined_type: udt @ (12 | 13), struct_image } if self.group.is_some() => {
                 if let Some(link) = &self.group {
                     link.on_reservation_message(*udt, struct_image);
+                }
+                Vec::new()
+            }
+
+            ClientMessage::ClientIdentityUpdate { struct_image } if self.group.is_some() => {
+                if let Some(link) = &self.group {
+                    link.on_identity_update(struct_image);
                 }
                 Vec::new()
             }
@@ -2533,6 +2591,7 @@ impl ActivityInstance {
         Some(crate::group::RegionView {
             region,
             token,
+            standing: self.current_slice.filter(|&s| s != region && self.current_slice_token != 0).map(|s| (s, self.current_slice_token)),
             public: self.region_is_public(region),
             threshold: matches!(self.public_threshold, Some((r, _, true)) if r == region),
             sessions: self.public_sessions.clone(),
@@ -2793,6 +2852,12 @@ impl ActivityInstance {
     pub fn on_sense_update(&mut self, update: crate::sense::SenseUpdate) {
         if update.epoch == self.squad_live.epoch() {
             self.player_rows_sensed(&update.player_rows);
+            if let Some(p) = self.public.as_mut() {
+                p.player_rows_sensed(&update.player_rows, self.player_mirror);
+            }
+            if let Some(c) = self.crucible.as_ref() {
+                c.player_rows_sensed(&update.player_rows);
+            }
         }
         // D1_AH_SCRIPTS hook (script_bridge.rs): squad senses of the current epoch.
         if let Some(b) = self.script_bridge.as_mut().filter(|_| update.epoch == self.squad_live.epoch()) {
@@ -3068,11 +3133,17 @@ impl ActivityInstance {
         // join, The Awoken's PRV17.17); rejecting every basis hash hid the private slice sets the
         // host teleports to, and the `%S` mission gates waited out their fallbacks.
         let absent = hash == 0 || index == 0x3FF || (hash == 0x811C_9DC5 && index == 0);
-        if absent {
+        // Slice set 0 itself (the Crucible maps) is reported like the unset record. There the trip is
+        // over once the target, with its transition token, has gone back to "none".
+        let in_slice_0 = index == 0 && seen.2 & 0x3FF == 0x3FF && seen.4 != 0;
+        if absent && !in_slice_0 {
             return;
         }
         if let Some(g) = &self.group {
             g.arrived();
+        }
+        if absent {
+            return;
         }
         // A report naming the requested slice set after the request is the arrival, also when
         // it is the set already on record.
@@ -3085,6 +3156,7 @@ impl ActivityInstance {
         tracing::info!("⭐ client is now in slice set {index} (hash {hash:#010x}, was {:?})", self.current_slice);
         if self.current_slice.is_some() { self.squad_live.reset(); }
         self.current_slice = Some(index);
+        self.current_slice_token = image.get(0x1F8).copied().unwrap_or(0);
         if matches!(self.slice_load, Some((target, _)) if target == index) {
             self.slice_load = None;
         }
@@ -3175,6 +3247,14 @@ impl ActivityInstance {
         const SESSION: usize = 0x14;
         const HOST: usize = 0x98;
         let mut changed = false;
+        // In a fireteam the area outlives this player's leaving it, and its session changes when
+        // another member takes it over: only the members in it know it.
+        if self.group.as_ref().is_some_and(|g| g.peers().len() > 1) {
+            let listed = RECORDS.map(|b| image.get(b..b + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0x3FF));
+            let before = self.public_sessions.len();
+            self.public_sessions.retain(|(r, _, _)| listed.contains(&Some(*r)));
+            changed = self.public_sessions.len() != before;
+        }
         for base in RECORDS {
             let (Some(region), Some(host)) = (
                 image.get(base..base + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0x3FF),
@@ -3358,9 +3438,14 @@ impl ActivityInstance {
 /// team list has no score (native run, 14 Dec). Which entry the live service named is open; 0 is
 /// the first. Unset, or the index not listed: the state is not touched.
 fn name_playlist(s: &mut GlobalActivityState, index: u16, knob: Option<&str>) {
-    if knob.is_some_and(|v| v.split(',').filter_map(|t| t.trim().parse::<u16>().ok()).any(|i| i == index)) {
+    if playlist_named(index, knob) {
         s.set_playlist(index, 0);
     }
+}
+
+/// Whether the `D1_AH_PLAYLIST_ACTIVITIES` list names `index`.
+fn playlist_named(index: u16, knob: Option<&str>) -> bool {
+    knob.is_some_and(|v| v.split(',').filter_map(|t| t.trim().parse::<u16>().ok()).any(|i| i == index))
 }
 
 #[cfg(test)]
@@ -3960,6 +4045,75 @@ mod tests {
         for k in ["D1_AH_PUBLIC_AMBASSADOR", "D1_AH_PUBLIC_REGIONS", "D1_AH_PUBLIC_THRESHOLD_MS"] {
             std::env::remove_var(k);
         }
+    }
+
+    /// Two players share a public area's host: it lives on when the first one in leaves, and the
+    /// one who left no longer speaks for its session (another member may have taken it over).
+    #[test]
+    fn a_shared_area_lives_until_its_last_member_leaves() {
+        let now = Instant::now();
+        let groups = crate::group::InstanceGroups::shared();
+        // Synthetic host ids, unique to this test.
+        let (area, mission) = (0xD1A0_0000_0048_0001u64, 0xD1A0_0000_0048_0101u64);
+        let member = |host: u64, own: u64, conn: u64| {
+            let mut i = ActivityInstance::new(own, "d1ah-shared", now);
+            i.set_group(crate::group::GroupLink::new(groups.clone(), conn));
+            i.on_connect(now);
+            let mut img = vec![0u8; 0x100];
+            img[8..16].copy_from_slice(&host.to_le_bytes());
+            img[0x20..0x28].copy_from_slice(&(0xA + conn).to_le_bytes());
+            i.on_client_message(&ClientMessage::JoinRequest { struct_image: img }, now);
+            assert_eq!(i.ah_id(), host);
+            i
+        };
+        let a = member(area, area, 0);
+        let b = member(area, area + 1, 1);
+        drop(a);
+        assert!(!LiveHost::has_ended(area), "the second player is still in it");
+
+        let mut lead = member(mission, mission, 2);
+        let _guest = member(mission, mission + 1, 3);
+        lead.on_client_message(&public_session_report(48, area), now);
+        assert!(lead.public_session(48).is_some());
+        lead.on_client_message(&public_session_report(56, area + 2), now);
+        assert!(lead.public_session(48).is_none(), "the leader left 48");
+        assert!(lead.public_session(56).is_some());
+
+        drop(b);
+        assert!(LiveHost::has_ended(area), "nobody is left in it");
+    }
+
+    /// A Crucible map is slice set 0, whose current record looks unset: the trip is over once the
+    /// target has gone back to "none" with its token.
+    #[test]
+    fn a_member_arrives_in_slice_set_0_when_its_target_clears() {
+        use crate::messages::ReplicateMembership as RM;
+        let now = Instant::now();
+        let (groups, host) = (crate::group::InstanceGroups::shared(), 0xD1A0_0000_0000_0A01u64);
+        let mut link = crate::group::GroupLink::new(groups.clone(), 0);
+        let mut join = vec![0u8; 0x100];
+        join[8..16].copy_from_slice(&host.to_le_bytes());
+        link.join(host, &join).unwrap();
+        let mut i = ActivityInstance::new(host, "d1ah-pvp", now);
+        i.set_group(link);
+        let report = |target: u32, hash: u32, token: u8| {
+            let mut b = vec![0u8; 0x220];
+            b[0x158..0x15C].copy_from_slice(&target.to_le_bytes());
+            b[0x15C..0x160].copy_from_slice(&hash.to_le_bytes());
+            b[0x1F8] = token;
+            b
+        };
+        let in_world = || {
+            let mut image = vec![0u8; RM::STRUCT_SIZE];
+            assert!(groups.lock().unwrap().compose(host, &mut image));
+            image[RM::IN_WORLD_MASK]
+        };
+        for (target, hash, token) in [(0, 0, 0), (0, 0, 1), (u32::MAX, 0x811C_9DC5, 0)] {
+            i.track_current_slice(&report(target, hash, token));
+            assert_eq!(in_world(), 0, "not there yet");
+        }
+        i.track_current_slice(&report(u32::MAX, 0x811C_9DC5, 1));
+        assert_eq!((in_world(), i.current_slice), (1, None));
     }
 
     /// The live-host set: an id is ended only when its last instance drops, a second instance on
@@ -4992,7 +5146,7 @@ mod tests {
         let msg = ClientMessage::Other { user_defined_type: 18, struct_image: image.clone() };
         let (mut i, now) = public_instance(true);
         i.on_client_message(&msg, now);
-        assert_eq!(queue.lock().unwrap().drain(..).collect::<Vec<_>>(), vec![image], "once, whole");
+        assert_eq!(queue.lock().unwrap().drain(..).map(|(i, _)| i).collect::<Vec<_>>(), vec![image], "once, whole");
         let (mut j, now) = public_instance(false);
         j.on_client_message(&msg, now);
         assert!(queue.lock().unwrap().is_empty(), "knob off: nothing");
