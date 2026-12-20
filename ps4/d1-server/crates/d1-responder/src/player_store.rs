@@ -930,7 +930,10 @@ impl Store {
     /// fixtures, as a first one does (17 Dec: it wore the old one's gear). Returns the generation the
     /// look thread must still match.
     pub fn begin_created(&mut self, src: &Sources) -> u64 {
-        if self.keep_earlier_guardian() {
+        if self.keep_earlier_guardian().unwrap_or_else(|e| {
+            tracing::warn!("      ⛔ player store: the earlier Guardian was not kept ({e:#})");
+            true
+        }) {
             let id = self.identity();
             let fresh = seed_character(src, id, &mut BTreeMap::new());
             *self.chr_mut() = fresh;
@@ -949,20 +952,19 @@ impl Store {
     }
 
     /// Before a new Guardian replaces one that was played: the whole record goes to
-    /// `<record>.earlier-<unix>`, so it can be restored by hand. Returns whether there was one.
+    /// `<record>.earlier-<unix>`, so it can be restored by hand. Returns whether there was one,
+    /// or an error when it could not be kept.
     /// shortcut: one Guardian per account, until the store serves the three slots of the character screen.
-    fn keep_earlier_guardian(&self) -> bool {
+    fn keep_earlier_guardian(&self) -> anyhow::Result<bool> {
         if !self.record.characters.values().any(|c| c.created || c.has_progress()) {
-            return false;
+            return Ok(false);
         }
         if let Some(path) = &self.path {
             let copy = sidecar(path, &format!("earlier-{}", unix_now()));
-            match serde_json::to_vec_pretty(&self.record).map_err(anyhow::Error::from).and_then(|b| atomic_write(&copy, &b)) {
-                Ok(()) => tracing::warn!("      💾 player store: the earlier Guardian is kept as {}", copy.display()),
-                Err(e) => tracing::warn!("      ⛔ player store: the earlier Guardian was not kept ({e:#})"),
-            }
+            atomic_write(&copy, &serde_json::to_vec_pretty(&self.record)?)?;
+            tracing::warn!("      💾 player store: the earlier Guardian is kept as {}", copy.display());
         }
-        true
+        Ok(true)
     }
 
     /// The Guardian just created replaces the one this record held: its missions and level go with it.
@@ -4878,6 +4880,33 @@ pub fn begin_created() -> Option<u64> {
     }
     let mut s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
     (s.character_soid() != 0).then(|| s.begin_created(&Sources::for_created()))
+}
+
+/// 502 `login_delete_character` for this connection's player: the Guardian leaves the record (a copy
+/// of it is kept, as when a new one replaces it) and creation is offered again. False when nothing
+/// was deleted: creation is not offered here, or `soid` is not the store's character.
+pub fn delete_character(soid: u64) -> bool {
+    if !create_if_new() || soid == 0 {
+        return false;
+    }
+    let Some(m) = current_store() else { return false };
+    let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
+    if s.character_soid() != soid {
+        tracing::warn!("      ⛔ delete character {soid:#018x}: not this player's character, nothing changed");
+        return false;
+    }
+    if let Err(e) = s.keep_earlier_guardian() {
+        tracing::warn!("      ⛔ delete character {soid:#018x}: no copy could be kept ({e:#}), nothing changed");
+        return false;
+    }
+    if let Err(e) = s.start_over(&Sources::from_env()) {
+        tracing::warn!("      ⛔ delete character {soid:#018x}: the record was not saved ({e:#})");
+    }
+    drop(s);
+    if !crate::players::current_is_other() {
+        crate::reset_created_state();
+    }
+    true
 }
 
 /// A 501 whose look cannot be written: persist the pending mark now.
@@ -9387,6 +9416,14 @@ mod tests {
         mark_created();
         assert!(!crate::serves_no_characters(CHR), "a created account is not");
         assert!(m.lock().unwrap().any_created());
+        // 502 removes only this player's own character, and creation is offered again.
+        assert!(!delete_character(CHR + 1) && !crate::serves_no_characters(CHR));
+        // When no copy can be kept (its folder is a file here), nothing is deleted.
+        std::fs::write(d.0.join("file"), b"x").unwrap();
+        let path = m.lock().unwrap().path.replace(d.0.join("file").join("record.json"));
+        assert!(!delete_character(CHR) && !crate::serves_no_characters(CHR) && m.lock().unwrap().any_created());
+        m.lock().unwrap().path = path;
+        assert!(delete_character(CHR) && crate::serves_no_characters(CHR));
         // The process statics do not override the record: after start-over it is offered again.
         crate::CHARACTER_CREATED.store(true, std::sync::atomic::Ordering::Relaxed);
         m.lock().unwrap().start_over(&src).unwrap();
