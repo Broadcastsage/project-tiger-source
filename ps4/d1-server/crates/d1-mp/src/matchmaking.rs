@@ -185,10 +185,72 @@ fn json_tree(v: &serde_json::Value) -> Result<Vec<ProtoTree>, ConfigError> {
         .collect()
 }
 
+/// A lab cap on when a matchmade activity starts (`D1_MM_MIN_PLAYERS`, `D1_MM_LOCK_WAIT_S`), applied to every
+/// configuration read. 56578 copies a configuration's `f4.1.2` into the slot record (0x59A2F7: config+0x10 ->
+/// record+0x98) and `ready_to_start` (0x7ABEC4) compares the session's player count with it: the fewest players the
+/// activity starts with. `f4.1.3` is how many seconds the host waits for more before it locks the session (0x7AC0DD:
+/// record+0x58 * 1000 ms). Both read from the 56578 client's code (private notes); unverified by a Ghidra export.
+/// A value only ever goes down to the cap; an unset field is set to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StartCap {
+    pub min_players: Option<u64>,
+    pub lock_wait_s: Option<u64>,
+}
+
+impl StartCap {
+    pub fn is_none(&self) -> bool {
+        self.min_players.is_none() && self.lock_wait_s.is_none()
+    }
+
+    /// Caps `f4.1.2` and `f4.1.3` of one configuration's `f4` list in place; returns how many fields changed.
+    fn apply(&self, f4: &mut serde_json::Value) -> usize {
+        let Some(tuning) = f4.as_array_mut().and_then(|items| {
+            items.iter_mut().find_map(|item| {
+                let pair = item.as_array_mut()?;
+                (pair.len() == 2 && pair[0].as_u64() == Some(1) && pair[1].is_array()).then(|| &mut pair[1])
+            })
+        }) else {
+            return 0;
+        };
+        let Some(fields) = tuning.as_array_mut() else { return 0 };
+        let mut changed = 0;
+        for (field, cap) in [(2u64, self.min_players), (3u64, self.lock_wait_s)] {
+            let Some(cap) = cap else { continue };
+            match fields.iter_mut().find(|f| f.as_array().and_then(|p| p.first()).and_then(serde_json::Value::as_u64) == Some(field)) {
+                Some(f) => {
+                    let cur = f.as_array().and_then(|p| p.get(1)).and_then(json_u64);
+                    if cur.is_none_or(|c| c > cap) {
+                        f.as_array_mut().unwrap()[1] = serde_json::Value::from(cap);
+                        changed += 1;
+                    }
+                }
+                None => {
+                    fields.push(serde_json::json!([field, cap]));
+                    changed += 1;
+                }
+            }
+        }
+        fields.sort_by_key(|f| f.as_array().and_then(|p| p.first()).and_then(serde_json::Value::as_u64).unwrap_or(0));
+        changed
+    }
+}
+
 impl ConfigTable {
     /// Read the fixture format (`ps4/fixtures/56578/matchmaking/configurations.json`).
     pub fn from_json(text: &str) -> Result<Self, ConfigError> {
-        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
+        Self::from_json_capped(text, StartCap::default())
+    }
+
+    /// [`Self::from_json`] with every configuration's start capped ([`StartCap`]).
+    pub fn from_json_capped(text: &str, cap: StartCap) -> Result<Self, ConfigError> {
+        let mut v: serde_json::Value = serde_json::from_str(text).map_err(|e| ConfigError(e.to_string()))?;
+        if !cap.is_none() {
+            for c in v.get_mut("configurations").and_then(serde_json::Value::as_array_mut).into_iter().flatten() {
+                if let Some(f4) = c.get_mut("f4") {
+                    cap.apply(f4);
+                }
+            }
+        }
         let list = v.get("configurations").and_then(|c| c.as_array()).ok_or_else(|| ConfigError("no \"configurations\" list".into()))?;
         let mut t = Self::default();
         for c in list {
@@ -899,6 +961,60 @@ mod tests {
         assert_eq!(del.action, DirectoryAction::Deleted { id, existed: true });
         let s = d.handle(B, &search(7, 0, STRIKE, None, 0), &[], 1, 6).unwrap();
         assert!(matches!(&s.action, DirectoryAction::Searched { found, .. } if found.is_empty()));
+    }
+
+    #[test]
+    fn a_start_cap_lowers_every_configuration_and_never_raises_one() {
+        // synthetic tables (not the fixture's values): f4.1.2 the fewest players, f4.1.3 the wait
+        let text = r#"{"configurations": [
+            {"name": "a", "content_hashes": [1], "f4": [[1, [[1, 7], [2, 6], [3, 30]]]]},
+            {"name": "b", "content_hashes": [2], "f4": [[1, [[1, 7], [2, 1]]]]},
+            {"name": "c", "default": true, "f4": [[1, [[1, 7]]]]}
+        ]}"#;
+        let plain = ConfigTable::from_json(text).unwrap();
+        let cap = StartCap { min_players: Some(2), lock_wait_s: Some(5) };
+        let capped = ConfigTable::from_json_capped(text, cap).unwrap();
+        // the f4 body's field 1 (a message of varints) as (field, value) pairs
+        fn varint(b: &[u8], at: &mut usize) -> u64 {
+            let (mut v, mut s) = (0u64, 0);
+            loop {
+                let x = b[*at];
+                *at += 1;
+                v |= u64::from(x & 0x7f) << s;
+                s += 7;
+                if x & 0x80 == 0 {
+                    return v;
+                }
+            }
+        }
+        fn fields(b: &[u8]) -> Vec<(u32, u64, Option<Vec<u8>>)> {
+            let (mut at, mut out) = (0, Vec::new());
+            while at < b.len() {
+                let tag = varint(b, &mut at);
+                match tag & 7 {
+                    0 => out.push(((tag >> 3) as u32, varint(b, &mut at), None)),
+                    2 => {
+                        let n = varint(b, &mut at) as usize;
+                        out.push(((tag >> 3) as u32, 0, Some(b[at..at + n].to_vec())));
+                        at += n;
+                    }
+                    w => panic!("wire type {w}"),
+                }
+            }
+            out
+        }
+        let body = |t: &ConfigTable, h| t.for_content(h).unwrap().to_vec();
+        let tuning = |b: Vec<u8>| {
+            let inner = fields(&b).into_iter().find_map(|(f, _, m)| (f == 1).then_some(m).flatten()).expect("no f4.1");
+            fields(&inner).into_iter().map(|(f, v, _)| (f, v)).collect::<Vec<_>>()
+        };
+        let want = |pairs: &[(u32, u64)]| pairs.to_vec();
+        assert_eq!(tuning(body(&capped, 1)), want(&[(1, 7), (2, 2), (3, 5)]));
+        assert_eq!(tuning(body(&capped, 2)), want(&[(1, 7), (2, 1), (3, 5)]), "1 is already below the cap");
+        assert_eq!(tuning(body(&capped, 99)), want(&[(1, 7), (2, 2), (3, 5)]), "the default gains both fields");
+        assert_eq!(tuning(body(&plain, 1)), want(&[(1, 7), (2, 6), (3, 30)]), "no cap, the table as it is");
+        let only_wait = ConfigTable::from_json_capped(text, StartCap { min_players: None, lock_wait_s: Some(0) }).unwrap();
+        assert_eq!(tuning(body(&only_wait, 1)), want(&[(1, 7), (2, 6), (3, 0)]));
     }
 
     #[test]

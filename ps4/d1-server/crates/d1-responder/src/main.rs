@@ -3284,6 +3284,8 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_MP", "0", "MP(H): 1 = multiplayer services (identities, fireteams, the 42/43 matchmaking directory, PSN sessions); mp.rs, d1-mp"),
     ("D1_SHADNET_PUSH", "<unset>", "with D1_MP=1: shadnet-server's --push-bind address; a sent invitation is pushed to the invitee's console through it. Unset: the invitee is not told"),
     ("D1_MM_CONFIG_FILE", "<unset>", "MP(H): the kind-4 matchmaking configurations (ps4/fixtures/56578/matchmaking/configurations.json)"),
+    ("D1_MM_MIN_PLAYERS", "<unset>", "MP(H) lab: cap every configuration's fewest players to start (f4.1.2) at this value"),
+    ("D1_MM_LOCK_WAIT_S", "<unset>", "MP(H) lab: cap every configuration's seconds of waiting for more players (f4.1.3)"),
     ("D1_MP_ACCOUNTS", "<unset>", "MP(H): explicit online id -> account SOID bindings, <online id>=<soid>,..."),
     ("D1_MP_FIRETEAM_CAP", "3", "MP(H): the fireteam cap with no activity selected"),
     ("D1_MP_FRIENDS", "<unset>", "MP(H): TSV of accepted friend pairs (name<TAB>name) the in-game roster lists; unset = every player of the set"),

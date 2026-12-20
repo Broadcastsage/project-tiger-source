@@ -28,7 +28,7 @@ pub mod platform_session;
 
 use fireteam::{ActivityParty, ActivityRef, FireteamError, FireteamRules, FireteamService};
 use identity::{AccountSoid, ConnectionId, FireteamId, IdentityError, IdentityRegistry, OnlineId};
-use matchmaking::{ConfigTable, Directory, DirectoryError, DirectoryReply, MatchFormed, Matchmaker, MatchmakerError};
+use matchmaking::{ConfigTable, Directory, DirectoryError, DirectoryReply, MatchFormed, Matchmaker, MatchmakerError, StartCap};
 use platform_session::PlatformSessions;
 
 /// What other players (and the client's roster) can see of a player.
@@ -124,6 +124,8 @@ impl Services {
     ///
     /// * `D1_MP_ACCOUNTS` — `<online id>=<soid>,...` explicit account bindings;
     /// * `D1_MM_CONFIG_FILE` — the matchmaking configurations (`ps4/fixtures/56578/matchmaking/configurations.json`);
+    /// * `D1_MM_MIN_PLAYERS`, `D1_MM_LOCK_WAIT_S` — lab caps on every configuration's fewest players to start and
+    ///   its seconds of waiting for more ([`StartCap`]); unset = the table as it is;
     /// * `D1_MP_FIRETEAM_CAP` — the cap with no activity selected (default 3);
     /// * `D1_MP_RECONNECT_GRACE_MS` — how long a dropped member keeps their slot (default 120000).
     ///
@@ -147,9 +149,13 @@ impl Services {
         if let Some(spec) = var("D1_MP_ACCOUNTS") {
             s.identity.bind_spec(&spec)?;
         }
+        let cap_of = |k: &str| -> Result<Option<u64>, MpError> {
+            var(k).map(|v| v.trim().parse().map_err(|_| MpError::Config(format!("{k}={v}")))).transpose()
+        };
+        let cap = StartCap { min_players: cap_of("D1_MM_MIN_PLAYERS")?, lock_wait_s: cap_of("D1_MM_LOCK_WAIT_S")? };
         if let Some(path) = var("D1_MM_CONFIG_FILE") {
             let text = std::fs::read_to_string(&path).map_err(|e| MpError::Config(format!("D1_MM_CONFIG_FILE {path}: {e}")))?;
-            s.directory.configurations = ConfigTable::from_json(&text).map_err(|e| MpError::Config(e.to_string()))?;
+            s.directory.configurations = ConfigTable::from_json_capped(&text, cap).map_err(|e| MpError::Config(e.to_string()))?;
         }
         Ok(s)
     }
