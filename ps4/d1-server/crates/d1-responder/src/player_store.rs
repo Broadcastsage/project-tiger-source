@@ -4201,18 +4201,51 @@ pub fn stage_push_item(push: &Path, soid: u64, element: &[u8]) -> anyhow::Result
     Ok(())
 }
 
+/// One profile push written at a time for each push file (each player has its own). Two writers that both
+/// found the last push taken (a burst of kill XP pays fifteen items per kill, and two kills a moment apart ran
+/// two such bursts at once) interleaved their `.item` and `.soid` files, and the reader stored one item's
+/// element under another item's key: the next sign-in failed with
+/// `error.investment_server_object_queuez_id_mismatch_in_header_and_rsat_payload`.
+/// Hold the returned lock from the wait for the last push until the push file is written.
+pub fn push_writer(push: &Path) -> std::sync::Arc<Mutex<()>> {
+    static WRITERS: Mutex<std::collections::BTreeMap<PathBuf, std::sync::Arc<Mutex<()>>>> = Mutex::new(std::collections::BTreeMap::new());
+    WRITERS.lock().unwrap_or_else(|e| e.into_inner()).entry(push.to_path_buf()).or_default().clone()
+}
+
 /// [`write_push`] with one new item: its encoded element and SOID beside the push
 /// (`.item`, `.soid`), as a purchase writes them (`vendor::publish`).
 fn write_push_with_item(encoded: &[u8], item: Option<(u64, &[u8])>) -> anyhow::Result<()> {
     if let Some(push) = profile_push_file() {
+        let writer = push_writer(&push);
+        let _one = writer.lock().unwrap_or_else(|e| e.into_inner());
         // One push at a time: wait for the previous one to be delivered.
         wait_for_push_taken();
-        if let Some((soid, element)) = item {
-            stage_push_item(&push, soid, element)?;
+        match item {
+            Some((soid, element)) => stage_push_item(&push, soid, element)?,
+            None => {
+                // A profile alone: no item left over from an earlier push may ride with it.
+                wait_for_item_taken();
+                let _ = std::fs::remove_file(push.with_extension("item"));
+            }
         }
         write_push_file(&push, encoded)?;
     }
     Ok(())
+}
+
+/// The instance id an encoded inventory element carries: field 0 of `0x80801732`, the u64 at +0 of the
+/// decoded element (build 56578's descriptor, `ps4/fixtures/56578/rtti/fields.tsv`). None when it does
+/// not decode.
+pub fn element_instance(element: &[u8]) -> Option<u64> {
+    let o = crate::vendor::decode_object(&crate::vendor::oracle_path(), "0x80801732", element,
+                                         &crate::vendor::unique_name("element-id")).ok()?;
+    o.get(0..8).map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+}
+
+/// Whether `element` may be stored or delivered under `soid`: not when it decodes to another
+/// instance id (a mixed-up pair); an element that does not decode is left to the callers' own checks.
+pub fn element_fits(soid: u64, element: &[u8], instance: impl Fn(&[u8]) -> Option<u64>) -> bool {
+    instance(element).is_none_or(|id| id == soid)
 }
 
 /// ⭐ Stream O2: push the store's account (its slots, vault instances and refund records) to the
@@ -6021,6 +6054,14 @@ fn decode_later(payload: Vec<u8>, follow_equips: bool) {
 /// A profile push the client received (`D1_PROFILE_PUSH_FILE`, with its optional item).
 pub fn note_profile_delivered(payload: &[u8], item: Option<(u64, &[u8])>) {
     let mut decode = false;
+    // An item whose element is another instance's is never stored under this key (see push_writer).
+    let item = item.filter(|(soid, element)| {
+        let fits = element_fits(*soid, element, element_instance);
+        if !fits {
+            tracing::warn!("      ⛔ profile push: the item element beside it is not {soid:#x}'s; it is not stored");
+        }
+        fits
+    });
     with("profile push", |s| {
         decode = s.set_profile(payload, "push");
         if let Some((soid, element)) = item {
@@ -7770,6 +7811,74 @@ mod tests {
         assert_eq!(names, ["profile-push.bin", "profile-push.item", "profile-push.soid"], "no temp file is left");
         assert_eq!(std::fs::read(push.with_extension("item")).unwrap(), [1, 2, 3]);
         assert_eq!(std::fs::read_to_string(push.with_extension("soid")).unwrap(), "0x10020");
+    }
+
+    /// Two writers at once (two kills' item bursts a moment apart) never mix one item's element with
+    /// another's key: the slow reader takes each push and its item, and every pair is a writer's own.
+    #[test]
+    fn two_push_writers_at_once_never_mix_their_items() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempdir("push-writers");
+        let push = d.0.join("profile-push.bin");
+        std::env::set_var("D1_PROFILE_PUSH_FILE", &push);
+        let reader = {
+            let push = push.clone();
+            std::thread::spawn(move || {
+                let mut got = Vec::new();
+                for _ in 0..2000 {
+                    if std::fs::rename(&push, push.with_extension("sent")).is_ok() {
+                        std::thread::sleep(std::time::Duration::from_millis(20)); // a slow reader, as the tick is
+                        let soid = std::fs::read_to_string(push.with_extension("soid")).unwrap();
+                        let item = std::fs::read(push.with_extension("item")).unwrap();
+                        std::fs::rename(push.with_extension("item"), push.with_extension("item.sent")).unwrap();
+                        got.push((soid, item));
+                        if got.len() == 8 {
+                            break;
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                got
+            })
+        };
+        let writers: Vec<_> = (0..2u64)
+            .map(|w| std::thread::spawn(move || {
+                for k in 0..4u64 {
+                    let soid = 0xD100_0000_0001_0000 + w * 0x10 + k;
+                    write_push_with_item(&[7; 8], Some((soid, &soid.to_le_bytes()))).unwrap();
+                }
+            }))
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        let got = reader.join().unwrap();
+        std::env::remove_var("D1_PROFILE_PUSH_FILE");
+        assert_eq!(got.len(), 8, "every push was taken");
+        for (soid, item) in got {
+            let id = u64::from_str_radix(soid.trim_start_matches("0x"), 16).unwrap();
+            assert_eq!(item, id.to_le_bytes(), "the item beside the push is {soid}'s own");
+        }
+    }
+
+    /// An element that decodes to another instance id is not stored or delivered under a key; one that
+    /// does not decode is left to the callers' own checks.
+    #[test]
+    fn an_element_of_another_instance_does_not_fit_the_key() {
+        let id = |e: &[u8]| e.get(0..8).map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+        let k = 0xD100_0000_0001_0021u64;
+        assert!(element_fits(k, &k.to_le_bytes(), id));
+        assert!(!element_fits(k, &0xD100_0000_0001_0022u64.to_le_bytes(), id));
+        assert!(element_fits(k, &[1, 2], id), "an element that does not decode is not judged here");
+    }
+
+    /// One player's push the client never takes does not hold up another player's.
+    #[test]
+    fn each_push_file_has_its_own_writer_lock() {
+        let (a, b) = (push_writer(Path::new("a/profile-push.bin")), push_writer(Path::new("b/profile-push.bin")));
+        let _held = a.lock().unwrap();
+        assert!(push_writer(Path::new("a/profile-push.bin")).try_lock().is_err(), "the same file waits");
+        assert!(b.try_lock().is_ok(), "another player's does not");
     }
 
     #[test]

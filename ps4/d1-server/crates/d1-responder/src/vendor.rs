@@ -547,6 +547,8 @@ fn publish(st: &State, sidecar: Option<(u64, Vec<u8>)>, what: &str, removed: Opt
         }
     }
     if let Some(p) = crate::player_store::profile_push_file() {
+        let writer = crate::player_store::push_writer(&p);
+        let _one = writer.lock().unwrap_or_else(|e| e.into_inner());
         // One profile push at a time: a store push not yet delivered is not overwritten
         // (integration review, finding 3).
         crate::player_store::wait_for_push_taken();
