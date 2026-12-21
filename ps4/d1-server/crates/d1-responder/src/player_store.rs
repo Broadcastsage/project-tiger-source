@@ -7074,9 +7074,7 @@ fn push_store_state(m: &Mutex<Store>, wallet: bool, profile: bool, items: &[(u64
             s.chr().profile.clone().unwrap_or_default()
         };
         let oracle = crate::vendor::oracle_path();
-        if items.is_empty() {
-            write_push(&encoded)?;
-        }
+        let mut pushed = 0usize;
         for (soid, element) in items {
             // Only an element the client's codec reads back is stored and pushed; otherwise the store keeps the
             // one it had. An equipped item with an empty element fails the next sign-on
@@ -7092,8 +7090,14 @@ fn push_store_state(m: &Mutex<Store>, wallet: bool, profile: bool, items: &[(u64
                 s.put_item(*soid, &e);
             }
             write_push_with_item(&encoded, Some((*soid, &e)))?;
+            pushed += 1;
         }
-        tracing::warn!("      ⭐ {what}: profile pushed by the player store ({} item(s))", items.len());
+        // The profile goes on its own when no item rode with it (none given, or every one was skipped above):
+        // it was re-encoded either way.
+        if pushed == 0 {
+            write_push(&encoded)?;
+        }
+        tracing::warn!("      ⭐ {what}: profile pushed by the player store ({pushed} of {} item(s))", items.len());
     }
     if wallet {
         push_account(what)?;
