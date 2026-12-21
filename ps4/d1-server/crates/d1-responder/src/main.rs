@@ -2943,9 +2943,6 @@ fn inspect_summary(chr: &[u8], items: usize) -> String {
     )
 }
 
-/// The family-1 answer for the player whose account is `root`: the root object, the character, then
-/// one 1/3 object per equipped item the player's store holds. None (logged) when that player is not
-/// signed on or has no peer card.
 /// The stored elements an inspect may send: an empty one fails the client's whole answer (pony, #1371), so it
 /// is dropped here and its slot is blanked like any other unsent item.
 fn inspect_sendable(stored: Vec<(u64, Vec<u8>)>) -> Vec<(u64, Vec<u8>)> {
@@ -2960,6 +2957,9 @@ fn inspect_sendable(stored: Vec<(u64, Vec<u8>)>) -> Vec<(u64, Vec<u8>)> {
         .collect()
 }
 
+/// The family-1 answer for the player whose account is `root`: the root object, the character, then
+/// one 1/3 object per equipped item the player's store holds. None (logged) when that player is not
+/// signed on or has no peer card.
 fn inspect_character_body(root: u64) -> Option<Vec<u8>> {
     let Some(owner) = players::of_account(root) else {
         warn!("      ⛔ inspect: no signed-on player for subscription root {root:#018x}; ACK only");
