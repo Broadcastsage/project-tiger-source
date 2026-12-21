@@ -203,6 +203,10 @@ pub const KIND_PLAYER_OBJECTIVE: u8 = 32;
 /// The passenger seat row, kind 37 (build 56578). Its A (`0x80802213`, 12 bytes) is `+0` a generation
 /// (i32, 31 bits) and `+4` the passenger's reference; its B (`0x8080228D`) has the same layout.
 pub const KIND_PASSENGER: u8 = 37;
+/// An objective task row (type 36, BullShcript's objective_task): one 31-bit counter at +0, which
+/// a script counts up (a follow-the-player task counts its rounds).
+pub const KIND_OBJECTIVE_TASK: u8 = 36;
+pub const TAG_OBJECTIVE_TASK: u32 = 0x8080_15F1;
 pub const TAG_PASSENGER: u32 = 0x8080_2213;
 
 pub const NONE_HASH: u32 = 0x811C_9DC5;
@@ -387,6 +391,8 @@ pub const ROW_LAYOUTS: &[RowLayout] = &[
     ("actor", KIND_ACTOR, TAG_ACTOR, 2312, &[(0, 261), (4, 3), (5, 3), (6, 2), (8, 257), (44, 257), (176, 257), (2240, 257)]),
     // +0 the optional performance (0x80800538: cue u32, override u32, generation i32), +0xC cues.
     ("machine", KIND_MACHINE, TAG_MACHINE, 48, &[(0, 257), (12, 257)]),
+    // +0 i32 (31 bits): the task's counter.
+    ("objectiveTask", KIND_OBJECTIVE_TASK, TAG_OBJECTIVE_TASK, 4, &[(0, 261)]),
     // +0 the volume (a name ref), +8 the state.
     ("triggerGroup", KIND_TRIGGER_GROUP, TAG_TRIGGER_GROUP, 12, &[(0, 1), (8, 3)]),
     // +0 a timer struct (0x80800ab3: bool, five i32, f32), +0x1C bool, +0x20 i32.
@@ -1206,6 +1212,17 @@ impl RowEncoders {
             "timer" | "objectFilter" => Encoded::Unsupported(format!(
                 "{kind}: the 56578 layout is known (row_encoders::ROW_LAYOUTS) but not which field the script's state is"
             )),
+            "objectiveTask" => {
+                if let Some(e) = expect(KIND_OBJECTIVE_TASK) {
+                    return e;
+                }
+                self.note_fields(kind, state, &["count"]);
+                let n = state.get("count").and_then(Value::as_u64).unwrap_or(0).min(0x7FFF_FFFF) as u32;
+                let mut image = base_a(TAG_OBJECTIVE_TASK).unwrap_or_else(|| vec![0; 4]);
+                image.resize(4, 0);
+                put_u32(&mut image, 0, n);
+                with_a(TAG_OBJECTIVE_TASK, image)
+            }
             "passenger" => {
                 if let Some(e) = expect(KIND_PASSENGER) {
                     return e;
@@ -1824,6 +1841,9 @@ mod tests {
         let none = e.encode(m, "machine", &json!({"cues": []}), None, CTX, &map);
         assert_eq!(u32_at(image(&none), 0), Some(NONE_HASH));
 
+        let ot = RowKey { group: 1, kind: 36, index: 7 };
+        assert_eq!(image(&e.encode(ot, "objectiveTask", &json!({"count": 3}), None, CTX, &map)), [3, 0, 0, 0], "the counter at +0");
+        assert!(matches!(e.encode(RowKey { kind: 35, ..ot }, "objectiveTask", &json!({"count": 1}), None, CTX, &map), Encoded::Unsupported(_)));
         let tg = RowKey { group: 1, kind: 30, index: 3 };
         assert_eq!(image(&e.encode(tg, "triggerGroup", &json!({"state": -1}), None, CTX, &map))[8], 0xFF);
         assert_eq!(image(&e.encode(tg, "triggerGroup", &json!({"state": 2}), None, CTX, &map))[8], 2);
