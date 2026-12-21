@@ -298,6 +298,9 @@ pub const DEVICE_ARMED: [(i32, i32, f32); 3] = [(0, 0, 1.0), (0, 0, 0.0), (1, 0,
 /// `0x80802140` of an object's command list, 20 bytes: `+0` i8 mode (1 = enabled for the filter's
 /// players, 2 = disabled), `+4` the filter row's reference, `+0xC` i32, `+0x10` bool.
 pub const TAG_INTERACTABLE_COMMAND: u32 = 0x8080_2140;
+/// An object's countdown command (typed value 0x808027E9 in build 56578: bool, the timer struct
+/// 0x80800AB3, bool): the clock a timed object (a mine to disarm) shows.
+pub const TAG_COUNTDOWN_COMMAND: u32 = 0x8080_27E9;
 /// A predicate of an object filter: the players holding an activity flag. 8 bytes: `+0` i8 value,
 /// `+4` the flag's raw u32 name hash.
 pub const TAG_FLAG_PREDICATE: u32 = 0x8080_0952;
@@ -975,7 +978,7 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_OBJECT) {
                     return e;
                 }
-                let known: &[&str] = if self.interactable { &["incarnation", "present", "device", "interactable"] } else { &["incarnation", "present", "device"] };
+                let known: &[&str] = if self.interactable { &["incarnation", "present", "device", "interactable", "countdown"] } else { &["incarnation", "present", "device", "countdown"] };
                 self.note_fields(kind, state, known);
                 // D1_AH_SCRIPTS_INTERACTABLE: the placement's mission-interactable command, from
                 // the script's own set_enabled_player_filter / set_disabled_player_filter.
@@ -1034,6 +1037,39 @@ impl RowEncoders {
                         let mut channels = DEVICE_AT_REST;
                         channels[2] = (revision as i32, 0, position as f32);
                         set_device_command(&mut image, channels);
+                    }
+                } else if let Some(cd) = state.get("countdown").filter(|c| !c.is_null()) {
+                    // A countdown: one command, 0x808027E9 at +0x30, its payload at +0x40: bool 1, the timer
+                    // 0x80800AB3 at +0x44 (bool, five i32, f32), bool at +0x60. The timer counts in the host's
+                    // stamp ticks (10 a second): (1, total, 1, total, start, 1.0) running, (1, total, elapsed,
+                    // left, stop, 0.0) stopped.
+                    if image.len() >= 0x64 {
+                        let hz = 10u32;
+                        let total = (cd.get("seconds").and_then(Value::as_f64).unwrap_or(30.0) * f64::from(hz)).round() as u32 + 1;
+                        let start = cd.get("startTick").and_then(Value::as_u64).map(|t| t as u32).unwrap_or(ctx.stamp_tick) * hz / 10;
+                        let end = 0x70.min(image.len());
+                        image[0x30..end].fill(0);
+                        put_u32(&mut image, 0x20, 1);
+                        put_u32(&mut image, 0x30, TAG_COUNTDOWN_COMMAND);
+                        image[0x40] = 1;
+                        image[0x44] = 1;
+                        put_u32(&mut image, 0x48, 1);
+                        put_u32(&mut image, 0x4C, total);
+                        match cd.get("stopped").filter(|s| !s.is_null()) {
+                            Some(s) => {
+                                let elapsed = (s.get("elapsed").and_then(Value::as_f64).unwrap_or(0.0) * f64::from(hz)).round() as u32 + 1;
+                                put_u32(&mut image, 0x50, elapsed);
+                                put_u32(&mut image, 0x54, total.saturating_sub(elapsed) + 1);
+                                put_u32(&mut image, 0x58, start + elapsed - 1);
+                                image[0x5C..0x60].copy_from_slice(&0.0f32.to_le_bytes());
+                            }
+                            None => {
+                                put_u32(&mut image, 0x50, 1);
+                                put_u32(&mut image, 0x54, total);
+                                put_u32(&mut image, 0x58, start);
+                                image[0x5C..0x60].copy_from_slice(&1.0f32.to_le_bytes());
+                            }
+                        }
                     }
                 } else if object_empty_command() && image.len() >= 0x34 && u32_at(&image, 0x20) == Some(0) {
                     // F52 (A/B, D1_AH_OBJECT_EMPTY_COMMAND=1): every Breach object the live host sent
@@ -1641,6 +1677,17 @@ mod tests {
             &image(&ob)[0x20..0x64],
             &hex("010000000000000000000000000000009a27808000000000000000000000000000000000000000000000803f00000000000000000000000001000000000000000000803f")
         );
+        // A countdown of 30 s from stamp tick 200: count 1, the command 0x808027E9, the running timer
+        // (1, 301, 1, 301, 200, 1.0); stopped 12 s in: (1, 301, 121, 181, 320, 0.0).
+        let cd = e.encode(RowKey { group: 1, kind: 4, index: 4 }, "object", &json!({"incarnation": 1, "present": true, "countdown": {"seconds": 30}}), None, CTX, &no_map);
+        let i = image(&cd);
+        assert_eq!((u32_at(i, 0x20), u32_at(i, 0x30), i[0x40], i[0x44]), (Some(1), Some(TAG_COUNTDOWN_COMMAND), 1, 1));
+        assert_eq!((u32_at(i, 0x48), u32_at(i, 0x4C), u32_at(i, 0x50), u32_at(i, 0x54), u32_at(i, 0x58)), (Some(1), Some(301), Some(1), Some(301), Some(200)));
+        assert_eq!(&i[0x5C..0x60], &1.0f32.to_le_bytes());
+        let cd = e.encode(RowKey { group: 1, kind: 4, index: 4 }, "object", &json!({"incarnation": 1, "present": true, "countdown": {"seconds": 30, "startTick": 200, "stopped": {"elapsed": 12}}}), None, CTX, &no_map);
+        let i = image(&cd);
+        assert_eq!((u32_at(i, 0x50), u32_at(i, 0x54), u32_at(i, 0x58)), (Some(121), Some(181), Some(320)));
+        assert_eq!(&i[0x5C..0x60], &0.0f32.to_le_bytes());
         let plain = e.encode(RowKey { group: 1, kind: 4, index: 3 }, "object", &json!({"incarnation": 1, "present": true}), None, CTX, &no_map);
         assert_eq!(&image(&plain)[0..0x0C], &hex("010000000000000001000000"), "no device, +4 stays 0");
 
