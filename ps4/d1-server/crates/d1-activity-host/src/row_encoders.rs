@@ -1038,14 +1038,14 @@ impl RowEncoders {
                         channels[2] = (revision as i32, 0, position as f32);
                         set_device_command(&mut image, channels);
                     }
-                } else if let Some(cd) = state.get("countdown").filter(|c| !c.is_null()) {
+                } else if let Some((cd, seconds)) = state.get("countdown").filter(|c| !c.is_null()).and_then(|c| c.get("seconds").and_then(Value::as_f64).map(|s| (c, s))) {
                     // A countdown: one command, 0x808027E9 at +0x30, its payload at +0x40: bool 1, the timer
                     // 0x80800AB3 at +0x44 (bool, five i32, f32), bool at +0x60. The timer counts in the host's
                     // stamp ticks (10 a second): (1, total, 1, total, start, 1.0) running, (1, total, elapsed,
                     // left, stop, 0.0) stopped.
                     if image.len() >= 0x64 {
                         let hz = 10u32;
-                        let total = (cd.get("seconds").and_then(Value::as_f64).unwrap_or(30.0) * f64::from(hz)).round() as u32 + 1;
+                        let total = (seconds * f64::from(hz)).round() as u32 + 1;
                         let start = cd.get("startTick").and_then(Value::as_u64).map(|t| t as u32).unwrap_or(ctx.stamp_tick) * hz / 10;
                         let end = 0x70.min(image.len());
                         image[0x30..end].fill(0);
