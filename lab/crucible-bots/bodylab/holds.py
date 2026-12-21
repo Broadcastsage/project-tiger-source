@@ -21,7 +21,7 @@ if HERE not in sys.path:
 import session  # noqa: E402
 
 OBJECT_RE = re.compile(r'trace: (\S+) t4#\d+ object (present|absent) gen ')
-LOADED_RE = re.compile(r'script bridge: \d+ scripts loaded ')
+LOADED_RE = re.compile(r'script bridge: \S+ scripts loaded ')
 KIND_VOLUME = 0x3a
 
 

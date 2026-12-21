@@ -54,7 +54,7 @@ class HoldsTests(unittest.TestCase):
         self.assertEqual(self.after(self.trace('b.o', 'absent')), ['a._volume'])
         self.assertEqual(self.after(self.trace('gate', 'present')), [])
         self.assertEqual(self.after(self.trace('gate', 'absent')), ['a._volume'])
-        self.assertEqual(self.after('INFO script bridge: 12 scripts loaded (0 compile errors)'), [])
+        self.assertEqual(self.after('INFO script bridge: w scripts loaded (0 compile errors)'), [])
 
     def test_the_box_and_the_number_of_bots(self):
         self.after(self.trace('a.o', 'present'))
