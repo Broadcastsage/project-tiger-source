@@ -1156,13 +1156,7 @@ async fn deliver_pushes(
             // Optional item in the same delta: `<file>.item` (a client-encoded
             // family-4/3 inventory element) and `<file>.soid` (its instance
             // SOID, hex), e.g. a mission reward the new profile owns or equips.
-            let item = (|| {
-                let element = std::fs::read(path.with_extension("item")).ok()?;
-                let text = std::fs::read_to_string(path.with_extension("soid")).ok()?;
-                let soid = u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()?;
-                let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.sent"));
-                Some((soid, element))
-            })();
+            let item = take_push_item(&path);
             let b = match &item {
                 Some((soid, element)) => d1_bap::loot::item_grant_delta(
                     acct, version, *soid, element, Some((prof_soid, &payload))),
@@ -6394,8 +6388,40 @@ impl Drop for SaveOnClose {
     }
 }
 
+/// The item beside a profile push (`<push>.item`, a client-encoded family-4/3 element, and
+/// `<push>.soid`, its instance SOID in hex), taken for delivery: renamed to `.item.sent`. An empty
+/// element is never delivered or stored, since the client cannot build the item: it is set aside
+/// as `.item.empty` and the profile goes alone.
+fn take_push_item(path: &std::path::Path) -> Option<(u64, Vec<u8>)> {
+    let element = std::fs::read(path.with_extension("item")).ok()?;
+    if element.is_empty() {
+        let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.empty"));
+        warn!("      ⛔ profile push: the item beside it is empty; the profile goes alone");
+        return None;
+    }
+    let text = std::fs::read_to_string(path.with_extension("soid")).ok()?;
+    let soid = u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()?;
+    let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.sent"));
+    Some((soid, element))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_push_item_is_set_aside_and_a_full_one_is_taken() {
+        let dir = std::env::temp_dir().join(format!("d1-push-item-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let push = dir.join("profile-push.bin");
+        std::fs::write(push.with_extension("soid"), "0xd100000000010018").unwrap();
+        std::fs::write(push.with_extension("item"), b"").unwrap();
+        assert_eq!(super::take_push_item(&push), None, "an empty element goes nowhere");
+        assert!(push.with_extension("item.empty").exists() && !push.with_extension("item").exists());
+        std::fs::write(push.with_extension("item"), [1u8, 2, 3]).unwrap();
+        assert_eq!(super::take_push_item(&push), Some((0xd100_0000_0001_0018, vec![1, 2, 3])));
+        assert!(push.with_extension("item.sent").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 
     /// The version numbering across one connection, as the responder drives it: a profile delta
     /// that goes out between the baseline and the availability ping must not be repeated by it.
