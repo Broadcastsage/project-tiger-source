@@ -7078,7 +7078,15 @@ fn push_store_state(m: &Mutex<Store>, wallet: bool, profile: bool, items: &[(u64
             write_push(&encoded)?;
         }
         for (soid, element) in items {
-            let (e, _) = crate::vendor::encode(&oracle, "0x80801732", element, &crate::vendor::unique_name("store-grant-item"))?;
+            // Only an element the client's codec reads back is stored and pushed; otherwise the store keeps the
+            // one it had. An equipped item with an empty element fails the next sign-on
+            // (error.investment_server_object_instance_not_found).
+            let e = match crate::vendor::encode(&oracle, "0x80801732", element, &crate::vendor::unique_name("store-grant-item")) {
+                Ok((e, _)) if !e.is_empty()
+                    && crate::vendor::decode_object(&oracle, "0x80801732", &e, "store-item-check").is_ok_and(|o| !o.is_empty()) => e,
+                Ok(_) => { tracing::warn!("      ⛔ {what}: item {soid:#x} re-encoded to nothing the client reads; kept as it was, not pushed"); continue; }
+                Err(err) => { tracing::warn!("      ⛔ {what}: item {soid:#x} did not encode ({err}); kept as it was, not pushed"); continue; }
+            };
             {
                 let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
                 s.put_item(*soid, &e);
