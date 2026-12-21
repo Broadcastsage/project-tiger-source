@@ -2946,6 +2946,20 @@ fn inspect_summary(chr: &[u8], items: usize) -> String {
 /// The family-1 answer for the player whose account is `root`: the root object, the character, then
 /// one 1/3 object per equipped item the player's store holds. None (logged) when that player is not
 /// signed on or has no peer card.
+/// The stored elements an inspect may send: an empty one fails the client's whole answer (pony, #1371), so it
+/// is dropped here and its slot is blanked like any other unsent item.
+fn inspect_sendable(stored: Vec<(u64, Vec<u8>)>) -> Vec<(u64, Vec<u8>)> {
+    stored
+        .into_iter()
+        .filter(|(soid, e)| {
+            if e.is_empty() {
+                warn!("      ⛔ INSPECT: stored item {soid:#018x} is empty; not sent, its slot is blanked");
+            }
+            !e.is_empty()
+        })
+        .collect()
+}
+
 fn inspect_character_body(root: u64) -> Option<Vec<u8>> {
     let Some(owner) = players::of_account(root) else {
         warn!("      ⛔ inspect: no signed-on player for subscription root {root:#018x}; ACK only");
@@ -2958,6 +2972,7 @@ fn inspect_character_body(root: u64) -> Option<Vec<u8>> {
     let stored: Vec<(u64, Vec<u8>)> = players::run_as(Some(owner), || {
         player_store::view(|s| s.chr().items.iter().map(|i| (i.soid, i.element.clone())).collect())
     })
+    .map(inspect_sendable)
     .unwrap_or_default();
     // An equipped soid with no stored item is not sent, and the image does not name it either.
     let equipped = inspect_equipped(&all);
@@ -7438,6 +7453,29 @@ mod character_lifecycle_dispatch_tests {
         assert_eq!(le64(&o, INSPECT_SOIDS + 4 * 8), 0, "unstored slot blanked");
         assert_eq!(le64(&o, INSPECT_SOIDS + 6 * 8), 0, "duplicate slot blanked");
         assert_eq!(le64(&o, INSPECT_SOIDS + 8), a, "first slot kept");
+    }
+
+    #[test]
+    fn inspect_skips_an_empty_stored_element_and_blanks_its_slot() {
+        let (a, b) = (0xD100_0000_0000_0A01u64, 0xD100_0000_0000_0A02u64);
+        let stored = inspect_sendable(vec![(a, vec![1]), (b, vec![])]);
+        assert_eq!(stored, vec![(a, vec![1])]);
+        let mut peer = vec![0u8; 2632];
+        for i in 0..INSPECT_SLOTS {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq + 8..eq + 10].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        for (i, soid, index) in [(1usize, a, 7u16), (2, b, 8)] {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq..eq + 8].copy_from_slice(&soid.to_le_bytes());
+            peer[eq + 8..eq + 10].copy_from_slice(&index.to_le_bytes());
+        }
+        let o = inspect_character_image(&peer, &|s| stored.iter().any(|(k, _)| *k == s)).unwrap();
+        assert_eq!(inspect_equipped(&o), [a]);
+        let slot = INSPECT_SLOT_LIST + 8 + 2 * 32;
+        assert_eq!(u16::from_le_bytes([o[slot], o[slot + 1]]), INSPECT_EMPTY_INDEX);
+        assert_eq!(le64(&o, INSPECT_SOIDS + 2 * 8), 0);
+        assert_eq!(le64(&o, INSPECT_EQUIP + 2 * 64), 0);
     }
 
     #[test]
