@@ -18,10 +18,12 @@
 
 @activity_bundle(0xf937d0ec)
 object cabal_door
+object field_4_door_object
 object teleport_2
 object teleport_3
 object teleport_4
 object teleport_5
+object cabal_dome
 static_array<squad, 1> centurion_sniper_squads
 static_array<squad, 4> legionary_squads
 static_array<squad, 6> psion_squads
@@ -41,6 +43,7 @@ arena_champion_l34_squadwait cw_8
 
 def arm_squad(sq):
     sq.set_objective(main_objective)
+    main_objective.add_squad(sq)
 
 # The wait on a squad (ours, see arena_champion_l34_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
 def carry_mark(sq):
@@ -155,8 +158,25 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def r1_door():
-    cabal_door.create()
+    field_4_door_object.set_device_position(1)
+    r1_door_pulse.wake()
+
+script r1_door_pulse():  # ours: the faction door 2 s after the door step, open 9 s
+    sleep(2)
     cabal_door.set_device_position(1)
+    sleep(9)
+    cabal_door.set_device_position(0)
+
+def r1_round_start():
+    field_4_door_object.set_device_position(1)
+
+def r1_round_end():
+    cabal_door.set_device_position(1)
+
+def r1_airlock_close():  # ours: the 1.8 s between the two
+    cabal_door.set_device_position(0)
+    sleep(1.8)
+    field_4_door_object.set_device_position(0)
 
 def r1_exit():
     teleport_2.create()
@@ -185,3 +205,25 @@ def r1_wave3():
 
 def r1_wave3_down():
     return squads_dead([centurion_squads[2]], [])
+
+def world_up():
+    if not field_4_door_object.is_alive():
+        field_4_door_object.create()
+    if not cabal_door.is_alive():
+        cabal_door.create()
+    if not cabal_dome.is_alive():
+        cabal_dome.create()
+    if not teleport_2.is_alive():
+        teleport_2.create()
+    if not teleport_3.is_alive():
+        teleport_3.create()
+    if not teleport_4.is_alive():
+        teleport_4.create()
+    if not teleport_5.is_alive():
+        teleport_5.create()
+
+def dome_down():
+    cabal_dome.set_device_position(0)
+
+def dome_up():
+    cabal_dome.set_device_position(1)

@@ -18,10 +18,12 @@
 
 @activity_bundle(0x983f4ca1)
 object fallen_door
+object field_1_door_object
 object teleport_2
 object teleport_3
 object teleport_4
 object teleport_5
+object fallen_dome
 squad sq_boss
 sequence seq_fade_in
 static_array<squad, 4> dreg_squads
@@ -48,6 +50,7 @@ arena_champion_l32_squadwait cw_12
 
 def arm_squad(sq):
     sq.set_objective(main_objective)
+    main_objective.add_squad(sq)
 
 # The wait on a squad (ours, see arena_champion_l32_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
 def carry_mark(sq):
@@ -182,8 +185,25 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def r3_door():
-    fallen_door.create()
+    field_1_door_object.set_device_position(1)
+    r3_door_pulse.wake()
+
+script r3_door_pulse():  # ours: the faction door 2 s after the door step, open 23 s
+    sleep(2)
     fallen_door.set_device_position(1)
+    sleep(23)
+    fallen_door.set_device_position(0)
+
+def r3_round_start():
+    field_1_door_object.set_device_position(1)
+
+def r3_round_end():
+    fallen_door.set_device_position(1)
+
+def r3_airlock_close():  # ours: the 1.8 s between the two
+    fallen_door.set_device_position(0)
+    sleep(1.8)
+    field_1_door_object.set_device_position(0)
 
 def r3_exit():
     teleport_2.create()
@@ -208,3 +228,39 @@ def r3_adds():
 
 def r3_adds_down():
     return squads_dead([dreg_squads[0], dreg_squads[1], shank_squads[0], vandal_squads[0], vandal_squads[1], servitor_major_squads[0], servitor_major_squads[1], servitor_major_squads[2], captain_squads[0], captain_squads[1], captain_blade_squads[0], captain_blade_squads[1]], [])
+
+def world_up():
+    if not field_1_door_object.is_alive():
+        field_1_door_object.create()
+    if not fallen_door.is_alive():
+        fallen_door.create()
+    if not fallen_dome.is_alive():
+        fallen_dome.create()
+    if not teleport_2.is_alive():
+        teleport_2.create()
+    if not teleport_3.is_alive():
+        teleport_3.create()
+    if not teleport_4.is_alive():
+        teleport_4.create()
+    if not teleport_5.is_alive():
+        teleport_5.create()
+
+def dome_down():
+    fallen_dome.set_device_position(0)
+
+def dome_up():
+    fallen_dome.set_device_position(1)
+
+def r3_adds_kill():
+    dreg_squads[0].kill()
+    dreg_squads[1].kill()
+    shank_squads[0].kill()
+    vandal_squads[0].kill()
+    vandal_squads[1].kill()
+    servitor_major_squads[0].kill()
+    servitor_major_squads[1].kill()
+    servitor_major_squads[2].kill()
+    captain_squads[0].kill()
+    captain_squads[1].kill()
+    captain_blade_squads[0].kill()
+    captain_blade_squads[1].kill()

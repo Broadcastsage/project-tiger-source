@@ -20,10 +20,12 @@
 bool r2_twist_flag = false
 bool r4_twist_flag = false
 object vex_door
+object field_2_door_object
 object teleport_2
 object teleport_3
 object teleport_4
 object teleport_5
+object vex_dome
 static_array<squad, 4> hobgoblin_sniper_squads
 squad sq_boss_1
 sequence seq_fade_in
@@ -75,6 +77,7 @@ arena_champion_l32_squadwait cw_26
 
 def arm_squad(sq):
     sq.set_objective(main_objective)
+    main_objective.add_squad(sq)
 
 # The wait on a squad (ours, see arena_champion_l32_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
 def carry_mark(sq):
@@ -277,8 +280,25 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def r1_door():
-    vex_door.create()
+    field_2_door_object.set_device_position(1)
+    r1_door_pulse.wake()
+
+script r1_door_pulse():  # ours: the faction door 2 s after the door step, open 23 s
+    sleep(2)
     vex_door.set_device_position(1)
+    sleep(23)
+    vex_door.set_device_position(0)
+
+def r1_round_start():
+    field_2_door_object.set_device_position(1)
+
+def r1_round_end():
+    vex_door.set_device_position(1)
+
+def r1_airlock_close():  # ours: the 1.8 s between the two
+    vex_door.set_device_position(0)
+    sleep(1.8)
+    field_2_door_object.set_device_position(0)
 
 def r1_exit():
     teleport_2.create()
@@ -308,8 +328,25 @@ def r1_adds_down():
     return squads_dead([goblin_squads[0], goblin_squads[1], goblin_squads[2], hobgoblin_squads[0], hobgoblin_squads[1], hobgoblin_major_squads[0], hobgoblin_major_squads[1], hobgoblin_major_squads[2], harpy_squads[0]], [])
 
 def r2_door():
-    vex_door.create()
+    field_2_door_object.set_device_position(1)
+    r2_door_pulse.wake()
+
+script r2_door_pulse():  # ours: the faction door 2 s after the door step, open 9 s
+    sleep(2)
     vex_door.set_device_position(1)
+    sleep(9)
+    vex_door.set_device_position(0)
+
+def r2_round_start():
+    field_2_door_object.set_device_position(1)
+
+def r2_round_end():
+    vex_door.set_device_position(1)
+
+def r2_airlock_close():  # ours: the 1.8 s between the two
+    vex_door.set_device_position(0)
+    sleep(1.8)
+    field_2_door_object.set_device_position(0)
 
 def r2_exit():
     teleport_2.create()
@@ -348,8 +385,25 @@ script r2_twist():
     r2_twist_flag = true
 
 def r4_door():
-    vex_door.create()
+    field_2_door_object.set_device_position(1)
+    r4_door_pulse.wake()
+
+script r4_door_pulse():  # ours: the faction door 2 s after the door step, open 9 s
+    sleep(2)
     vex_door.set_device_position(1)
+    sleep(9)
+    vex_door.set_device_position(0)
+
+def r4_round_start():
+    field_2_door_object.set_device_position(1)
+
+def r4_round_end():
+    vex_door.set_device_position(1)
+
+def r4_airlock_close():  # ours: the 1.8 s between the two
+    vex_door.set_device_position(0)
+    sleep(1.8)
+    field_2_door_object.set_device_position(0)
 
 def r4_exit():
     teleport_2.create()
@@ -384,15 +438,32 @@ def r4_twist_done():
 
 script r4_twist():
     twist_vip_vex.begin()
-    sleep(5.8)  # open value: ours (the capture shows about 6 s)
     place_group([vip_vex_major, vip_vex_cloud])
+    twist_vip_vex.run(vip_vex_major)
     sleep_until(squads_dead([vip_vex_major, vip_vex_cloud], []))
     twist_vip_vex.finish()
     r4_twist_flag = true
 
 def r5_door():
-    vex_door.create()
+    field_2_door_object.set_device_position(1)
+    r5_door_pulse.wake()
+
+script r5_door_pulse():  # ours: the faction door 2 s after the door step, open 23 s
+    sleep(2)
     vex_door.set_device_position(1)
+    sleep(23)
+    vex_door.set_device_position(0)
+
+def r5_round_start():
+    field_2_door_object.set_device_position(1)
+
+def r5_round_end():
+    vex_door.set_device_position(1)
+
+def r5_airlock_close():  # ours: the 1.8 s between the two
+    vex_door.set_device_position(0)
+    sleep(1.8)
+    field_2_door_object.set_device_position(0)
 
 def r5_exit():
     teleport_2.create()
@@ -417,3 +488,48 @@ def r5_adds():
 
 def r5_adds_down():
     return squads_dead([add_boss_squads[0], goblin_squads[0], goblin_squads[1], goblin_squads[2], hobgoblin_squads[0], hobgoblin_squads[1], hobgoblin_major_squads[0], hobgoblin_major_squads[1], hobgoblin_major_squads[2], harpy_squads[0]], [])
+
+def world_up():
+    if not field_2_door_object.is_alive():
+        field_2_door_object.create()
+    if not vex_door.is_alive():
+        vex_door.create()
+    if not vex_dome.is_alive():
+        vex_dome.create()
+    if not teleport_2.is_alive():
+        teleport_2.create()
+    if not teleport_3.is_alive():
+        teleport_3.create()
+    if not teleport_4.is_alive():
+        teleport_4.create()
+    if not teleport_5.is_alive():
+        teleport_5.create()
+
+def dome_down():
+    vex_dome.set_device_position(0)
+
+def dome_up():
+    vex_dome.set_device_position(1)
+
+def r1_adds_kill():
+    goblin_squads[0].kill()
+    goblin_squads[1].kill()
+    goblin_squads[2].kill()
+    hobgoblin_squads[0].kill()
+    hobgoblin_squads[1].kill()
+    hobgoblin_major_squads[0].kill()
+    hobgoblin_major_squads[1].kill()
+    hobgoblin_major_squads[2].kill()
+    harpy_squads[0].kill()
+
+def r5_adds_kill():
+    add_boss_squads[0].kill()
+    goblin_squads[0].kill()
+    goblin_squads[1].kill()
+    goblin_squads[2].kill()
+    hobgoblin_squads[0].kill()
+    hobgoblin_squads[1].kill()
+    hobgoblin_major_squads[0].kill()
+    hobgoblin_major_squads[1].kill()
+    hobgoblin_major_squads[2].kill()
+    harpy_squads[0].kill()

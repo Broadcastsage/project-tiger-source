@@ -20,10 +20,12 @@
 bool r4_twist_flag = false
 bool r6_twist_flag = false
 object fallen_door
+object field_1_door_object
 object teleport_2
 object teleport_3
 object teleport_4
 object teleport_5
+object fallen_dome
 static_array<squad, 4> dreg_squads
 static_array<squad, 2> shank_squads
 static_array<squad, 2> vandal_blade_squads
@@ -78,6 +80,7 @@ arena_champion_l35_squadwait cw_28
 
 def arm_squad(sq):
     sq.set_objective(main_objective)
+    main_objective.add_squad(sq)
 
 # The wait on a squad (ours, see arena_champion_l35_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
 def carry_mark(sq):
@@ -292,8 +295,25 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def r4_door():
-    fallen_door.create()
+    field_1_door_object.set_device_position(1)
+    r4_door_pulse.wake()
+
+script r4_door_pulse():  # ours: the faction door 2 s after the door step, open 9 s
+    sleep(2)
     fallen_door.set_device_position(1)
+    sleep(9)
+    fallen_door.set_device_position(0)
+
+def r4_round_start():
+    field_1_door_object.set_device_position(1)
+
+def r4_round_end():
+    fallen_door.set_device_position(1)
+
+def r4_airlock_close():  # ours: the 1.8 s between the two
+    fallen_door.set_device_position(0)
+    sleep(1.8)
+    field_1_door_object.set_device_position(0)
 
 def r4_exit():
     teleport_2.create()
@@ -328,15 +348,32 @@ def r4_twist_done():
 
 script r4_twist():
     twist_vip_fallen.begin()
-    sleep(5.8)  # open value: ours (the capture shows about 6 s)
     place_group([vip_fallen_major])
+    twist_vip_fallen.run(vip_fallen_major)
     sleep_until(squads_dead([vip_fallen_major], []))
     twist_vip_fallen.finish()
     r4_twist_flag = true
 
 def r5_door():
-    fallen_door.create()
+    field_1_door_object.set_device_position(1)
+    r5_door_pulse.wake()
+
+script r5_door_pulse():  # ours: the faction door 2 s after the door step, open 23 s
+    sleep(2)
     fallen_door.set_device_position(1)
+    sleep(23)
+    fallen_door.set_device_position(0)
+
+def r5_round_start():
+    field_1_door_object.set_device_position(1)
+
+def r5_round_end():
+    fallen_door.set_device_position(1)
+
+def r5_airlock_close():  # ours: the 1.8 s between the two
+    fallen_door.set_device_position(0)
+    sleep(1.8)
+    field_1_door_object.set_device_position(0)
 
 def r5_exit():
     teleport_2.create()
@@ -363,8 +400,25 @@ def r5_adds_down():
     return squads_dead([dreg_squads[0], dreg_squads[1], shank_squads[0], vandal_squads[0], vandal_squads[1], servitor_major_squads[0], servitor_major_squads[1], servitor_major_squads[2], captain_squads[0], captain_squads[1], captain_blade_squads[0], captain_blade_squads[1]], [])
 
 def r6_door():
-    fallen_door.create()
+    field_1_door_object.set_device_position(1)
+    r6_door_pulse.wake()
+
+script r6_door_pulse():  # ours: the faction door 2 s after the door step, open 23 s
+    sleep(2)
     fallen_door.set_device_position(1)
+    sleep(23)
+    fallen_door.set_device_position(0)
+
+def r6_round_start():
+    field_1_door_object.set_device_position(1)
+
+def r6_round_end():
+    fallen_door.set_device_position(1)
+
+def r6_airlock_close():  # ours: the 1.8 s between the two
+    fallen_door.set_device_position(0)
+    sleep(1.8)
+    field_1_door_object.set_device_position(0)
 
 def r6_exit():
     teleport_2.create()
@@ -406,3 +460,49 @@ script r6_twist():
     twist_disarm_fallen.begin()
     twist_disarm_fallen.finish()
     r6_twist_flag = true
+
+def world_up():
+    if not field_1_door_object.is_alive():
+        field_1_door_object.create()
+    if not fallen_door.is_alive():
+        fallen_door.create()
+    if not fallen_dome.is_alive():
+        fallen_dome.create()
+    if not teleport_2.is_alive():
+        teleport_2.create()
+    if not teleport_3.is_alive():
+        teleport_3.create()
+    if not teleport_4.is_alive():
+        teleport_4.create()
+    if not teleport_5.is_alive():
+        teleport_5.create()
+
+def dome_down():
+    fallen_dome.set_device_position(0)
+
+def dome_up():
+    fallen_dome.set_device_position(1)
+
+def r5_adds_kill():
+    dreg_squads[0].kill()
+    dreg_squads[1].kill()
+    shank_squads[0].kill()
+    vandal_squads[0].kill()
+    vandal_squads[1].kill()
+    servitor_major_squads[0].kill()
+    servitor_major_squads[1].kill()
+    servitor_major_squads[2].kill()
+    captain_squads[0].kill()
+    captain_squads[1].kill()
+    captain_blade_squads[0].kill()
+    captain_blade_squads[1].kill()
+
+def r6_adds_kill():
+    dreg_squads[0].kill()
+    dreg_squads[1].kill()
+    shank_squads[0].kill()
+    vandal_squads[0].kill()
+    vandal_squads[1].kill()
+    vandal_squads[2].kill()
+    captain_squads[0].kill()
+    captain_blade_squads[0].kill()

@@ -40,6 +40,10 @@ script init(): pass
 script complete(): pass
 
 script main():
+    # the intro ran in pregame (see the intro phase): the rounds run active, and going active spawns the party
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    arena_champion_l32_fallen.world_up()
+    arena_champion_l32_vex.world_up()
     # ---- round 1: vex boss (sq_boss_1)
     if arena_champion_l32_sequences.round_at() <= 1:
         arena_champion_l32_sequences.enter(1)
@@ -47,6 +51,8 @@ script main():
         insertion_point()
         sleep(8.2)  # open value: ours (the capture shows 7 to 8 s after the round objective)
         arena_champion_l32_sequences.start_seq_round_1()
+        arena_champion_l32_vex.r1_round_start()
+        arena_champion_l32_vex.dome_down()
         sleep_until(arena_champion_l32_sequences.done_seq_round_1())
         arena_champion_l32_sequences.start_seq_vex()
         sleep_until(arena_champion_l32_sequences.done_seq_vex())
@@ -57,6 +63,7 @@ script main():
         sleep(1)  # open value: ours
         arena_champion_l32_sequences.start_music_cue()
         arena_champion_l32_vex.r1_cinematic()
+        arena_champion_l32_vex.dome_up()
         arena_champion_l32_sequences.start_seq_vex_boss()
         sleep(2.5)
         arena_champion_l32_vex.r1_pre()
@@ -65,10 +72,12 @@ script main():
         sleep(6.5)
         arena_champion_l32_vex.r1_fade()
         arena_champion_l32_vex.r1_adds()
-        sleep_until(arena_champion_l32_vex.r1_adds_down())
         sleep_until(arena_champion_l32_vex.r1_boss_down())
+        arena_champion_l32_vex.r1_adds_kill()
+        sleep(0.8)  # ours
         arena_champion_l32_vex.r1_exit()
         round_1_objective.finish()
+        arena_champion_l32_vex.r1_round_end()
         arena_champion_l32_sequences.start_seq_round_end()
         sleep_until(arena_champion_l32_sequences.done_seq_round_end())
     # ---- round 2: vex with the defend twist
@@ -78,10 +87,12 @@ script main():
             arena_champion_l32_sequences.start_seq_airlock()
             sleep_until(airlock_player_monitor.test_any_inside())  # ours: a stand-in for the wait for the players at the airlock (the captures show 10 to 26 s); it ends when a player is inside the airlock volume
             airlock_objective.finish()
+            arena_champion_l32_vex.r1_airlock_close()
         arena_champion_l32_sequences.enter(2)
         round_2_objective.announce()
         sleep(8.2)  # open value: ours (the capture shows 7 to 8 s after the round objective)
         arena_champion_l32_sequences.start_seq_round_2()
+        arena_champion_l32_vex.r2_round_start()
         sleep_until(arena_champion_l32_sequences.done_seq_round_2())
         arena_champion_l32_sequences.start_seq_vex()
         sleep_until(arena_champion_l32_sequences.done_seq_vex())
@@ -106,6 +117,7 @@ script main():
         sleep_until(arena_champion_l32_vex.r2_wave3_down())
         arena_champion_l32_vex.r2_exit()
         round_2_objective.finish()
+        arena_champion_l32_vex.r2_round_end()
         arena_champion_l32_sequences.start_seq_round_end()
         sleep_until(arena_champion_l32_sequences.done_seq_round_end())
     # ---- round 3: fallen boss (sq_boss)
@@ -115,10 +127,13 @@ script main():
             arena_champion_l32_sequences.start_seq_airlock()
             sleep_until(airlock_player_monitor.test_any_inside())  # ours: a stand-in for the wait for the players at the airlock (the captures show 10 to 26 s); it ends when a player is inside the airlock volume
             airlock_objective.finish()
+            arena_champion_l32_vex.r2_airlock_close()
         arena_champion_l32_sequences.enter(3)
         round_3_objective.announce()
         sleep(8.2)  # open value: ours (the capture shows 7 to 8 s after the round objective)
         arena_champion_l32_sequences.start_seq_round_3()
+        arena_champion_l32_fallen.r3_round_start()
+        arena_champion_l32_fallen.dome_down()
         sleep_until(arena_champion_l32_sequences.done_seq_round_3())
         arena_champion_l32_sequences.start_seq_fallen()
         sleep_until(arena_champion_l32_sequences.done_seq_fallen())
@@ -129,16 +144,19 @@ script main():
         sleep(1)  # open value: ours
         arena_champion_l32_sequences.start_music_cue()
         arena_champion_l32_fallen.r3_cinematic()
+        arena_champion_l32_fallen.dome_up()
         arena_champion_l32_sequences.start_seq_fallen_boss()
         sleep(4.5)
         arena_champion_l32_fallen.r3_boss()
         sleep(6.5)
         arena_champion_l32_fallen.r3_fade()
         arena_champion_l32_fallen.r3_adds()
-        sleep_until(arena_champion_l32_fallen.r3_adds_down())
         sleep_until(arena_champion_l32_fallen.r3_boss_down())
+        arena_champion_l32_fallen.r3_adds_kill()
+        sleep(0.8)  # ours
         arena_champion_l32_fallen.r3_exit()
         round_3_objective.finish()
+        arena_champion_l32_fallen.r3_round_end()
         arena_champion_l32_sequences.start_seq_round_end()
         sleep_until(arena_champion_l32_sequences.done_seq_round_end())
     # ---- round 4: vex with the vip twist
@@ -148,10 +166,12 @@ script main():
             arena_champion_l32_sequences.start_seq_airlock()
             sleep_until(airlock_player_monitor.test_any_inside())  # ours: a stand-in for the wait for the players at the airlock (the captures show 10 to 26 s); it ends when a player is inside the airlock volume
             airlock_objective.finish()
+            arena_champion_l32_fallen.r3_airlock_close()
         arena_champion_l32_sequences.enter(4)
         round_4_objective.announce()
         sleep(8.2)  # open value: ours (the capture shows 7 to 8 s after the round objective)
         arena_champion_l32_sequences.start_seq_round_4()
+        arena_champion_l32_vex.r4_round_start()
         sleep_until(arena_champion_l32_sequences.done_seq_round_4())
         arena_champion_l32_sequences.start_seq_vex()
         sleep_until(arena_champion_l32_sequences.done_seq_vex())
@@ -176,6 +196,7 @@ script main():
         sleep_until(arena_champion_l32_vex.r4_wave3_down())
         arena_champion_l32_vex.r4_exit()
         round_4_objective.finish()
+        arena_champion_l32_vex.r4_round_end()
         arena_champion_l32_sequences.start_seq_round_end()
         sleep_until(arena_champion_l32_sequences.done_seq_round_end())
     # ---- round 5: vex boss (sq_boss_qodron), the last round
@@ -185,24 +206,30 @@ script main():
             arena_champion_l32_sequences.start_seq_airlock()
             sleep_until(airlock_player_monitor.test_any_inside())  # ours: a stand-in for the wait for the players at the airlock (the captures show 10 to 26 s); it ends when a player is inside the airlock volume
             airlock_objective.finish()
+            arena_champion_l32_vex.r4_airlock_close()
         arena_champion_l32_sequences.enter(5)
         round_5_objective.announce()
         sleep(8.2)  # open value: ours (the capture shows 7 to 8 s after the round objective)
         arena_champion_l32_sequences.start_seq_round_final()
+        arena_champion_l32_vex.r5_round_start()
+        arena_champion_l32_vex.dome_down()
         sleep_until(arena_champion_l32_sequences.done_seq_round_final())
         arena_champion_l32_vex.r5_door()
         arena_champion_l32_sequences.start_music_cue()
         arena_champion_l32_vex.r5_cinematic()
+        arena_champion_l32_vex.dome_up()
         arena_champion_l32_sequences.start_seq_minotaur_boss()
         sleep(4.5)
         arena_champion_l32_vex.r5_boss()
         sleep(6.5)
         arena_champion_l32_vex.r5_fade()
         arena_champion_l32_vex.r5_adds()
-        sleep_until(arena_champion_l32_vex.r5_adds_down())
         sleep_until(arena_champion_l32_vex.r5_boss_down())
+        arena_champion_l32_vex.r5_adds_kill()
+        sleep(0.8)  # ours
         arena_champion_l32_vex.r5_exit()
         round_5_objective.finish()
+        arena_champion_l32_vex.r5_round_end()
         arena_champion_l32_sequences.start_seq_round_end()
         sleep_until(arena_champion_l32_sequences.done_seq_round_end())
     # ---- the last airlock and the victory line
@@ -210,5 +237,6 @@ script main():
     arena_champion_l32_sequences.start_seq_airlock()
     sleep_until(airlock_player_monitor.test_any_inside())  # ours: a stand-in for the wait for the players at the airlock (the captures show 10 to 26 s); it ends when a player is inside the airlock volume
     airlock_objective.finish()
+    arena_champion_l32_vex.r5_airlock_close()
     arena_champion_l32_sequences.start_seq_victory()
     sleep_until(arena_champion_l32_sequences.done_seq_victory())
