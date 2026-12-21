@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The teacher (BOT-DESIGN.md layer 2, 20 Dec 2026; you: rewards, punishment and a teacher who has run the strike).
+"""The teacher (BOT-DESIGN.md layer 2).
 
 Watches every bot all the time and scores it for what the strike is doing now, steps in when one is stuck, and writes
 down every star and mark, so after a run we can see which bot did best in each phase and where the others went wrong.
@@ -162,7 +162,7 @@ class Teacher:
         lm_ = getattr(b, '_last_move', (0.0, 0.0))
         n_ = len(B.STRIKE_ROUTE)
         # pushing = told to move, not holding on purpose (a yield, the script's wait, a revive or a use) - and that for
-        # the WHOLE window: a bot that stood in a yield for 6 s of the 8 is not stuck (routesim, 20 Dec)
+        # the WHOLE window: a bot that stood in a yield for 6 s of the 8 is not stuck (routesim)
         pushing_ = (math.hypot(lm_[0], lm_[1]) > 0.5 and not getattr(b, 'route_hold', False)
                     and B.WAIT_FRONT[0] is None and not getattr(b, 'reviving', False) and B.USE_JOB.get('bot') != b.i
                     and now - getattr(b, 'yield_t', -99.0) > 1.0 and now - getattr(b, 'hazard_hold_t', -99.0) > 1.0)

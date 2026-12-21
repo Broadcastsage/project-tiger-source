@@ -12,7 +12,7 @@ until the client leaves the world (the brains stop themselves when it does). The
 Env: CB_MAX_BOTS (cap, default 11), CB_HUMANS (players who are people, default 1).
 Log: bodylab/matchbots.txt
 
-20 Dec (you: every matchmaking activity filled with bots, and company in story missions and patrols): strikes,
+Strikes,
 nightfalls, raids, Prison of Elders, story missions and patrols too (mod.json "pve_bots", "pve_kinds", "pve_fill").
 When the client enters a world session.kind_of() calls one of those (the app's own world table: the game's activity
 types), the fireteam is filled to its size (3, raids 6; "pve_fill": a number instead) with bots that play alongside
@@ -307,8 +307,8 @@ def crucible_join_and_run(world, key, n, ffa, env, mode):
         say(f'{n} bots joined the match before placement (the match starts once they have)')
     except BaseException as e:  # noqa: BLE001
         say(f'early bot join failed ({e})')
-    # 20 Dec 06:50 (you: everyone died at the start): the match starts a few seconds after the joins, and bodies built
-    # before that were wiped with you at play start (06:43:08: last body and "play started" in the same second). Wait
+    # the match starts a few seconds after the joins, and bodies built
+    # before that were wiped with you at play start (the last body and "play started" came in the same second). Wait
     # for the activity host's "play started" (up to 45 s) and build the bodies after it.
     try:
         import lab
@@ -346,7 +346,7 @@ def py_cmdlines():
 
 
 def solo_launch(say_=None, team0_hold=None):
-    """20 Dec (you: a matchmade Crucible playlist sat at '1/12 Searching for Guardians' in orbit): the bots only join once
+    """The bots only join once
     a map has loaded, and with no other players a matchmade search never ends (the project's own finding, notes/ps4-
     56578-blockers-2026-10-14.md: the manager stops searching only when the player count rises). So after the search
     has run solo_launch_after_s seconds (2: the first search has run) with nobody found, this does what the project's own tool does for it
@@ -376,22 +376,20 @@ def solo_launch(say_=None, team0_hold=None):
 
 
 def team_tool(g):
-    """The project's d1-teams.py (tools/ps4_setup, build 56578: session team bytes) on the winguest namespace g, so the
-    one implementation of the membership layout is used. Returns its namespace (membership, players)."""
-    setup = os.path.dirname(g['__file__'])
-    src = open(os.path.join(setup, 'd1-teams.py'), encoding='utf-8').read().split('\ndef main():')[0]
-    # it loads winguest itself (src = open(...d1-winguest.py...), wg = {}, exec(...)): drop those lines, use ours
-    src = '\n'.join(l for l in src.split('\n') if not (l.startswith('src = open(os.path.join(HERE')
-                                                     or l.startswith('wg = {}') or l.startswith("exec(compile(src, 'd1-winguest.py'")))
-    t = {'__name__': 'd1_teams_lib', '__file__': os.path.join(setup, 'd1-teams.py'), 'wg': g}
-    exec(compile(src, 'd1-teams.py', 'exec'), t)
-    return t
+    """The project's d1-teams.py (tools/ps4_setup, build 56578: session team bytes), imported, so the one
+    implementation of the membership and team-byte layout is used: membership(), players(), team_byte()."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(g['__file__']), 'd1-teams.py')   # beside the winguest g was loaded from
+    spec = importlib.util.spec_from_file_location('d1_teams', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def hold_team0(g, stop, secs=120.0, every=0.25):
-    """20 Dec 06:40 (you: "finish the gap"): a two-team playlist cannot pick teams with one player ("Team picker: 1
+    """A two-team playlist cannot pick teams with one player ("Team picker: 1
     players is outside the 2 to 12 range": the mode's own minimum, one per team), and the goal skip alone left you on
-    no team (-1) so you never spawned (05:55). Keep every assigned player's team byte at 0 in sessions 0 and 1 (the
+    no team (-1) so you never spawned. Keep every assigned player's team byte at 0 in sessions 0 and 1 (the
     project's d1-teams.py layout) from before the skip until you are in the world, so the team is set before the game
     latches it. SYNTHETIC (memory writes). Returns the number of writes."""
     t = team_tool(g)
@@ -404,13 +402,13 @@ def hold_team0(g, stop, secs=120.0, every=0.25):
                 break
         for i in (0, 1):
             try:
-                m = t['membership'](p, base, i)
+                m = t.membership(p, base, i)
                 if m is None:
                     continue
-                for peer, state, idx in t['players'](p, m):
+                for peer, state, idx in t.players(p, m):
                     if idx < 0:
                         continue
-                    a = m + idx * 0xE8 + 0x1D08
+                    a = t.team_byte(m, idx)
                     if struct.unpack('<b', p.read(a, 1))[0] != 0:
                         p.write(a, struct.pack('<b', 0)); n += 1
             except Exception:  # noqa: BLE001 (a session is being rebuilt: try again next pass)
@@ -424,13 +422,13 @@ def recorder_running():
 
 
 def brains_running():
-    """20 Dec: another brainsrun.py (a lab job from the runner) already drives bots: a second set of brains would fight
+    """Another brainsrun.py (a lab job from the runner) already drives bots: a second set of brains would fight
     it over the same bots."""
     return any('brainsrun.py' in l for l in py_cmdlines())
 
 
 def one_pve(world, kind, h):
-    """20 Dec: a strike / nightfall / raid: fill the fireteam with bots that play alongside you."""
+    """A strike / nightfall / raid: fill the fireteam with bots that play alongside you."""
     cfg = mod_cfg()
     import session, routes
     fill = cfg.get('pve_fill', 'fireteam')
@@ -483,13 +481,13 @@ def one_pve(world, kind, h):
 def main():
     once = 'once' in sys.argv[1:]
     cfg = mod_cfg()
-    pve_on = cfg.get('pve_bots', True) and os.environ.get('CB_NO_PVE_BOTS') != '1'
+    pve_on = cfg.get('pve_bots', False) and os.environ.get('CB_NO_PVE_BOTS') != '1'
     pve_kinds = set(cfg.get('pve_kinds', ['strike', 'raid', 'arena', 'story', 'patrol']))
-    # 20 Dec 05:55 (0.1.30): the skip loads the map but leaves the player on no team, so they never spawn: off
+    # the skip loads the map but leaves the player on no team, so they never spawn: off
     solo_on = cfg.get('solo_launch', False) and os.environ.get('CB_NO_SOLO_LAUNCH') != '1'
-    solo_after = float(cfg.get('solo_launch_after_s', 2))      # 20 Dec (you): a mod player plays with no other people
-    # 20 Dec 06:40: a two-team playlist's own team pick refuses one player: skip it and hold you on team 0 ("team_gap")
-    team_gap = cfg.get('team_gap', True) and not solo_on and os.environ.get('CB_NO_TEAM_GAP') != '1'
+    solo_after = float(cfg.get('solo_launch_after_s', 2))      # a mod player plays with no other people
+    # a two-team playlist's own team pick refuses one player: skip it and hold you on team 0 ("team_gap")
+    team_gap = cfg.get('team_gap', False) and not solo_on and os.environ.get('CB_NO_TEAM_GAP') != '1'
     team_gap_after = float(cfg.get('team_gap_after_s', 20))     # only if the refusal line is not seen first
     say('matchbots: watching for Crucible matches' + (f' and {", ".join(sorted(pve_kinds))} activities' if pve_on else ''))
     last = None
@@ -505,7 +503,7 @@ def main():
                 return
             time.sleep(10); continue
         st, world = client()
-        # 20 Dec: a matchmade search with nobody to find. With "solo_matchmaking" (prepare.py) the game starts it by itself
+        # a matchmade search with nobody to find. With "solo_matchmaking" (prepare.py) the game starts it by itself
         # within seconds; solo_launch (off) was the old memory skip. A search still running after 45 s is worth a line.
         if st == 'setup:matchmaking':
             since = follow.setdefault('mm_since', time.time())
@@ -536,7 +534,7 @@ def main():
                 follow.pop(k_, None)
         if os.environ.get('CB_MAP_FOLLOW', '1') == '1':
             map_follow(follow)
-            # (20 Dec: not while matchmaking: the lobby scan takes ~10 s, which held up the solo launch; the Private Match
+            # (not while matchmaking: the lobby scan takes ~10 s, which held up the solo launch; the Private Match
             # lobby it reads is an orbit screen)
             if st and st.startswith('setup:') and st != 'setup:matchmaking':
                 lobby_watch(follow)
@@ -547,7 +545,7 @@ def main():
                 return
             st, world = client()
         elif st == 'activity:in_world' and last != 'activity:in_world' and world and pve_on:
-            # 20 Dec: strikes, nightfalls and raids (and story missions if mod.json "pve_kinds" names them)
+            # strikes, nightfalls and raids (and story missions if mod.json "pve_kinds" names them)
             try:
                 import session
                 h_launch = launched()

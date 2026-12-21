@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""What the game is doing now, for the mod's helpers (20 Dec 2026): which session folder is the live one, which
+"""What the game is doing now, for the mod's helpers: which session folder is the live one, which
 activity the client launched, what kind of activity it is. Read from the app's own files only, with fallbacks, so an
 update that changes one of them turns a feature off with a message instead of breaking the session.
 
@@ -135,7 +135,7 @@ _WT = {}
 
 
 def world_table():
-    """20 Dec: the app's own world table (ps4/fixtures/56578/worlds/activities.tsv, made from the game's activity
+    """The app's own world table (ps4/fixtures/56578/worlds/activities.tsv, made from the game's activity
     definitions): [(index, hash, name, type, world)]. Cached."""
     if 'rows' not in _WT:
         rows_ = []

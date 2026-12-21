@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Offline strike-route simulator (20 Dec 2026): runs brain.Brain.step() for bots on a strike route against a mock
+"""Offline strike-route simulator: runs brain.Brain.step() for bots on a strike route against a mock
 game, to catch code-path bugs and compare path-following changes while the game is not running. Like botsim.py it
 is NOT a model of Destiny: the only wall is a block you describe (a polygon), the floor height is taken from your
 path, and every number it prints is a property of this mock, not of the game.

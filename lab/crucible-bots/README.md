@@ -136,7 +136,11 @@ folder yet; without it the brain logs that and does nothing.
 
 ### Matchmade activities and PvE fill (`matchbots.py`, `session.py`, `routes.py`)
 
-`matchbots.py` also fills matchmade playlists and PvE activities. `session.py` reads which activity the client launched
+Both parts below are off unless mod.json turns them on: `"pve_bots": true` (bots, `brainsrun.py` and `recorder.py`
+in PvE worlds) and `"team_gap": true` (memory writes: the team byte, every 0.25 s while it holds). With neither set,
+`matchbots.py` does what it did before: Crucible matches only, and no writes outside them.
+
+`matchbots.py` can also fill matchmade playlists and PvE activities. `session.py` reads which activity the client launched
 (the run folder's `launched-activity.txt`, else the activity host's own log line) and what kind it is (the world
 table's activity types, then the world's name). In a strike, Nightfall or raid the bots play on your team and follow a
 route from `routes.py`: `routes.json` beside it (`{"<world>": "RUN[:T0:T1][+...]"}`, by hand), else the longest walk in
@@ -144,7 +148,9 @@ that world among your own recordings (`training/runs/*/track.csv`). Recordings a
 
 A two-team playlist started with one player stops at team selection (the activity host logs "1 players is outside
 the 2 to 12 range"); `matchbots.py` then holds the player's team byte at 0 through the project's `d1-teams.py` layout
-until the bots join (mod.json `team_gap`, `team_gap_after_s`).
+until the bots join (mod.json `team_gap`, off by default; `team_gap_after_s`). The pick's range (2 to 12) is the
+mode's own, not the matchmaking minimum (6 in the captured Crucible configuration), so the test server's lower minimum
+(#1263, `D1_MM_MIN_PLAYERS`) is not expected to replace it; not yet tried with #1263 in game.
 
 How the bots follow a route (`brain.py`): each bot keeps its own place on the path and moves only along it, never across
 a wall to a later leg; it aims a short way ahead, never past a bend or a point the game's rays saw behind a wall, and

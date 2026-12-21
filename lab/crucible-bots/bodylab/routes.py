@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Strike routes (20 Dec 2026): which of your own recorded walks the bots follow in a world.
+"""Strike routes: which of your own recorded walks the bots follow in a world.
 
   route_for(world)  -> a brainsrun route spec ('RUN[:T0:T1][+RUN2[:T0:T1]...]', training/runs/RUN/track.csv) or None
   python routes.py [WORLD]   lists what it would use

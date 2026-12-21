@@ -275,16 +275,16 @@ class Brain:
         self.last_err = (wrap(got_yaw - want_yaw), got_pitch - want_pitch, dist, time.time())
 
     def route_goal(self, me):
-        """17 Dec 12:15: strike objective mode (STRIKE_ROUTE). Enemies within ROUTE_ENGAGE_M of the front come first
+        """Strike objective mode (STRIKE_ROUTE). Enemies within ROUTE_ENGAGE_M of the front come first
         (the encounter there gates the script); otherwise a point ahead on your path.
-        20 Dec (BOT-DESIGN.md layer 1; you: they walk into the left wall before the blast area instead of following your
-        U-turn around it): each bot keeps its own place on your path (route_track: it moves only along the path, never
-        across a wall to a point of a later leg - the old 'any point within 4 m, 25 ahead' did: run 18 Dec 03:07 moved
+        BOT-DESIGN.md layer 1. Bots walked into the left wall before the blast area instead of following the path's
+        U-turn around it. Now each bot keeps its own place on your path (route_track: it moves only along the path, never
+        across a wall to a point of a later leg - the old 'any point within 4 m, 25 ahead' did: one run moved
         the front from point 311 to 334 in one step, and a bot's first look over the WHOLE route moved it 25 -> 348 in
-        the 06:40 run), the squad's front is the furthest place a bot really reached, and a bot on the path aims a short
+        another), the squad's front is the furthest place a bot really reached, and a bot on the path aims a short
         way ahead along it - never past a bend of your path (route_cut_ok) or a point the game's rays saw behind a wall -
         and walks straight there. The AI nav-mesh planner only takes a bot back to the path: the AI mesh does not cover
-        your whole path (20 Dec: single 3 m steps of it at the refinery exit and the blast entry have no mesh under
+        your whole path (single 3 m steps of it at the refinery exit and the blast entry have no mesh under
         them) and a goal off the mesh is snapped to a polygon up to 8 m away, across walls."""
         n_ = len(STRIKE_ROUTE)
         self.route_direct = False
@@ -342,8 +342,7 @@ class Brain:
             self.route_look = ROUTE_LOOK.get(role_, 4 + role_ % 4)
         self.route_path = STRIKE_ROUTE[my_k_ + 1:my_k_ + 4]      # climb() looks at these heights (route jumps)
         self.route_k = my_k_
-        # 17:10 (you: sections - free to work around and clear rooms, but too far off the path for a section, navigate
-        # back) / 20 Dec: a bot more than ROUTE_OFFPATH_M from its place on your path (it chased a fight, was pushed,
+        # Sections: free to work around and clear rooms, but too far off the path for a section, navigate back. A bot more than ROUTE_OFFPATH_M from its place on your path (it chased a fight, was pushed,
         # respawned beside it) rejoins the path at the nearest point between its place and the front, by the nav
         # planner; one more than ROUTE_LEASH_M from every point of the front's section goes back to that section first
         pm_ = STRIKE_ROUTE[my_k_]
@@ -357,7 +356,7 @@ class Brain:
             rj_ = min(range(my_k_, top_ + 1), key=lambda q_: math.dist(me[:3], STRIKE_ROUTE[q_][:3]))
             SC['route_rejoin'] = SC.get('route_rejoin', 0) + 1
             return STRIKE_ROUTE[rj_]
-        # 20 Dec (you: the phase rule should stop them going into the laser mesh): while a no-go circle is in force, your
+        # while a no-go circle is in force, your
         # path is closed from its first point inside one (padded) - a bot stops short of it instead of walking round
         # the circle's edge, and goes on when the phase ends and the mesh drops
         hz_k_ = hazard_route_cap(my_k_)
@@ -366,13 +365,13 @@ class Brain:
             self.hazard_hold_t = time.time()
             return None
         hz_cap_ = None if hz_k_ is None else hz_k_ - 1
-        # 12:50 (you: give them priority; in a confined space the first in priority goes ahead and the next follows far
-        # enough behind not to clog it): where each bot is on the route, and whether it is in a crowd
+        # Priority: in a confined space the first in priority goes ahead and the next follows far enough behind not to
+        # clog it. Where each bot is on the route, and whether it is in a crowd
         crowd_ = sum(1 for j_, q_ in POSES.items() if j_ != 0 and j_ != self.i and q_ is not None
                      and math.dist(q_[:3], me[:3]) < ROUTE_CROWD_M)
         if crowd_ >= 2:
             # the nearest bot of higher priority within the crowd radius that is not behind me on the route
-            # 20 Dec (you: stop following the bad student): only a lead that is getting somewhere - one whose place on
+            # only a lead that is getting somewhere - one whose place on
             # your path moved on in the last 5 s - is followed; a lead stuck at a wall is not followed into it
             lead_ = None
             for j_ in BOT_ORDER[:BOT_ORDER.index(self.i)] if self.i in BOT_ORDER else []:
@@ -389,7 +388,7 @@ class Brain:
                 SC['route_yield'] = SC.get('route_yield', 0) + 1
                 self.yield_t = time.time()
                 hk_ = max(lead_[0] - ROUTE_GAP, 0)
-                # 20 Dec (routesim: followers walked BACK to the gap point, then on again with no crowd - back and forth):
+                # (routesim: followers walked BACK to the gap point, then on again with no crowd - back and forth):
                 # a follower already within the gap (or ahead) stands; one further back follows, at most to the gap
                 if my_k_ >= hk_:
                     return None
@@ -408,7 +407,7 @@ class Brain:
         return STRIKE_ROUTE[k_]
 
     def route_track(self, me):
-        """20 Dec: this bot's place on your path (a route point index), kept from call to call. It moves on only to a
+        """This bot's place on your path (a route point index), kept from call to call. It moves on only to a
         point the bot stands within ROUTE_AT_M of (and 2 m of its height), at most ROUTE_TRACK_AHEAD points on, and past
         the next 3 points only where the game's rays saw the straight way there clear (a loop of your path is skipped
         only with no wall between); it moves back when the bot fell or was pushed back; after a respawn or a jump of
@@ -434,8 +433,7 @@ class Brain:
             self.look_want2 = None
             for q_ in range(min(n_ - 1, k_ + ROUTE_LOOP_SPAN), k_, -1):
                 p_ = STRIKE_ROUTE[q_]
-                # 20 Dec 07:21 (you, Devil's Lair: at a stair switchback "they went just a little not far enough ... and
-                # back down the stairs"): the next flight runs right above/beside the one below, within 3.5 m and 2 m of
+                # At a stair switchback (Devil's Lair) bots went up a little and back down the stairs: the next flight runs right above/beside the one below, within 3.5 m and 2 m of
                 # height, so a bot still on the lower flight took a point of the upper one as its place, skipped the
                 # landing, and its target was then behind it - back down. Height within 1.2 m, and a skip past points
                 # only where your path between is straight and level (route_cut_ok: no turn, no climb in between).
@@ -470,7 +468,7 @@ class Brain:
         return k_
 
     def route_pursuit(self, me, my_k, cap=None):
-        """20 Dec: the point of your path to walk straight to: from this bot's place, up to ROUTE_PURSUIT_MAX points on
+        """The point of your path to walk straight to: from this bot's place, up to ROUTE_PURSUIT_MAX points on
         (and no further than its role's place ahead of the front), but never past a bend of your path (route_cut_ok),
         a point the game's rays saw behind a wall, or one of your jump points (climb() jumps there)."""
         n_ = len(STRIKE_ROUTE)
@@ -501,7 +499,7 @@ class Brain:
         return best_
 
     def look_known(self, q, me):
-        """20 Dec: what the game's rays said (ray_tick 'look') about the straight line from here to route point q at
+        """What the game's rays said (ray_tick 'look') about the straight line from here to route point q at
         chest height: True clear, False blocked, None not asked in the last 2 s or the bot moved 2.5 m+ since."""
         c_ = getattr(self, 'look_cache', None)
         c_ = c_.get(q) if c_ else None
@@ -510,7 +508,7 @@ class Brain:
         return c_[2]
 
     def route_index(self, pos, j=None):
-        """12:50: the route point of `pos`. 20 Dec: for another bot (j), its own tracked place when that is fresh (no
+        """The route point of `pos`. for another bot (j), its own tracked place when that is fresh (no
         guessing across a wall); else the nearest point around the front (15 back, 15 ahead)."""
         if j is not None:
             for b_ in BRAINS:
@@ -522,8 +520,8 @@ class Brain:
         return min(range(lo_, hi_), key=lambda k_: math.dist(pos[:3], STRIKE_ROUTE[k_][:3]))
 
     def hazard_guard(self, me, over):
-        """20 Dec (you: the bots still run into the laser mesh; the clamp only moved ROUTE goals - fights, hunts, the nav
-        planner's path and strafes still walked in): the last word on every move while a no-go circle is in force.
+        """The clamp only moved ROUTE goals, so fights, hunts, the nav planner's path and strafes still walked into the
+        laser mesh. This is the last word on every move while a no-go circle is in force.
         Within 2.5 m of a padded circle the part of the move toward it is taken out (the bot slides round it at the
         same speed); inside the padded circle it walks straight out."""
         hz_ = hazard_active()
@@ -578,7 +576,7 @@ class Brain:
         # after repeated stuck events in one
         # spot the bot gets another goal 15-40 m away for 10 s (see the stuck handler)
         self.route_direct = False
-        # 20 Dec: the teacher's help (teacher.py: 'the path is right here') comes first
+        # the teacher's help (teacher.py: 'the path is right here') comes first
         tg_ = getattr(self, 'teacher_goal', None) if STRIKE_ROUTE else None
         if tg_:
             if time.time() < tg_[1] and math.dist(me[:2], tg_[0][:2]) > 1.8:
@@ -701,18 +699,18 @@ class Brain:
             self.nav_at = now + 1.0
             goal = self.nav_goal(me)
             self._nav_direct = False
-            # 20 Dec: on a strike route no goal means hold here (a yield, the end of your path): step() stands still
+            # on a strike route no goal means hold here (a yield, the end of your path): step() stands still
             # instead of walking a random heading (the old fallback, which looked like jittering in a pocket)
             self.route_hold = bool(STRIKE_ROUTE) and goal is None
             if STRIKE_ROUTE and goal is not None and getattr(self, 'route_direct', False):
-                # 20 Dec: on your path: straight to the point of it (route_pursuit), refreshed 3 times a second
+                # on your path: straight to the point of it (route_pursuit), refreshed 3 times a second
                 self.nav_path = [list(goal[:3])]
                 self.nav_at = now + 0.3
                 self._nav_direct = True
             else:
                 self.nav_path = NAV.path(me, goal) if goal else None
                 if STRIKE_ROUTE and goal is not None and not self.nav_path:
-                    # 20 Dec: no route over the AI mesh (the bot or the goal is off it): head for the goal itself
+                    # no route over the AI mesh (the bot or the goal is off it): head for the goal itself
                     # instead of a random heading
                     self.nav_path = [list(goal[:3])]
                     SC['nav_noroute'] = SC.get('nav_noroute', 0) + 1
@@ -875,13 +873,12 @@ class Brain:
                 sl_ = getattr(self, 'cur_slot', 0)
                 closer_ = max(1.0, dist * 0.6)
                 gain_ = slot_dps(sl_, closer_, self.wkey(sl_)) > 1.15 * slot_dps(sl_, dist, self.wkey(sl_))
-                winning_ = dealt3 > dmg3 + 40 or near_tm >= near_en + 1    # 15:40: attack together in a 2v1
+                winning_ = dealt3 > dmg3 + 40 or near_tm >= near_en + 1    # attack together in a 2v1
                 fwd = (1.0 if dist > MELEE_LUNGE else 0.6) if (gain_ or winning_) else 0.0
-                # (07:37 you: "pushing into the enemies on the right where he should go": a squad the script waits on is
-                # pushed at any distance - it holds the door; only the others are fought from the path)
+                # a squad the script waits on is pushed at any distance - it holds the door; only the others are fought from the path)
                 wanted_ = bool(tgt) and isinstance(tgt[0], tuple) and bool((ENEMIES.get(tgt[0]) or {}).get('wanted'))
                 if STRIKE_ROUTE and fwd > 0 and dist > 12 and not wanted_:
-                    # 20 Dec 06:55: no straight push across a room on a strike route (into crates and walls): hold and shoot
+                    # no straight push across a room on a strike route (into crates and walls): hold and shoot
                     fwd = 0.0
         elif st == 'ambush':
             fwd, strafe = 0.0, 0.0                               # hold the angle, open with a full magazine
@@ -915,7 +912,7 @@ class Brain:
             ls_ = self.last_seen[1]
             d_ls = math.dist(ls_[:2], me[:2])
             goal = ls_
-            # 20 Dec 06:55 (you, Devil's Lair: one climbed the crates, one went left instead of up the stairs): on a strike
+            # on a strike
             # route a hunt does not flank 9 m off the line or cut straight at the enemy across the room: it walks YOUR
             # path toward the fight (a few points past its own place) until the enemy is within 12 m
             wanted_h = bool(tgt) and isinstance(tgt[0], tuple) and bool((ENEMIES.get(tgt[0]) or {}).get('wanted'))
@@ -953,7 +950,7 @@ class Brain:
         elif st == 'reposition':
             fwd, strafe = toward(self.repo_goal)
         elif st == 'roam' and mates and not STRIKE_ROUTE:
-            # (20 Dec: not on a strike route - there 'roam' pulled a bot that got 8 m+ ahead of everyone back to its
+            # (not on a strike route - there 'roam' pulled a bot that got 8 m+ ahead of everyone back to its
             # nearest teammate, wall-huggers included: following the bad student. Your path leads instead.)
             goal = min(mates, key=lambda m_: math.dist(m_[1][:2], me[:2]))[1]
             if math.dist(goal[:2], me[:2]) > 8:
@@ -1270,7 +1267,7 @@ class Brain:
             # beyond ROUTE_HUNT_M are not targets (the route goes on; they are met if they are on it)
             if route_free_ and d > ROUTE_HUNT_M:
                 continue
-            # 20 Dec (you: they go into the wall instead of following your path): on the way (nothing the script waits
+            # on the way (nothing the script waits
             # on) an enemy more than 15 m off that is hidden behind a wall is not hunted through it - your path goes on
             # and meets it in sight. Not when this bot was hit in the last 5 s, nor a squad the script waits on.
             if route_free_ and d > 15.0 and not e.get('wanted'):
@@ -1426,7 +1423,6 @@ class Brain:
         # jump; a wall taller than that -> no jump into it (your 'jumping into a wall')
         force_dbl_ = False
         ra_ = getattr(self, 'ray_ahead', None)
-        # 20 Dec 07:37 (you, Devil's Lair corridor: "he jumps against the left wall instead of pushing into the enemies"):
         # 1,915 ledge jumps in one run - the low ray (0.4 m) hits rubble, pipes and the foot of a wall all the time. On
         # your path a ray ledge jump is taken only where your path itself goes up (0.3 m+ above the bot within 3 points);
         # flat ground with rubble is walked (the game steps over small things by itself)
@@ -1621,13 +1617,13 @@ class Brain:
             if wp is not None:
                 want = math.atan2(wp[1] - me[1], wp[0] - me[0])
             elif STRIKE_ROUTE and getattr(self, 'route_hold', False):
-                want = self.yaw                  # 20 Dec: holding on your path: keep facing, no wander heading
+                want = self.yaw                  # holding on your path: keep facing, no wander heading
             self.pitch *= 0.9
         # stuck: commanded to move but went < 0.4 m in 2 s -> turn away and hop for a moment
         self.trail = [(t, xy) for t, xy in self.trail if now - t < 2.0] + [(now, me[:2])]
         # 04:35: only when the bot was really told to move (a bot holding a spot or peeking was being 'unstuck')
         lm_ = getattr(self, '_last_move', (1.0, 0.0))
-        # 20 Dec (routesim: a bot that stood still on purpose - a yield on your path - was 'unstuck' the moment it set off,
+        # (routesim: a bot that stood still on purpose - a yield on your path - was 'unstuck' the moment it set off,
         # turned away and walked off): the 2 s are counted from when the bot was last told to move, not from any time
         if math.hypot(lm_[0], lm_[1]) <= 0.5:
             self.move_cmd_since = now
@@ -1638,7 +1634,7 @@ class Brain:
             self.unstick_yaw = wrap(self.yaw + random.choice([-1, 1]) * random.uniform(1.6, 3.1))
             self.jump_until = now + 0.3
             if STRIKE_ROUTE:
-                # 20 Dec 07:25 (you, Devil's Lair: "they jump a lot and kind of wander in that little spot"): the unstick
+                # the unstick
                 # turned a bot 90-180 degrees at random and hopped, every 2 s it was slow - in a tight spot that is the
                 # wandering. On your path: a small turn (25-45 degrees) off the way the path goes, and a hop only when the
                 # path ahead is a step up (0.5 m+ higher within 3 points)
@@ -1673,7 +1669,7 @@ class Brain:
                     NAV.bad[sk_] = NAV.bad.get(sk_, 0) + 5
                 alt_ = None
                 if STRIKE_ROUTE:
-                    # 20 Dec: on a strike route a random goal 15-40 m away sent wall-huggers further off your path;
+                    # on a strike route a random goal 15-40 m away sent wall-huggers further off your path;
                     # the teacher (teacher.py) gives the help instead: back to the path
                     alt_ = False
                     self.teacher_hint = now
@@ -1701,8 +1697,7 @@ class Brain:
                     SC['detours'] = SC.get('detours', 0) + 1
         v0_ = self.los_seen.get(tgt[0]) if tgt else None
         in_sight_ = bool(tgt and not (v0_ and now - v0_[1] < 0.5 and v0_[0] == 0))
-        # 20 Dec 07:24 (you, Devil's Lair ramp: "it looks left at the wall and will jump and slowly sidestep down instead
-        # of just sprinting"): with a target tracked behind a wall the bot FACED it (the aim branch) while its feet took
+        # On Devil's Lair's ramp bots looked at the wall, hopped and sidestepped down instead of sprinting: with a target tracked behind a wall the bot FACED it (the aim branch) while its feet took
         # your path, so the walk became a slow sidestep, and the stuck check read the slow step as stuck and hopped. On a
         # strike route a target out of sight for 0.6 s+ and more than 12 m off is not faced: the bot looks where it walks
         # (a few points ahead on your path) and runs; it turns to the enemy again the moment it is seen.
@@ -1767,7 +1762,7 @@ class Brain:
                 self.strafe_until = now + random.uniform(0.25, 0.7)
         if not tgt:
             if STRIKE_ROUTE and getattr(self, 'route_hold', False):
-                fwd, strafe = 0.0, 0.0           # 20 Dec: hold = stand (a yield behind a lead, the end of your path)
+                fwd, strafe = 0.0, 0.0           # hold = stand (a yield behind a lead, the end of your path)
             else:
                 fwd, strafe = 1.0, self.strafe * 0.3
         else:
@@ -1980,8 +1975,7 @@ class Brain:
         if STREAMER:
             fwd, strafe = self.decide_state(tgt, me, dist, hidden_, juking, fwd, strafe, now)
             over[2:4] = [(0x20, fwd), (0x24, strafe)]
-        # 20 Dec 06:55 (you, Devil's Lair: "they immediately stuck themselves", two bots pressed into the wall and the crates
-        # by the first door): in a fight or a hunt the move goes TOWARD the enemy (decide_state 'fight' pushes straight at
+        # Two bots pressed into the wall and the crates by Devil's Lair's first door: in a fight or a hunt the move goes TOWARD the enemy (decide_state 'fight' pushes straight at
         # it), and an enemy behind a wall pins the bot to that wall. On a strike route a bot that is told to move but has
         # moved under 0.4 m in 1.5 s takes the route instead for 3 s: 0.7 s backing off the wall, then the nav-mesh way to
         # a point a few steps ahead of its own place on your path. It keeps aiming; the fight resumes from the path.
@@ -2052,7 +2046,7 @@ class Brain:
         # a sprinting Guardian's gun is
         # lowered. 'hunt'/'disengage'/'evade' held sprint even with the target in sight, so the trigger pulled and
         # nothing fired (runs today: 194 real shots for 1585 pulls). Never sprint while firing or with a target in sight.
-        # 20 Dec 07:35 (you: "can the bots not run? I'm only seeing walking"): sprint was only for hunting, falling back or
+        # sprint was only for hunting, falling back or
         # a hidden target, so following your path was always a walk. On a strike route a bot moving mostly forward
         # (forward 0.7+, sideways under 0.4) with no target in sight sprints, unless it is holding or yielding on the path
         # or within 4 m of the front's place ahead of you (it then keeps pace instead of overrunning).
@@ -2420,7 +2414,7 @@ class Brain:
         # error says nothing (the cave aims), so the lock-on counts as on target; and AI enemies count for the moment
         p0s_ = POSES.get(0)
         clear_of_you_ = True
-        # (07:07 you: "fix tethers, not where they shoot them": no aim rule; the tether's team is fixed in run_team, super_teams)
+        # no aim rule for tethers: the tether's team is fixed in run_team, super_teams
         if SUPER_TAP and tgt and 8 < dist < 30 and good_moment_ and not hidden_ and not getattr(self, 'near_you_', False) and clear_of_you_ \
                 and now >= getattr(self, 'super_at', 0) and (abs(err) < 0.5 or god_on):
             # 16 Dec 02:15 (superlog.py, YOUR Golden Gun): L1 one frame (grenade byte), R1 the next frame (melee byte),
@@ -2461,8 +2455,7 @@ class Brain:
         self._sprint_now = sprint_ if STREAMER else 0
         over += [(0x34, (r1_b << 8) | (l1_b if STREAMER else 0)), (0x38, (sprint_ if STREAMER else l1) | (sup << 16))]
         # crouch now and then behind a fight, like a person peeking
-        # (20 Dec 07:38 you, Devil's Lair door: "it had to slowly crouch walk while figuring out where it was": on a strike
-        # route this peek crouch came while the bot was walking your path; there only in a fight it stands in)
+        # on a strike route this peek crouch came while the bot was walking your path; there only in a fight it stands in)
         if tgt and dist > 15 and random.random() < 0.002 and not (STRIKE_ROUTE and self.state not in ('fight', 'ambush')):
             self.crouch_until = now + random.uniform(0.6, 1.5)
         if now < self.crouch_until:
@@ -2514,7 +2507,7 @@ class Brain:
         except OSError:
             base_flags = 0
         try:
-            self.hazard_guard(me, over)          # 20 Dec: the laser mesh is a no-go for every move, in every state
+            self.hazard_guard(me, over)          # the laser mesh is a no-go for every move, in every state
         except Exception:  # noqa: BLE001
             SC['hazard_guard_err'] = SC.get('hazard_guard_err', 0) + 1
         over.append((0x04, base_flags | flags))
@@ -2579,7 +2572,7 @@ TAIL_HOLD = [0.0]                # your Guardian is doing a use: no route steps 
 TAIL_K = [None]                  # the route point your Guardian stands on
 ROUTE_ENGAGE_M = float(os.environ.get('CB_ROUTE_ENGAGE_M', '40'))
 ROUTE_LOOK = {0: 2, 1: 10}       # bot role (index in the bot list) -> route points ahead of the FRONT (3 m each); others 4-7
-                                 # (20 Dec: a cap only - a bot aims at most ROUTE_PURSUIT_MAX points past its own place)
+                                 # (a cap only - a bot aims at most ROUTE_PURSUIT_MAX points past its own place)
 ROUTE_HUNT_M = float(os.environ.get('CB_ROUTE_HUNT_M', '40'))
 ROUTE_FIGHT_M = float(os.environ.get('CB_ROUTE_FIGHT_M', '60'))   # the fight the script waits on is this close to the front
 ROUTE_CROWD_M = float(os.environ.get('CB_ROUTE_CROWD_M', '5'))   # this many m around a bot = a crowd
@@ -2601,7 +2594,7 @@ def section_bounds(k):
     return max(0, lo_ - 3), min(n_ - 1, hi_ + 3)
 
 
-# 20 Dec (BOT-DESIGN.md layer 1): progress is measured ALONG your path; see Brain.route_goal / route_track
+# (BOT-DESIGN.md layer 1): progress is measured ALONG your path; see Brain.route_goal / route_track
 ROUTE_AT_M = float(os.environ.get('CB_ROUTE_AT_M', '3.5'))           # a bot this close (xy) to a point stands at it
 ROUTE_TRACK_AHEAD = 20           # points a bot's place may move on in one look along an unbroken stretch
 ROUTE_LOOP_SPAN = int(os.environ.get('CB_ROUTE_LOOP_SPAN', '150'))   # ... and where your path loops back near itself
@@ -2609,12 +2602,12 @@ ROUTE_RELOC = 40                 # points around its last place / the front sear
 ROUTE_CUT_M = float(os.environ.get('CB_ROUTE_CUT_M', '2.0'))         # your path may leave a straight cut by this much
 ROUTE_PURSUIT_MAX = int(os.environ.get('CB_ROUTE_PURSUIT', '5'))      # points ahead a bot on the path aims at, at most
 ROUTE_OFFPATH_M = float(os.environ.get('CB_ROUTE_OFFPATH_M', '6.0'))  # farther than this from its place = off the path
-TEACHER = None                   # 20 Dec: teacher.Teacher while a strike route runs (run_team)
+TEACHER = None                   # teacher.Teacher while a strike route runs (run_team)
 _RS = {'n': -1, 'first': None, 's': []}
 
 
 def route_s():
-    """20 Dec: distance along your path (m) at each route point; cached, rebuilt when the route changes."""
+    """Distance along your path (m) at each route point; cached, rebuilt when the route changes."""
     n_ = len(STRIKE_ROUTE)
     f_ = tuple(STRIKE_ROUTE[0][:3]) if n_ else None
     if _RS['n'] != n_ or _RS['first'] != f_:
@@ -2628,7 +2621,7 @@ def route_s():
 
 
 def route_cut_ok(me, k0, q, tol=None):
-    """20 Dec: may a bot at `me` (its place: route point k0) walk straight to point q, past the points between? Only when
+    """May a bot at `me` (its place: route point k0) walk straight to point q, past the points between? Only when
     your own path between them stays within tol m of that straight line (no bend: no U-turn around a wall, no way round
     a hole) and within 1.5 m of its height (no stairs up and down, no ledge)."""
     tol = ROUTE_CUT_M if tol is None else tol
@@ -2647,7 +2640,7 @@ def route_cut_ok(me, k0, q, tol=None):
 
 
 def hazard_route_cap(k0, span=40):
-    """20 Dec: the first point of your path from k0 on (within span points) inside a no-go circle in force, padded by
+    """The first point of your path from k0 on (within span points) inside a no-go circle in force, padded by
     HAZARD_PAD + 1 m; None when there is none (or no circle is in force)."""
     hz_ = hazard_active()
     if not hz_ or not STRIKE_ROUTE:
@@ -2660,7 +2653,7 @@ def hazard_route_cap(k0, span=40):
 
 
 def route_front_update(bot, k, me):
-    """20 Dec: the squad's front = the furthest place on your path a bot really reached (its tracked place, standing
+    """The squad's front = the furthest place on your path a bot really reached (its tracked place, standing
     within 4 m of it); while the script waits it stays where the wait began (as before)."""
     if not STRIKE_ROUTE or k is None or k <= ROUTE_PROG[0]:
         return
@@ -2779,7 +2772,7 @@ def current_phase():
 
 
 def hazard_active():
-    """20 Dec: the no-go circles (x, y, r) in force now: this map's hazards() while the script runs a HAZARD_PHASES phase."""
+    """The no-go circles (x, y, r) in force now: this map's hazards() while the script runs a HAZARD_PHASES phase."""
     hz_ = hazards().get(MAP_KEY or '')
     if not hz_ or current_phase() not in HAZARD_PHASES:
         return ()
@@ -2879,7 +2872,7 @@ def script_waiting():
             m_ = re.search(r'\w+: (\S+) was reported alive and has not fallen yet', l_)
             if m_:
                 pend_.add(m_.group(1)); want_.add(m_.group(1)); continue
-            m_ = re.search(r'\w+: waiting for (\S+) to be reported alive', l_)     # 21:30: every squad waited on
+            m_ = re.search(r'\w+: waiting for (\S+) to be reported alive', l_)     # every squad waited on
             if m_:
                 want_.add(m_.group(1)); continue
             m_ = re.search(r'\w+: (\S+) fell \(', l_) or re.search(r'^(\S+): its area unloaded', l_) or \
@@ -3456,7 +3449,7 @@ class FloorNav:
         return None
 
 
-NAV_CACHE = {}          # 20 Dec: path -> GameNav already built in this process (brainsrun's route fill)
+NAV_CACHE = {}          # path -> GameNav already built in this process (brainsrun's route fill)
 
 
 class GameNav:
@@ -3474,7 +3467,7 @@ class GameNav:
         NAV_CACHE[os.path.normcase(os.path.abspath(path))] = self
 
     def path(self, a, b, limit=None):
-        # 20 Dec: the no-go circles in force (the laser mesh) are blockers for the planner (navmesh BLOCKER_COST)
+        # the no-go circles in force (the laser mesh) are blockers for the planner (navmesh BLOCKER_COST)
         av_ = [(hx_, hy_, r_ + HAZARD_PAD + 0.5) for hx_, hy_, r_ in hazard_active()]
         try:
             r = self.nm.route(tuple(a[:3]), tuple(b[:3]), avoid=av_)
@@ -3892,7 +3885,7 @@ def ray_tick(act, brains, poses, now):
                         w_ = 'near_target' if dt_ < 1.2 else ('near_shooter' if ds_ < 1.0 else 'between')
                         RAY_STATS['shot_blocked_' + w_] = RAY_STATS.get('shot_blocked_' + w_, 0) + 1
             elif kind_ == 'look':
-                # 20 Dec: route_pursuit asked whether the straight way to a point of your path is clear
+                # route_pursuit asked whether the straight way to a point of your path is clear
                 r_ = rr_[0]
                 lq_ = getattr(b_, 'look_q', None)
                 if lq_ is not None:
@@ -3952,7 +3945,7 @@ def ray_tick(act, brains, poses, now):
         fx_, fy_ = me_[0] + 1.5 * md_[0], me_[1] + 1.5 * md_[1]
         rays.append(((fx_, fy_, me_[2] + 1.0), (fx_, fy_, me_[2] - 4.0)))     # 10:10: is there floor 1.5 m ahead?
         items_.append((b_, 'ahead', 4))
-    # 20 Dec (BOT-DESIGN.md layer 1): one 'look' ray per bot that asked about a point of your path (route_pursuit),
+    # (BOT-DESIGN.md layer 1): one 'look' ray per bot that asked about a point of your path (route_pursuit),
     # chest height to chest height: clear = no wall between. Lowest priority: only room left in the batch.
     for b_ in brains:
         me_ = poses.get(b_.i)
@@ -4242,7 +4235,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
     if STRIKE_ROUTE:
         # the front at the start of a run = the furthest route point near any body (bots within 12 m, your
         # Guardian within 15 m), so a run started mid-strike (or with every bot dead) does not begin at point 0
-        # 20 Dec: YOUR place first - the nearest point of your path to your Guardian, within 15 m; the bots' places
+        # YOUR place first - the nearest point of your path to your Guardian, within 15 m; the bots' places
         # count only with your Guardian off the path (a bot at a spawn spot near a later leg started the front far on)
         try:
             k0_ = None
@@ -4266,7 +4259,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
         except OSError:
             pass
     BRAINS[:] = brains                      # 16 Dec 10:30: teammates' state for target choice (cover a revive)
-    # 20 Dec (BOT-DESIGN.md layer 2): the teacher watches every bot on a strike route (teacher.py)
+    # (BOT-DESIGN.md layer 2): the teacher watches every bot on a strike route (teacher.py)
     global TEACHER
     TEACHER = None
     if STRIKE_ROUTE:
@@ -4350,7 +4343,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
                 pass
     last_rebuild, relocal = [0.0], {}
 
-    # 20 Dec 07:10 (you: "tethers don't tether teammates ever ... we need to fix tethers"). The game keeps an object's team
+    # The game keeps an object's team
     # in TWO places: the byte per object index (firetest TEAM_ARRAY_PTR, 0x1DA870 - what apply_teams writes) and the
     # object's team component (+0x30 beside its handle at +0x2C; 0x1DA0F0 sets both, 0x1DA0E0 reads the component). Our
     # bodies are built with no team (-1) and only the byte is set afterwards, so what a bot's ability spawns (the
@@ -4393,8 +4386,8 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
     global NAV, CONTROL, OBJECTIVE
     mesh_ = os.path.join(HERE, 'navmesh-factory.json' if MAP_KEY == 'default' else f'navmesh-{MAP_KEY}.json')
     try:
-        # 20 Dec 07:20 (you: "they don't follow at the start"): brainsrun already built this mesh for the route's gap
-        # fills (~35 s for the strike's 3.8 MB mesh) and this built it a second time (07:18:38 -> 07:19:13): reuse it
+        # brainsrun already built this mesh for the route's gap
+        # fills (~35 s for the strike's 3.8 MB mesh) and this built it a second time (35 s more): reuse it
         NAV = (NAV_CACHE.get(os.path.normcase(os.path.abspath(mesh_))) or GameNav(mesh_)) if os.path.exists(mesh_) else None
         if NAV:
             say(f'brains: the game\'s own nav mesh: {len(NAV.c)} polygons')
@@ -4660,7 +4653,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
             # the nearest bot also goes and holds the use, in solo runs too; whichever finishes first counts
             # with you playing,
             # the uses are yours - the bots' reported use (a server-side mark, not a client interaction) is solo runs only
-            # 20 Dec 07:41 (you: "I want them to deploy ghost and interactables to progress the mission"): the nearest bot
+            # the nearest bot
             # now does the armed use with you playing too (bot_use: it walks to the recorded spot, holds, and reports
             # its use to the script runner). Your Guardian is never sent (use_interaction) while you play.
             if STRIKE_ROUTE and script_use_waiting() and (not WITH_YOU[0] or os.environ.get('CB_BOT_USES', '1') == '1'):
@@ -4670,9 +4663,8 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
             elif STRIKE_ROUTE and USE_JOB.get('bot') is not None:
                 USE_JOB.update(bot=None, held=0.0)
             if STRIKE_ROUTE and script_waiting():
-                stuck_wait_(None)       # 16:10: also while every bot is hunting (route_goal is only asked when roaming)
-            # 20 Dec 07:41 (you: "one felt really proficient, the other lagged behind and got stuck on stuff and still hasn't
-            # made it to the mission objective"; teacher log: bot 1 at point 336, bot 2 at 164): a bot 40+ points (about
+                stuck_wait_(None)       # also while every bot is hunting (route_goal is only asked when roaming)
+            # One bot kept up while another lagged far behind (teacher log: bot 1 at point 336, bot 2 at 164): a bot 40+ points (about
             # 120 m) behind the front that has not seen an enemy for 10 s is put back on your path 3 points behind the
             # front, once per 20 s per bot (bots may cheat; the teacher's put-back only ever returns a bot to its OWN place)
             if STRIKE_ROUTE and TEACHER is not None and getattr(TEACHER, 'putback', None) and TEACHER.putback_on:
@@ -4917,7 +4909,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
                             ENEMY_KILLS[0] += 1
                             if TEACHER is not None:
                                 TEACHER.on_kill(lh[1], now)
-            # 17 Dec 21:30: which enemies the script waits on (targets() prefers them), and which take no damage under fire
+            # which enemies the script waits on (targets() prefers them), and which take no damage under fire
             if PVE and STRIKE_ROUTE:
                 try:
                     wt_ = wanted_types()
@@ -5601,7 +5593,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
             say(f'brains:   LAB: squads the script still waited on with no enemy tracked for {STRAGGLE_S:.0f} s, counted as fallen: t {r_[0]} s {r_[1]}')
         for r_ in ROUTE_LOG[-15:]:
             say(f'brains:   front moved: t {r_[0]} s point {r_[1]} at {r_[2]} by bot {r_[3]}')
-        say(f'brains: PATH (20 Dec): steps aimed past a bend held back {SC.get("route_bends", 0)}, at a wall the rays saw '
+        say(f'brains: PATH: steps aimed past a bend held back {SC.get("route_bends", 0)}, at a wall the rays saw '
             f'{SC.get("route_walls", 0)}, rays clear/blocked {RAY_STATS.get("look_clear", 0)}/{RAY_STATS.get("look_blocked", 0)}, '
             f'rejoins {SC.get("route_rejoin", 0)}, places found again {SC.get("route_relocs", 0)}, no AI-mesh route '
             f'{SC.get("nav_noroute", 0)}, hidden enemies not hunted {SC.get("route_hidden_skip", 0)}, laser-mesh guard '
@@ -5610,7 +5602,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
             for l_ in TEACHER.report():
                 say(l_)
             TEACHER.close()
-    say(f'brains: PvE aim points (11:20): {SC.get("pve_aim_self", 0)} lock steps aimed within 3 m of the bot itself; '
+    say(f'brains: PvE aim points: {SC.get("pve_aim_self", 0)} lock steps aimed within 3 m of the bot itself; '
         f'GOD_FWD {GOD_FWD}; aim-to-bot m quartiles {sorted(a_[5] for a_ in AIMSELF)[len(AIMSELF)//4::max(1, len(AIMSELF)//4)] if AIMSELF else None}')
     for a_ in [a_ for a_ in AIMSELF if a_[5] < 3.0][-8:] + AIMSELF[-4:]:
         say(f'brains:   aim sample bot {a_[0]} target {a_[1]} bot at {a_[2]} aim point {a_[3]} target listed at {a_[4]} ({a_[5]} m)')

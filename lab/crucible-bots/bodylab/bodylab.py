@@ -621,7 +621,7 @@ def main():
                         pts_ = sorted((s_[:3] for s_ in sm_.spawns), key=lambda q: math.dist(q[:2], me_[:2]) if isinstance(me_, list) else 0)
                         half_ = len(pts_) // 2
                         mine_, theirs_ = pts_[:half_], pts_[half_:]
-                        # 20 Dec: never your own spot (bot 10 was built on you at 06:43), and each side's spots in turn
+                        # never your own spot (a bot was once built on you), and each side's spots in turn
                         if isinstance(me_, list):
                             mine_ = [q for q in mine_ if math.dist(q[:2], me_[:2]) >= 6] or mine_
                         k_ = {0: 0, 1: 0}
@@ -637,7 +637,7 @@ def main():
                             spots_ = {}
                 except Exception as exc_:  # noqa: BLE001
                     say(f'bots: no spawn spots ({exc_}); placing near you')
-                # 20 Dec 06:50 (you: "it loaded me in, then all the bots, killed everyone"): with no learned spawns on a
+                # with no learned spawns on a
                 # map (First Light) every bot was built ON you, 11 bodies in one spot. Spread them: the map's learned
                 # floor (spawnmap floor points) first, your team near you and theirs far, 4 m apart and 6 m from you;
                 # else a ring around you.
