@@ -186,8 +186,9 @@ def generate(worlds_dir, manifest_dir, table_2014, scripts_dir=None):
         if world in nexts and a['type'] in CINEMATIC_ONLY | {STORY}:
             ni, nh = nexts[world]
             fields.append(f'next={ni}:{nh:#010x}')
-        # An arena's spawn points are team 0's: with the bundle's default team (-1) the client stays unspawned on a black
-        # screen. Seen in one world only (Prison of Elders); the other arenas share its static world.
+        # #1339: an arena's spawn points are team 0's: with the bundle's default team (-1) the client stayed unspawned on a
+        # black screen. A test target, seen in one world only (Prison of Elders, 56578); the other arenas share its static
+        # world. The bridge writes it only to the bundle it names for a joining player.
         if a['type'] in ARENAS:
             fields.append('team=0')
         # A world counts as scripted when a restored script starts it OR the repository generates its own scripts for it
