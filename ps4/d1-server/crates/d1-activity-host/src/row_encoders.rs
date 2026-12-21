@@ -204,7 +204,14 @@ pub const KIND_PLAYER_OBJECTIVE: u8 = 32;
 /// (i32, 31 bits) and `+4` the passenger's reference; its B (`0x8080228D`) has the same layout.
 pub const KIND_PASSENGER: u8 = 37;
 /// An objective task row (type 36, BullShcript's objective_task): one 31-bit counter at +0, which
-/// a script counts up (a follow-the-player task counts its rounds).
+/// a script counts up (a follow-the-player task counts its rounds). #1341. Sources:
+/// - the layout `(0, 261)` and the size: build 56578's descriptor (`ps4/fixtures/56578/rtti/`
+///   `schemas.tsv`: `0x808015f1`, 4 bytes, one field; `fields.tsv`: +0, kind 261, 31 bits);
+/// - the pairing of type 36 with `0x808015F1`: the private live Prison of Elders level 28 capture
+///   (Xbox 360 build 51539). Each faction's `main_objective__follow_player_task` row (type 36)
+///   went out as bodies that the client's codec decodes with this tag to exactly its 32 bits, reading
+///   0, then 1, 2, 3 during the rounds. Our reading: other 4-byte tags also decode those bodies, and
+///   the client's own type-to-tag table has not been read for type 36.
 pub const KIND_OBJECTIVE_TASK: u8 = 36;
 pub const TAG_OBJECTIVE_TASK: u32 = 0x8080_15F1;
 pub const TAG_PASSENGER: u32 = 0x8080_2213;
@@ -391,7 +398,7 @@ pub const ROW_LAYOUTS: &[RowLayout] = &[
     ("actor", KIND_ACTOR, TAG_ACTOR, 2312, &[(0, 261), (4, 3), (5, 3), (6, 2), (8, 257), (44, 257), (176, 257), (2240, 257)]),
     // +0 the optional performance (0x80800538: cue u32, override u32, generation i32), +0xC cues.
     ("machine", KIND_MACHINE, TAG_MACHINE, 48, &[(0, 257), (12, 257)]),
-    // +0 i32 (31 bits): the task's counter.
+    // +0 i32 (31 bits): the task's counter (56578 descriptor; the type 36 pairing: KIND_OBJECTIVE_TASK, #1341).
     ("objectiveTask", KIND_OBJECTIVE_TASK, TAG_OBJECTIVE_TASK, 4, &[(0, 261)]),
     // +0 the volume (a name ref), +8 the state.
     ("triggerGroup", KIND_TRIGGER_GROUP, TAG_TRIGGER_GROUP, 12, &[(0, 1), (8, 3)]),
