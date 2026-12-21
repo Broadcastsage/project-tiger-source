@@ -1080,6 +1080,11 @@ impl Store {
     }
 
     pub fn put_item(&mut self, soid: u64, element: &[u8]) {
+        // A zero-length element would overwrite the good one and fail every inspect of this Guardian (#1371).
+        if element.is_empty() {
+            tracing::warn!("      ⛔ item {soid:#x}: an empty element is not stored; the stored one stays");
+            return;
+        }
         let items = &mut self.chr_mut().items;
         match items.iter_mut().find(|i| i.soid == soid) {
             Some(i) => i.element = element.to_vec(),
@@ -2469,15 +2474,7 @@ fn push_items(items: &[(u64, Vec<u8>)]) -> anyhow::Result<()> {
         let Some(profile) = view(|s| s.chr().profile.clone()).flatten() else { return Ok(()) };
         write_push_with_item(&profile, Some((*soid, element)))?;
         wait_for_push_taken();
-        // The reader takes the push file first, then the item beside it.
-        if let Some(item) = profile_push_file().map(|p| p.with_extension("item")) {
-            for _ in 0..20 {
-                if !item.exists() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-        }
+        wait_for_item_taken();
         if profile_push_file().is_some_and(|p| p.exists()) {
             anyhow::bail!("the client took no push for item {soid:#x}; the rest go out at its next sign-on");
         }
@@ -4179,6 +4176,31 @@ pub fn wait_for_push_taken() {
     }
 }
 
+/// The reader takes the push file first, then the item beside it: wait (up to 1 s) until `.item` is gone.
+fn wait_for_item_taken() {
+    if let Some(item) = profile_push_file().map(|p| p.with_extension("item")) {
+        for _ in 0..20 {
+            if !item.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+/// Write the item beside a push (`.item`, then `.soid`) once the reader has taken the previous `.item`
+/// (it renames the push file before it reads the item). Temp name then rename, so the reader never sees a
+/// part-written or truncated file (#1371). The caller waited for the push file already.
+pub fn stage_push_item(push: &Path, soid: u64, element: &[u8]) -> anyhow::Result<()> {
+    wait_for_item_taken();
+    for (ext, tmp, bytes) in [("item", "item.tmp", element.to_vec()), ("soid", "soid.tmp", format!("{soid:#x}").into_bytes())] {
+        let tmp = push.with_extension(tmp);
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, push.with_extension(ext))?;
+    }
+    Ok(())
+}
+
 /// [`write_push`] with one new item: its encoded element and SOID beside the push
 /// (`.item`, `.soid`), as a purchase writes them (`vendor::publish`).
 fn write_push_with_item(encoded: &[u8], item: Option<(u64, &[u8])>) -> anyhow::Result<()> {
@@ -4186,8 +4208,7 @@ fn write_push_with_item(encoded: &[u8], item: Option<(u64, &[u8])>) -> anyhow::R
         // One push at a time: wait for the previous one to be delivered.
         wait_for_push_taken();
         if let Some((soid, element)) = item {
-            std::fs::write(push.with_extension("item"), element)?;
-            std::fs::write(push.with_extension("soid"), format!("{soid:#x}"))?;
+            stage_push_item(&push, soid, element)?;
         }
         write_push_file(&push, encoded)?;
     }
@@ -6075,7 +6096,7 @@ pub fn note_profile_delivered(payload: &[u8], item: Option<(u64, &[u8])>) {
     with("profile push", |s| {
         decode = s.set_profile(payload, "push");
         if let Some((soid, element)) = item {
-            s.put_item(soid, element);
+            s.put_item(soid, element); // ignores an empty element
         }
         if decode || item.is_some() {
             s.save(&format!("profile push ({} B{})", payload.len(), item.map(|i| format!(", item {:#x}", i.0)).unwrap_or_default()))?;
@@ -6087,7 +6108,7 @@ pub fn note_profile_delivered(payload: &[u8], item: Option<(u64, &[u8])>) {
     }
     // A new item's art and default dyes, looked up now rather than when it is first equipped
     // (the first equip of a just-given item waited ~1.3 s for them).
-    if let Some((_, element)) = item {
+    if let Some((_, element)) = item.filter(|(_, e)| !e.is_empty()) {
         let element = element.to_vec();
         let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0u8);
         std::thread::spawn(move || {
@@ -7165,18 +7186,31 @@ fn push_store_state(m: &Mutex<Store>, wallet: bool, profile: bool, items: &[(u64
             s.chr().profile.clone().unwrap_or_default()
         };
         let oracle = crate::vendor::oracle_path();
-        if items.is_empty() {
-            write_push(&encoded)?;
-        }
+        let mut pushed = 0usize;
         for (soid, element) in items {
-            let (e, _) = crate::vendor::encode(&oracle, "0x80801732", element, &crate::vendor::unique_name("store-grant-item"))?;
+            // Only an element the client's codec reads back is stored and pushed; otherwise the store keeps the
+            // one it had. An equipped item with an empty element fails the next sign-on
+            // (error.investment_server_object_instance_not_found).
+            let e = match crate::vendor::encode(&oracle, "0x80801732", element, &crate::vendor::unique_name("store-grant-item")) {
+                Ok((e, _)) if !e.is_empty()
+                    && crate::vendor::decode_object(&oracle, "0x80801732", &e, "store-item-check").is_ok_and(|o| !o.is_empty()) => e,
+                Ok(_) => { tracing::warn!("      ⛔ {what}: item {soid:#x} re-encoded to nothing the client reads; kept as it was, not pushed"); continue; }
+                Err(err) => { tracing::warn!("      ⛔ {what}: item {soid:#x} did not encode ({err}); kept as it was, not pushed"); continue; }
+            };
             {
                 let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
                 s.put_item(*soid, &e);
             }
             write_push_with_item(&encoded, Some((*soid, &e)))?;
+            wait_for_item_taken();
+            pushed += 1;
         }
-        tracing::warn!("      ⭐ {what}: profile pushed by the player store ({} item(s))", items.len());
+        // The profile goes on its own when no item rode with it (none given, or every one was skipped above):
+        // it was re-encoded either way.
+        if pushed == 0 {
+            write_push(&encoded)?;
+        }
+        tracing::warn!("      ⭐ {what}: profile pushed by the player store ({pushed} of {} item(s))", items.len());
     }
     if wallet {
         push_account(what)?;
@@ -7802,6 +7836,31 @@ mod tests {
         TEST_STORE.with(|t| t.set(None));
         sent.unwrap();
         assert_eq!(reader.join().unwrap(), vec![("0xd100000000000602".into(), vec![1]), ("0xd100000000000603".into(), vec![2])]);
+    }
+
+    /// #1371: an empty element never replaces a stored one, and a push's item and soid are renamed into place.
+    #[test]
+    fn an_empty_item_never_replaces_a_stored_one_and_the_writer_is_atomic() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempdir("empty-item");
+        let mut s = open(&d.0, &lab_sources());
+        s.put_item(0x10020, &[1, 2, 3]);
+        s.put_item(0x10020, &[]);
+        s.put_item(0x10021, &[]);
+        let get = |s: &Store, soid| s.chr().items.iter().find(|i| i.soid == soid).map(|i| i.element.clone());
+        assert_eq!(get(&s, 0x10020), Some(vec![1, 2, 3]), "the good element stays");
+        assert_eq!(get(&s, 0x10021), None, "an empty new one is not added");
+        let push = d.0.join("profile-push.bin");
+        std::env::set_var("D1_PROFILE_PUSH_FILE", &push);
+        let written = write_push_with_item(&[9; 8], Some((0x10020, &[1, 2, 3])));
+        std::env::remove_var("D1_PROFILE_PUSH_FILE");
+        written.unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&d.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.retain(|n| n.starts_with("profile-push"));
+        names.sort();
+        assert_eq!(names, ["profile-push.bin", "profile-push.item", "profile-push.soid"], "no temp file is left");
+        assert_eq!(std::fs::read(push.with_extension("item")).unwrap(), [1, 2, 3]);
+        assert_eq!(std::fs::read_to_string(push.with_extension("soid")).unwrap(), "0x10020");
     }
 
     #[test]

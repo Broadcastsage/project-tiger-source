@@ -242,7 +242,9 @@ pub(crate) fn encode(oracle: &str, tag: &str, obj: &[u8], name: &str) -> anyhow:
     if native_codec() {
         if let Some(t) = tag_u32(tag) {
             match d1_rsat::encode(t, obj) {
-                Ok(e) => return Ok((e.payload, e.bits as usize)),
+                // An empty payload is no encoding: the oracle tries it instead.
+                Ok(e) if e.bits > 0 && !e.payload.is_empty() => return Ok((e.payload, e.bits as usize)),
+                Ok(_) => tracing::warn!("      ⚠ native codec: encode {tag} wrote an empty payload; the oracle encodes it"),
                 Err(e) => native_fallback("encode", tag, &e),
             }
         }
@@ -261,7 +263,11 @@ pub(crate) fn encode(oracle: &str, tag: &str, obj: &[u8], name: &str) -> anyhow:
     }
     let bits = text.split("/ ").nth(1).and_then(|t| t.split(' ').next()).and_then(|n| n.parse().ok())
         .ok_or_else(|| anyhow::anyhow!("{name}: no bit count in the oracle's output"))?;
-    Ok((std::fs::read(&out)?, bits))
+    let payload = std::fs::read(&out)?;
+    if payload.is_empty() || bits == 0 {
+        anyhow::bail!("{name}: the client's codec wrote an empty payload");
+    }
+    Ok((payload, bits))
 }
 
 /// Decode the 901 request with the client's codec: (vendor, sale, the client's time stamp at +8).
@@ -545,8 +551,7 @@ fn publish(st: &State, sidecar: Option<(u64, Vec<u8>)>, what: &str, removed: Opt
         // (integration review, finding 3).
         crate::player_store::wait_for_push_taken();
         if let Some((soid, element)) = &sidecar {
-            std::fs::write(p.with_extension("item"), element)?;
-            std::fs::write(p.with_extension("soid"), format!("{soid:#x}"))?;
+            crate::player_store::stage_push_item(&p, *soid, element)?;
         }
         crate::player_store::write_push_file(&p, &profile)?;
     }

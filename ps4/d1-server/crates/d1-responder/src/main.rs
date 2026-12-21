@@ -1156,13 +1156,7 @@ async fn deliver_pushes(
             // Optional item in the same delta: `<file>.item` (a client-encoded
             // family-4/3 inventory element) and `<file>.soid` (its instance
             // SOID, hex), e.g. a mission reward the new profile owns or equips.
-            let item = (|| {
-                let element = std::fs::read(path.with_extension("item")).ok()?;
-                let text = std::fs::read_to_string(path.with_extension("soid")).ok()?;
-                let soid = u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()?;
-                let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.sent"));
-                Some((soid, element))
-            })();
+            let item = take_push_item(&path);
             let b = match &item {
                 Some((soid, element)) => d1_bap::loot::item_grant_delta(
                     acct, version, *soid, element, Some((prof_soid, &payload))),
@@ -2890,8 +2884,10 @@ fn le64(b: &[u8], at: usize) -> u64 {
 /// The inspect character object: the peer view's `[0, 0x30)` (soid, identity, customization), its stat
 /// block and trailer re-laid at the offsets the inspect object carries them, then the two item lists
 /// derived from the equipment block and the stat table's unused keys set to `0xFF`. None unless `peer`
-/// is the 2,632-byte peer view.
-fn inspect_character_image(peer: &[u8]) -> Option<Vec<u8>> {
+/// is the 2,632-byte peer view. A slot whose soid `sent` rejects, or that repeats an earlier slot's soid,
+/// is written empty (soid 0, empty index) in the equipment block and both lists, so the character never
+/// names an item the answer does not carry.
+fn inspect_character_image(peer: &[u8], sent: &dyn Fn(u64) -> bool) -> Option<Vec<u8>> {
     if peer.len() != INSPECT_PEER_BLOCK + INSPECT_BLOCK + INSPECT_TRAILER
         || INSPECT_CHAR_BLOCK + INSPECT_BLOCK + INSPECT_TRAILER != INSPECT_CHAR.1
     {
@@ -2907,12 +2903,17 @@ fn inspect_character_image(peer: &[u8]) -> Option<Vec<u8>> {
         }
     }
     let mut held = 0u32;
+    let mut kept: Vec<u64> = Vec::new();
     for i in 0..INSPECT_SLOTS {
         let eq = INSPECT_EQUIP + i * 64;
         let (soid, index) = (le64(&o, eq), u16::from_le_bytes([o[eq + 8], o[eq + 9]]));
         let slot = INSPECT_SLOT_LIST + 8 + i * 32;
         o[slot..slot + 2].copy_from_slice(&INSPECT_EMPTY_INDEX.to_le_bytes());
-        if soid != 0 && index != INSPECT_EMPTY_INDEX {
+        if soid != 0 && (index == INSPECT_EMPTY_INDEX || !sent(soid) || kept.contains(&soid)) {
+            o[eq..eq + 8].fill(0);
+            o[eq + 8..eq + 10].copy_from_slice(&INSPECT_EMPTY_INDEX.to_le_bytes());
+        } else if soid != 0 {
+            kept.push(soid);
             o[slot..slot + 2].copy_from_slice(&index.to_le_bytes());
             o[slot + 8..slot + 16].copy_from_slice(&soid.to_le_bytes());
             o[INSPECT_SOIDS + i * 8..INSPECT_SOIDS + i * 8 + 8].copy_from_slice(&soid.to_le_bytes());
@@ -2942,6 +2943,20 @@ fn inspect_summary(chr: &[u8], items: usize) -> String {
     )
 }
 
+/// The stored elements an inspect may send: an empty one fails the client's whole answer (pony, #1371), so it
+/// is dropped here and its slot is blanked like any other unsent item.
+fn inspect_sendable(stored: Vec<(u64, Vec<u8>)>) -> Vec<(u64, Vec<u8>)> {
+    stored
+        .into_iter()
+        .filter(|(soid, e)| {
+            if e.is_empty() {
+                warn!("      ⛔ INSPECT: stored item {soid:#018x} is empty; not sent, its slot is blanked");
+            }
+            !e.is_empty()
+        })
+        .collect()
+}
+
 /// The family-1 answer for the player whose account is `root`: the root object, the character, then
 /// one 1/3 object per equipped item the player's store holds. None (logged) when that player is not
 /// signed on or has no peer card.
@@ -2953,17 +2968,40 @@ fn inspect_character_body(root: u64) -> Option<Vec<u8>> {
     let cards = players::run_as(Some(owner), player_store::roster_cards)?;
     let (_, card) = cards.iter().find(|(n, _)| n.starts_with("f0t1-"))?;
     let peer = vendor::decode_object("", "0x808017FD", card, "inspect-peer").ok()?;
-    let mut chr = inspect_character_image(&peer)?;
-    // The screen looks the character up under the id the roster names it by: the profile id (`0x9A6063`).
-    chr[..8].copy_from_slice(&owner.profile.to_le_bytes());
+    let all = inspect_character_image(&peer, &|_| true)?;
     let stored: Vec<(u64, Vec<u8>)> = players::run_as(Some(owner), || {
         player_store::view(|s| s.chr().items.iter().map(|i| (i.soid, i.element.clone())).collect())
     })
+    .map(inspect_sendable)
     .unwrap_or_default();
-    // An equipped soid with no stored item is skipped.
-    let elements: Vec<(u64, Vec<u8>)> = inspect_equipped(&chr)
-        .into_iter()
-        .filter_map(|soid| stored.iter().find(|(k, _)| *k == soid).map(|(k, e)| (*k, rewards::item_instance::served_with_grid(e.clone()))))
+    // An equipped soid with no stored item is not sent, and the image does not name it either.
+    let equipped = inspect_equipped(&all);
+    let mut chr = inspect_character_image(&peer, &|soid| stored.iter().any(|(k, _)| *k == soid))?;
+    // The screen looks the character up under the id the roster names it by: the profile id (`0x9A6063`).
+    chr[..8].copy_from_slice(&owner.profile.to_le_bytes());
+    let kept = inspect_equipped(&chr);
+    let mut left = kept.clone();
+    let blanked: Vec<u64> = equipped
+        .iter()
+        .copied()
+        .filter(|s| match left.iter().position(|k| k == s) {
+            Some(p) => {
+                left.remove(p);
+                false
+            }
+            None => true,
+        })
+        .collect();
+    let elements: Vec<(u64, Vec<u8>)> = kept
+        .iter()
+        .filter_map(|soid| stored.iter().find(|(k, _)| k == soid).map(|(k, e)| (*k, rewards::item_instance::served_with_grid(e.clone()))))
+        .collect();
+    let sent_list: Vec<String> = kept
+        .iter()
+        .map(|soid| {
+            let index = (0..INSPECT_SLOTS).map(|i| INSPECT_SLOT_LIST + 8 + i * 32).find(|&at| le64(&chr, at + 8) == *soid).map(|at| u16::from_le_bytes([chr[at], chr[at + 1]]));
+            format!("{soid:#018x}:{index:#06x?}")
+        })
         .collect();
     let mut top = vec![0u8; INSPECT_ROOT.1];
     top[..8].copy_from_slice(&root.to_le_bytes());
@@ -2974,7 +3012,12 @@ fn inspect_character_body(root: u64) -> Option<Vec<u8>> {
         (INSPECT_CHAR.2, owner.profile, wire(INSPECT_CHAR, &chr)?),
     ];
     items.extend(elements.into_iter().map(|(soid, e)| (d1_bap::INVENTORY_INSTANCE_TYPE, soid, e)));
-    warn!("      ⭐ FAMILY {INSPECT_FAMILY} INSPECT BODY: root {root:#018x}, {}", inspect_summary(&chr, items.len() - 2));
+    warn!(
+        "      ⭐ FAMILY {INSPECT_FAMILY} INSPECT BODY: root {root:#018x}, {}, equipped {}, blanked {} {blanked:#x?}, sent items (soid:index) {sent_list:?}",
+        inspect_summary(&chr, items.len() - 2),
+        equipped.len(),
+        blanked.len()
+    );
     Some(family_body(INSPECT_FAMILY, root, &items))
 }
 
@@ -6394,8 +6437,40 @@ impl Drop for SaveOnClose {
     }
 }
 
+/// The item beside a profile push (`<push>.item`, a client-encoded family-4/3 element, and
+/// `<push>.soid`, its instance SOID in hex), taken for delivery: renamed to `.item.sent`. An empty
+/// element is never delivered or stored, since the client cannot build the item: it is set aside
+/// as `.item.empty` and the profile goes alone.
+fn take_push_item(path: &std::path::Path) -> Option<(u64, Vec<u8>)> {
+    let element = std::fs::read(path.with_extension("item")).ok()?;
+    if element.is_empty() {
+        let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.empty"));
+        warn!("      ⛔ profile push: the item beside it is empty; the profile goes alone");
+        return None;
+    }
+    let text = std::fs::read_to_string(path.with_extension("soid")).ok()?;
+    let soid = u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()?;
+    let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.sent"));
+    Some((soid, element))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_push_item_is_set_aside_and_a_full_one_is_taken() {
+        let dir = std::env::temp_dir().join(format!("d1-push-item-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let push = dir.join("profile-push.bin");
+        std::fs::write(push.with_extension("soid"), "0xd100000000010018").unwrap();
+        std::fs::write(push.with_extension("item"), b"").unwrap();
+        assert_eq!(super::take_push_item(&push), None, "an empty element goes nowhere");
+        assert!(push.with_extension("item.empty").exists() && !push.with_extension("item").exists());
+        std::fs::write(push.with_extension("item"), [1u8, 2, 3]).unwrap();
+        assert_eq!(super::take_push_item(&push), Some((0xd100_0000_0001_0018, vec![1, 2, 3])));
+        assert!(push.with_extension("item.sent").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 
     /// The version numbering across one connection, as the responder drives it: a profile delta
     /// that goes out between the baseline and the availability ping must not be repeated by it.
@@ -7319,11 +7394,11 @@ mod character_lifecycle_dispatch_tests {
     #[test]
     fn inspect_character_keeps_the_peer_blocks_where_the_client_reads_them() {
         let peer: Vec<u8> = (0..2632u32).map(|i| (i % 251) as u8 | 1).collect();
-        let o = inspect_character_image(&peer).expect("peer view");
+        let o = inspect_character_image(&peer, &|_| true).expect("peer view");
         assert_eq!(o.len(), 5496);
         assert_eq!(o[..0x30], peer[..0x30]);
         assert_eq!(o[0xB60..0x1578], peer[0x30..]);
-        assert!(inspect_character_image(&peer[1..]).is_none());
+        assert!(inspect_character_image(&peer[1..], &|_| true).is_none());
         // two equipped items: the lists follow the equipment block, the rest stay empty
         let mut peer = vec![0u8; 2632];
         for i in 0..INSPECT_SLOTS {
@@ -7335,7 +7410,7 @@ mod character_lifecycle_dispatch_tests {
             peer[eq..eq + 8].copy_from_slice(&soid.to_le_bytes());
             peer[eq + 8..eq + 10].copy_from_slice(&index.to_le_bytes());
         }
-        let o = inspect_character_image(&peer).unwrap();
+        let o = inspect_character_image(&peer, &|_| true).unwrap();
         assert_eq!(u32::from_le_bytes(o[0x828..0x82C].try_into().unwrap()), 2);
         assert_eq!(inspect_equipped(&o), [0xD100_0000_0000_0A01, 0xD100_0000_0000_0A02]);
         assert_eq!(u16::from_le_bytes(o[0x830..0x832].try_into().unwrap()), 0xFFFF, "empty slot is 0xFFFF");
@@ -7343,6 +7418,81 @@ mod character_lifecycle_dispatch_tests {
         assert_eq!(u16::from_le_bytes(o[s3..s3 + 2].try_into().unwrap()), 7);
         assert_eq!(le64(&o, s3 + 8), 0xD100_0000_0000_0A01);
         assert!(o[INSPECT_STATS..INSPECT_STATS + 128].chunks(8).all(|e| e[0] == 0xFF), "unused stat keys are 0xFF");
+    }
+
+    #[test]
+    fn inspect_image_never_names_an_item_it_does_not_send() {
+        let (a, b, c) = (0xD100_0000_0000_0A01u64, 0xD100_0000_0000_0A02u64, 0xD100_0000_0000_0A03u64);
+        let mut peer = vec![0u8; 2632];
+        for i in 0..INSPECT_SLOTS {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq + 8..eq + 10].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        // slot 1: stored a; slot 4: not stored b; slot 6: duplicate of a; slot 9: stored c
+        for (i, soid, index) in [(1usize, a, 7u16), (4, b, 8), (6, a, 9), (9, c, 10)] {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq..eq + 8].copy_from_slice(&soid.to_le_bytes());
+            peer[eq + 8..eq + 10].copy_from_slice(&index.to_le_bytes());
+        }
+        let stored = [a, c];
+        let o = inspect_character_image(&peer, &|s| stored.contains(&s)).unwrap();
+        assert_eq!(inspect_equipped(&o), [a, c]);
+        assert_eq!(u32::from_le_bytes(o[0x828..0x82C].try_into().unwrap()), 2);
+        for i in 0..INSPECT_SLOTS {
+            let slot = INSPECT_SLOT_LIST + 8 + i * 32;
+            let eq = INSPECT_EQUIP + i * 64;
+            let (sid, idx) = (le64(&o, slot + 8), u16::from_le_bytes([o[slot], o[slot + 1]]));
+            assert!(sid == 0 || stored.contains(&sid), "slot {i} names an unsent soid");
+            assert!(le64(&o, INSPECT_SOIDS + i * 8) == sid, "lists agree at {i}");
+            assert!(le64(&o, eq) == sid, "equipment block agrees at {i}");
+            if sid == 0 {
+                assert_eq!(idx, INSPECT_EMPTY_INDEX, "slot {i} is empty");
+                assert_eq!(u16::from_le_bytes([o[eq + 8], o[eq + 9]]), INSPECT_EMPTY_INDEX);
+            }
+        }
+        assert_eq!(le64(&o, INSPECT_SOIDS + 4 * 8), 0, "unstored slot blanked");
+        assert_eq!(le64(&o, INSPECT_SOIDS + 6 * 8), 0, "duplicate slot blanked");
+        assert_eq!(le64(&o, INSPECT_SOIDS + 8), a, "first slot kept");
+    }
+
+    #[test]
+    fn inspect_image_blanks_a_slot_with_a_soid_and_the_empty_index() {
+        let a = 0xD100_0000_0000_0A01u64;
+        let mut peer = vec![0u8; 2632];
+        for i in 0..INSPECT_SLOTS {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq + 8..eq + 10].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        let eq = 0x30 + 0x1E8 + 3 * 64;
+        peer[eq..eq + 8].copy_from_slice(&a.to_le_bytes());
+        let o = inspect_character_image(&peer, &|_| true).unwrap();
+        assert!(inspect_equipped(&o).is_empty());
+        assert_eq!(le64(&o, INSPECT_EQUIP + 3 * 64), 0, "the equipment block does not name it");
+        assert_eq!(le64(&o, INSPECT_SOIDS + 3 * 8), 0);
+        assert_eq!(le64(&o, INSPECT_SLOT_LIST + 8 + 3 * 32 + 8), 0);
+    }
+
+    #[test]
+    fn inspect_skips_an_empty_stored_element_and_blanks_its_slot() {
+        let (a, b) = (0xD100_0000_0000_0A01u64, 0xD100_0000_0000_0A02u64);
+        let stored = inspect_sendable(vec![(a, vec![1]), (b, vec![])]);
+        assert_eq!(stored, vec![(a, vec![1])]);
+        let mut peer = vec![0u8; 2632];
+        for i in 0..INSPECT_SLOTS {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq + 8..eq + 10].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        for (i, soid, index) in [(1usize, a, 7u16), (2, b, 8)] {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq..eq + 8].copy_from_slice(&soid.to_le_bytes());
+            peer[eq + 8..eq + 10].copy_from_slice(&index.to_le_bytes());
+        }
+        let o = inspect_character_image(&peer, &|s| stored.iter().any(|(k, _)| *k == s)).unwrap();
+        assert_eq!(inspect_equipped(&o), [a]);
+        let slot = INSPECT_SLOT_LIST + 8 + 2 * 32;
+        assert_eq!(u16::from_le_bytes([o[slot], o[slot + 1]]), INSPECT_EMPTY_INDEX);
+        assert_eq!(le64(&o, INSPECT_SOIDS + 2 * 8), 0);
+        assert_eq!(le64(&o, INSPECT_EQUIP + 2 * 64), 0);
     }
 
     #[test]
@@ -7372,7 +7522,7 @@ mod character_lifecycle_dispatch_tests {
         for i in 0..INSPECT_SLOTS {
             peer[eq + i * 64 + 8..eq + i * 64 + 10].copy_from_slice(&(if i == 0 { 5u16 } else { 0xFFFF }).to_le_bytes());
         }
-        let chr = inspect_character_image(&peer).unwrap();
+        let chr = inspect_character_image(&peer, &|_| true).unwrap();
         let mut top = vec![0u8; INSPECT_ROOT.1];
         top[..8].copy_from_slice(&0xD100_0000_0000_0001u64.to_le_bytes());
         top[8..16].copy_from_slice(&0xD100_0000_0000_0101u64.to_le_bytes());
