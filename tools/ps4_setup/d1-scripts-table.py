@@ -20,7 +20,7 @@ The social spaces, patrols and Crucible maps are not in the table: the open worl
 and the Crucible's match state machine serve them (`open_world.rs`, `public_host.rs`, `pvp.rs`).
 
 Output, identifiers only: one line per activity,
-  `INDEX WORLD GROUP @generated start=N hash=H [kind=cinematic] type=H type2=H place=H [next=I:H]`
+  `INDEX WORLD GROUP @generated start=N hash=H [kind=cinematic] type=H type2=H place=H [next=I:H] [team=0]`
 with the activity's world as the `@activity` the sidecar runs (the script folder names each
 activity after its world). `@generated` makes the bridge take the world's sensor list for the start
 slice set from the world tables; GROUP is the group of that list's lifetime record.
@@ -186,6 +186,10 @@ def generate(worlds_dir, manifest_dir, table_2014, scripts_dir=None):
         if world in nexts and a['type'] in CINEMATIC_ONLY | {STORY}:
             ni, nh = nexts[world]
             fields.append(f'next={ni}:{nh:#010x}')
+        # An arena's spawn points are team 0's: with the bundle's default team (-1) the client stays unspawned on a black
+        # screen. Seen in one world only (Prison of Elders); the other arenas share its static world.
+        if a['type'] in ARENAS:
+            fields.append('team=0')
         # A world counts as scripted when a restored script starts it OR the repository generates its own scripts for it
         # (ps4/scripts/56578/<world>/, the authored strikes, raids and missions).
         script = None if scripted is None else (world in scripted or (OWN_SCRIPTS / world).is_dir())
