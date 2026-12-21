@@ -2909,10 +2909,10 @@ fn inspect_character_image(peer: &[u8], sent: &dyn Fn(u64) -> bool) -> Option<Ve
         let (soid, index) = (le64(&o, eq), u16::from_le_bytes([o[eq + 8], o[eq + 9]]));
         let slot = INSPECT_SLOT_LIST + 8 + i * 32;
         o[slot..slot + 2].copy_from_slice(&INSPECT_EMPTY_INDEX.to_le_bytes());
-        if soid != 0 && !(sent(soid) && !kept.contains(&soid)) {
+        if soid != 0 && (index == INSPECT_EMPTY_INDEX || !sent(soid) || kept.contains(&soid)) {
             o[eq..eq + 8].fill(0);
             o[eq + 8..eq + 10].copy_from_slice(&INSPECT_EMPTY_INDEX.to_le_bytes());
-        } else if soid != 0 && index != INSPECT_EMPTY_INDEX {
+        } else if soid != 0 {
             kept.push(soid);
             o[slot..slot + 2].copy_from_slice(&index.to_le_bytes());
             o[slot + 8..slot + 16].copy_from_slice(&soid.to_le_bytes());
@@ -7453,6 +7453,23 @@ mod character_lifecycle_dispatch_tests {
         assert_eq!(le64(&o, INSPECT_SOIDS + 4 * 8), 0, "unstored slot blanked");
         assert_eq!(le64(&o, INSPECT_SOIDS + 6 * 8), 0, "duplicate slot blanked");
         assert_eq!(le64(&o, INSPECT_SOIDS + 8), a, "first slot kept");
+    }
+
+    #[test]
+    fn inspect_image_blanks_a_slot_with_a_soid_and_the_empty_index() {
+        let a = 0xD100_0000_0000_0A01u64;
+        let mut peer = vec![0u8; 2632];
+        for i in 0..INSPECT_SLOTS {
+            let eq = 0x30 + 0x1E8 + i * 64;
+            peer[eq + 8..eq + 10].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        let eq = 0x30 + 0x1E8 + 3 * 64;
+        peer[eq..eq + 8].copy_from_slice(&a.to_le_bytes());
+        let o = inspect_character_image(&peer, &|_| true).unwrap();
+        assert!(inspect_equipped(&o).is_empty());
+        assert_eq!(le64(&o, INSPECT_EQUIP + 3 * 64), 0, "the equipment block does not name it");
+        assert_eq!(le64(&o, INSPECT_SOIDS + 3 * 8), 0);
+        assert_eq!(le64(&o, INSPECT_SLOT_LIST + 8 + 3 * 32 + 8), 0);
     }
 
     #[test]

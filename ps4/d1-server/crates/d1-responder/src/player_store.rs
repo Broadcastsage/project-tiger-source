@@ -4188,6 +4188,19 @@ fn wait_for_item_taken() {
     }
 }
 
+/// Write the item beside a push (`.item`, then `.soid`) once the reader has taken the previous `.item`
+/// (it renames the push file before it reads the item). Temp name then rename, so the reader never sees a
+/// part-written or truncated file (#1371). The caller waited for the push file already.
+pub fn stage_push_item(push: &Path, soid: u64, element: &[u8]) -> anyhow::Result<()> {
+    wait_for_item_taken();
+    for (ext, tmp, bytes) in [("item", "item.tmp", element.to_vec()), ("soid", "soid.tmp", format!("{soid:#x}").into_bytes())] {
+        let tmp = push.with_extension(tmp);
+        std::fs::write(&tmp, bytes)?;
+        std::fs::rename(&tmp, push.with_extension(ext))?;
+    }
+    Ok(())
+}
+
 /// [`write_push`] with one new item: its encoded element and SOID beside the push
 /// (`.item`, `.soid`), as a purchase writes them (`vendor::publish`).
 fn write_push_with_item(encoded: &[u8], item: Option<(u64, &[u8])>) -> anyhow::Result<()> {
@@ -4195,12 +4208,7 @@ fn write_push_with_item(encoded: &[u8], item: Option<(u64, &[u8])>) -> anyhow::R
         // One push at a time: wait for the previous one to be delivered.
         wait_for_push_taken();
         if let Some((soid, element)) = item {
-            // Temp name then rename, so the reader never sees a part-written file (#1371).
-            for (ext, tmp, bytes) in [("item", "item.tmp", element.to_vec()), ("soid", "soid.tmp", format!("{soid:#x}").into_bytes())] {
-                let tmp = push.with_extension(tmp);
-                std::fs::write(&tmp, bytes)?;
-                std::fs::rename(&tmp, push.with_extension(ext))?;
-            }
+            stage_push_item(&push, soid, element)?;
         }
         write_push_file(&push, encoded)?;
     }

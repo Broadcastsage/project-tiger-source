@@ -551,8 +551,7 @@ fn publish(st: &State, sidecar: Option<(u64, Vec<u8>)>, what: &str, removed: Opt
         // (integration review, finding 3).
         crate::player_store::wait_for_push_taken();
         if let Some((soid, element)) = &sidecar {
-            std::fs::write(p.with_extension("item"), element)?;
-            std::fs::write(p.with_extension("soid"), format!("{soid:#x}"))?;
+            crate::player_store::stage_push_item(&p, *soid, element)?;
         }
         crate::player_store::write_push_file(&p, &profile)?;
     }
