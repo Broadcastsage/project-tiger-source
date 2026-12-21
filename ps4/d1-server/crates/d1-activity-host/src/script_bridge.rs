@@ -2948,7 +2948,7 @@ impl ScriptBridge {
         use crate::row_encoders as re;
         let Some(p) = player else { return authority };
         if let Some(key) = re::player_key_of_identity(&p.identity) {
-            let first = first_player_sub(rows.iter().map(|(k, _)| k), world_group);
+            let first = players_0_row(rows.iter().map(|(k, _)| k), world_group);
             for (k, r) in rows.iter_mut() {
                 if k.group == world_group && k.kind == re::KIND_PLAYER_BUNDLE && k.index == first && r.a.is_none() && r.has_a {
                     let mut image = re::player_bundle_image(key, true);
@@ -2973,7 +2973,7 @@ impl ScriptBridge {
         use crate::row_encoders as re;
         let Some(run) = self.run.as_ref() else { return };
         let (group, flags, team) = (run.activity.lifetime.group, run.activity_flags.clone(), run.activity.team);
-        let first = first_player_sub(self.rows.rows().map(|(k, _)| k), group);
+        let first = players_0_row(self.rows.rows().map(|(k, _)| k), group);
         let key = |slot: usize| RowKey { group, kind: re::KIND_PLAYER_BUNDLE, index: first + slot as i16 };
         let armed = self.rows.get(&key(0)).and_then(|r| r.a.as_ref()).is_none_or(|(_, image)| bundle_armed(image));
         for (slot, player) in self.players.iter().enumerate().take(PLAYER_BUNDLES).skip(1) {
@@ -3447,7 +3447,7 @@ impl ScriptBridge {
         );
         // F54: a Guardian who starts the activity unarmed is served unarmed (D1_AH_UNARMED_UNTIL_PHASE).
         if unarmed_until(activity_index).is_some() {
-            let first = first_player_sub(rows.iter().map(|(k, _)| k), activity.lifetime.group);
+            let first = players_0_row(rows.iter().map(|(k, _)| k), activity.lifetime.group);
             for (k, r) in rows.iter_mut() {
                 if k.group == activity.lifetime.group && k.kind == crate::row_encoders::KIND_PLAYER_BUNDLE
                     && k.index == first
@@ -4471,7 +4471,7 @@ impl ScriptBridge {
                     let key = RowKey {
                         group: run.activity.lifetime.group,
                         kind: crate::row_encoders::KIND_PLAYER_BUNDLE,
-                        index: first_player_sub(self.rows.rows().map(|(k, _)| k), run.activity.lifetime.group),
+                        index: players_0_row(self.rows.rows().map(|(k, _)| k), run.activity.lifetime.group),
                     };
                     if let Some(mut row) = self.rows.get(&key).cloned() {
                         if let Some((_, image)) = row.a.as_mut() {
@@ -4653,7 +4653,7 @@ impl ScriptBridge {
                 }
                 use crate::row_encoders as re;
                 let group = run.activity.lifetime.group;
-                let first = first_player_sub(self.rows.rows().map(|(k, _)| k), group);
+                let first = players_0_row(self.rows.rows().map(|(k, _)| k), group);
                 for index in first..first + PLAYER_BUNDLES as i16 {
                     let key = RowKey { group, kind: re::KIND_PLAYER_BUNDLE, index };
                     let Some(mut row) = self.rows.get(&key).cloned() else { continue };
@@ -5488,11 +5488,6 @@ pub fn parse_unarmed_until(text: &str) -> HashMap<u16, i32> {
 /// How many player bundles a mission's world group has (`players[0]`..).
 const PLAYER_BUNDLES: usize = 16;
 
-/// The row of `players[0]` in the mission host's lifetime `group`: the lowest player-bundle row the
-/// world's own list names there. It is 5 where the bundle has a `new_user_experience` row before
-/// the players and 4 where it has none (the arenas, two raids, nine strikes and the Tower in the
-/// 56578 exports), so it is read from the list; [`crate::row_encoders::MISSION_PLAYER_SUB`] stands
-/// only for a list that names no player bundle.
 /// The spawn team of a player bundle's A image (`+0x38`, as `sensor_list::params_for_list` patches a
 /// hand list's): the activity row's `team=`, -1 without one.
 pub fn set_bundle_team(image: &mut [u8], team: i32) {
@@ -5501,7 +5496,25 @@ pub fn set_bundle_team(image: &mut [u8], team: i32) {
     }
 }
 
-pub fn first_player_sub<'a>(keys: impl Iterator<Item = &'a RowKey>, group: u32) -> i16 {
+/// `D1_AH_SCRIPTS_FIRST_PLAYER_ROW` (only `1` is on, #1339): `players[0]` is the lowest player-bundle
+/// row the world's own list names ([`lowest_player_sub`]); off, it is
+/// [`crate::row_encoders::MISSION_PLAYER_SUB`] (row 5) for every activity, as before.
+pub fn first_player_row_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_FIRST_PLAYER_ROW").is_ok_and(|v| v.trim() == "1")
+}
+
+/// The row of `players[0]` in the mission host's lifetime `group`: [`lowest_player_sub`] with
+/// `D1_AH_SCRIPTS_FIRST_PLAYER_ROW`, row 5 without it.
+pub fn players_0_row<'a>(keys: impl Iterator<Item = &'a RowKey>, group: u32) -> i16 {
+    if first_player_row_knob() { lowest_player_sub(keys, group) } else { crate::row_encoders::MISSION_PLAYER_SUB }
+}
+
+/// The lowest player-bundle row the world's own list names in `group`. The 56578 content exports
+/// put it at 5 where the bundle has a `new_user_experience` row before the players and at 4 where it
+/// has none (the arenas, two raids, nine strikes and the Tower). Evidence that the client spawns
+/// `players[0]` there: one world only (the Prison of Elders); hence the knob in [`players_0_row`].
+/// [`crate::row_encoders::MISSION_PLAYER_SUB`] stands for a list that names no player bundle.
+pub fn lowest_player_sub<'a>(keys: impl Iterator<Item = &'a RowKey>, group: u32) -> i16 {
     keys.filter(|k| k.group == group && k.kind == crate::row_encoders::KIND_PLAYER_BUNDLE && k.index >= 0)
         .map(|k| k.index)
         .min()
@@ -5660,10 +5673,10 @@ mod tests {
         use crate::row_encoders::{KIND_PLAYER_BUNDLE as P, MISSION_PLAYER_SUB};
         let k = |group, kind, index| RowKey { group, kind, index };
         let arena = [k(7, 16, 3), k(7, P, 4), k(7, P, 5), k(9, P, 1)];
-        assert_eq!(first_player_sub(arena.iter(), 7), 4);
+        assert_eq!(lowest_player_sub(arena.iter(), 7), 4);
         let story = [k(7, 39, 4), k(7, P, 6), k(7, P, 5)];
-        assert_eq!(first_player_sub(story.iter(), 7), 5);
-        assert_eq!(first_player_sub([k(7, 16, 3), k(7, P, -1)].iter(), 7), MISSION_PLAYER_SUB);
+        assert_eq!(lowest_player_sub(story.iter(), 7), 5);
+        assert_eq!(lowest_player_sub([k(7, 16, 3), k(7, P, -1)].iter(), 7), MISSION_PLAYER_SUB);
     }
 
     /// The row's `team=` is the spawn team (`+0x38`) of the bundle the bridge writes; the image's
