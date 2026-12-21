@@ -2330,6 +2330,21 @@ d1l::UpdateSnapshot webUpdateSnapshot() {
     return d1l::snapshotFromUpdate(phase, step, state.done, state.total, state.target, state.failure);
 }
 
+// The next Setup step the home asks for before Play (the ImGui home's stepPending); None when Play can go ahead.
+d1l::NextStep webPendingStep() {
+    if (!d1l_wizard::testerMode()) return d1l::NextStep::None;
+    const d1l_wizard::Summary s = d1l_wizard::summary();
+    const bool pending = s.state == d1l_wizard::Summary::State::Needed && s.next != d1l::NextStep::Play && s.next != d1l::NextStep::Unknown &&
+                         s.next != d1l::NextStep::None && s.next != d1l::NextStep::FixRelease;
+    return pending ? s.next : d1l::NextStep::None;
+}
+
+// "" when Missions & strikes can be opened (a tester release on Our servers, as for the ImGui home's button), else the reason the page shows.
+std::string webActivitiesWhy() {
+    if (d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted) return "";
+    return "Our servers only. Switch to our servers in Settings to pick a story mission, a strike or a raid.";
+}
+
 // The home's info panels. Only the notice has an endpoint today (/api/notice); the rest stays "" (shown as not available).
 d1l::InfoSnapshot webInfo() {
     d1l::InfoSnapshot info;
@@ -2342,6 +2357,25 @@ d1l::InfoSnapshot webInfo() {
     const d1l::LauncherSettings saved = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile())));
     info.teleport = saved.teleport;
     info.language = saved.language >= 0 ? saved.language : 1;
+    info.activitiesWhy = webActivitiesWhy();
+    if (d1l_wizard::testerMode()) {  // the Setup button and the next step, worded as the ImGui home words them
+        const d1l_wizard::Summary s = d1l_wizard::summary();
+        info.setup = "Setup";
+        info.setupState = s.problem == d1l_wizard::Summary::Problem::TimedOut ? "Setup not checked (timed out)"
+                          : s.problem == d1l_wizard::Summary::Problem::ScriptMissing ? "Setup script missing"
+                                                                                      : "Setup not checked";
+        if (s.state == d1l_wizard::Summary::State::Complete) info.setupState = s.hosted ? "Ready: our servers" : "Setup complete";
+        else if (s.state == d1l_wizard::Summary::State::Needed) info.setupState = "Setup needed";
+        else if (s.state == d1l_wizard::Summary::State::Checking) info.setupState = "Checking setup...";
+        if (s.problem == d1l_wizard::Summary::Problem::None && s.state != d1l_wizard::Summary::State::Unknown &&
+            s.state != d1l_wizard::Summary::State::Checking) {
+            info.setup += " " + std::to_string(s.passed) + " of " + std::to_string(s.total);
+        }
+        if (const d1l::NextStep step = webPendingStep(); step != d1l::NextStep::None) {
+            info.setupNext = d1l::nextStepLabel(step);
+            info.setupHint = d1l::nextStepHint(step);
+        }
+    }
     if (const d1l::Notice n = noticeBoard().get(); n.present && !noticeOff() && localView().state == d1l::LocalRelay::State::Off) {
         info.news = d1l::noticeBannerText(n, unixNow(), localTimeText(n.start));
     }
@@ -2430,11 +2464,41 @@ void webUiMessage(const std::string& json) {
             invalidate();
         }
         break;
+    case d1l::ActionType::HomeOpen: {  // the old home's buttons: each sets the same HomeAct the ImGui button did (run after the frame)
+        if (app.phase != Phase::Choose || !webHomeShown()) break;
+        const std::string& t = action.target;
+        const bool tester = d1l_wizard::testerMode();
+        d1ui::HomeAct act;
+        if (t == "settings") act.kind = d1ui::HomeKind::OpenSettings;
+        else if (t == "known-issues") act.kind = d1ui::HomeKind::KnownIssues;
+        else if (!tester) break;  // Setup and the reports are a tester release's buttons
+        else if (t == "setup") act.kind = d1ui::HomeKind::OpenSetup;
+        else if (t == "report-send") act.kind = d1ui::HomeKind::SendReport;
+        else if (t == "report-save") act.kind = d1ui::HomeKind::BugReport;
+        else if (t == "activities") {  // test-only, and on Our servers only, as the ImGui home's button is (the page shows why when it is off: info.activitiesWhy)
+            if (!webActivitiesWhy().empty()) {
+                logEvent(L"Web UI refused a test-only action: Missions & strikes needs the Test server on Our servers");
+                break;
+            }
+            act.kind = d1ui::HomeKind::PickActivity;
+        }
+        app.pending = act;
+        invalidate();
+        break;
+    }
     case d1l::ActionType::Friends:
         friendsRequest(action.target, action.name);
         break;
     case d1l::ActionType::Play: {
         if (app.phase != Phase::Choose || !webHomeShown()) break;
+        if (const d1l::NextStep step = webPendingStep(); step != d1l::NextStep::None) {  // a pending Setup step runs first, as on the ImGui home
+            d1ui::HomeAct act;
+            act.kind = d1ui::HomeKind::OpenSetup;
+            act.step = step;
+            app.pending = act;
+            invalidate();
+            break;
+        }
         // Our servers and This PC are one Play button: Orbit (hosted, that is the shared set; the game's own menus route from there). The test
         // server keeps the three sessions and an activity.
         std::string error;
@@ -2480,7 +2544,7 @@ bool webHomeShown() { return app.webUi && app.webUi->isVisible() && app.phase ==
 void syncWebHome() {
     if (app.webHomeFailed || app.phase == Phase::Updating) return;
     const bool want = app.phase == Phase::Choose && !app.termsGate && !app.termsReadOnly && !d1ui::modalOpen() && !d1_upload::isOpen() &&
-                      !d1l_wizard::isOpen() && !d1l_settings::isOpen() && !d1l_account::isOpen();
+                      !d1l_wizard::isOpen() && !d1l_settings::isOpen() && !d1l_account::isOpen() && !app.pickerOpen;
     if (want && !app.webUi) {
         app.webUi = std::make_unique<d1ui::WebViewHost>();
         if (!app.webUi->create(app.window, GetModuleHandleW(nullptr), webUiMessage)) {
@@ -2657,7 +2721,12 @@ void renderFrame() {
             else app.reportNote.clear();
         }
         model.notice = noticeBannerNow();
-        app.pending = d1ui::drawHome(app.home, model, size, io.DeltaTime, animating);
+        const d1ui::HomeAct drawn = d1ui::drawHome(app.home, model, size, io.DeltaTime, animating);
+        bool webCovers = false;
+#ifdef D1L_WEBVIEW_UI
+        webCovers = webHomeShown();  // the web home covers this one: its own click (webUiMessage) set app.pending, and this frame must not wipe it
+#endif
+        if (!webCovers) app.pending = drawn;
     } else {
         // Tester mode, while a session runs: "Save bug report" next to Cancel. It only writes the zip (the session goes on).
         bool saveReport = false;
