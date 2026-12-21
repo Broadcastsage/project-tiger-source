@@ -197,7 +197,7 @@ def finish():
     e.decl("object", door);
     // The faction's field door (field_<n>_door_object, one per faction bundle): the way from the airlock into the
     // round's field. It opens with the faction's door; without it the party stays in the airlock (tester 0.1.33: "none
-    // of the doors open"). Opened as every restored script opens a door object (create, then device position 1).
+    // of the doors open"). Opened as every original mission opens a door object (create, then device position 1).
     const fieldDoors = [...e.rows.byName.keys()].filter((n) => /^field_\d+_door_object$/.test(n));
     if (fieldDoors.length !== 1) throw new Error(`${fac}: want one field door, found ${fieldDoors.join(", ") || "none"}`);
     const field = fieldDoors[0];
