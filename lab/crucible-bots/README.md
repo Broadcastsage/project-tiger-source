@@ -146,6 +146,13 @@ table's activity types, then the world's name). In a strike, Nightfall or raid t
 route from `routes.py`: `routes.json` beside it (`{"<world>": "RUN[:T0:T1][+...]"}`, by hand), else the longest walk in
 that world among your own recordings (`training/runs/*/track.csv`). Recordings and routes stay on your own PC.
 
+In a raid the bots can also hold places for you, such as the three plates of the Vault of Glass opening (`holds.py`;
+mod.json `holds` names the rows). It needs two things, and without them no bot holds anything:
+
+- `D1_SCRIPTS_TRACE_CALLS=1` in the servers' environment before the session starts: the script host then logs which
+  objects the script puts in the world, and a plate is held while its own object is there.
+- The volumes' boxes from your own packages: `python3 tools/ps4_setup/d1-mission-objects.py venus_raid_1`.
+
 A two-team playlist started with one player stops at team selection (the activity host logs "1 players is outside
 the 2 to 12 range"); `matchbots.py` then holds the player's team byte at 0 through the project's `d1-teams.py` layout
 until the bots join (mod.json `team_gap`, off by default; `team_gap_after_s`). The pick's range (2 to 12) is the
@@ -204,6 +211,7 @@ a row says otherwise.
 | `bodylab/session.py`, `bodylab/routes.py` | The live session, the launched activity and its kind; a strike's route from your recordings |
 | `bodylab/teacher.py`, `bodylab/routesim.py` | Watches the bots on a route (put-back of a bot far behind); offline route simulator |
 | `bodylab/coach.py` | With no route (raids, arenas): stars and marks per bot change its habits (how early it slows near a place to hold, how far it hunts from you), kept per world |
+| `bodylab/holds.py` | Which places of a raid want holding now (mod.json `holds`), from the script host's call trace and your own volume tables |
 | `bodylab/navmerge.py` | Scans the loaded world's nav mesh again when you are off the kept one (a raid's next region) and adds the new tiles |
 | `bodylab/bodylab.py` | Command console (`--do "cmd;cmd"`): `bots N`, `localize`, `brains SECS` and probes |
 | `bodylab/phantom.py` | Add, dress and spawn bot players |

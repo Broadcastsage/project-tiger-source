@@ -3048,8 +3048,8 @@ def use_interaction(say):
 
 
 # HOLD jobs: places a script needs occupied (a raid's plates). They are read from content/generated/holds.json,
-# {"world": NAME, "holds": [{"name", "box": [[min x, y, z], [max x, y, z]], "want": bots}]}, written by whoever knows what
-# the script waits on; nothing in this folder writes it yet, and without the file no bot holds anything. The nearest free
+# {"world": NAME, "holds": [{"name", "box": [[min x, y, z], [max x, y, z]], "want": bots}]}, which holds.py writes from
+# mod.json's "holds" and the script host's call trace; without the file no bot holds anything. The nearest free
 # bots stand in each box and keep shooting; the client's own player monitor counts them. The brain writes everyone's
 # positions to content/generated/bot-poses.json. A holding bot is never pulled back by the catch-up.
 HOLD_JOB = {'spots': {}, 'sig': None}     # bot index -> (x, y, z) inside its box
@@ -3093,6 +3093,10 @@ def hold_update(say, brains, now):
     if now - _HD['t'] < 0.5:
         return
     _HD['t'] = now
+    if 'holds' not in _HD:
+        import holds
+        _HD['holds'] = holds.Holds(MAP_KEY, say, _gen_path('holds.json'))
+    _HD['holds'].tick(now)
     try:
         path_ = _gen_path('holds.json')
         if time.time() - os.path.getmtime(path_) > 3600:
