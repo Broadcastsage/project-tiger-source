@@ -794,7 +794,7 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_SQUAD) {
                     return e;
                 }
-                self.note_fields(kind, state, &["wave", "bodies", "objective", "roster", "task", "taskInfluencer", "temperaments", "placedAt"]);
+                self.note_fields(kind, state, &["wave", "bodies", "objective", "roster", "task", "taskInfluencer", "temperaments", "placedAt", "killed"]);
                 let wave = state.get("wave").and_then(Value::as_u64).unwrap_or(0);
                 let roster: Option<Vec<i64>> = state
                     .get("roster")
@@ -842,6 +842,11 @@ impl RowEncoders {
                 let num = |k: &str| state.get(k).and_then(Value::as_i64);
                 put_u32(&mut image, 0x68, num("taskInfluencer").unwrap_or(-1) as i32 as u32);
                 put_u32(&mut image, 0x6C, num("task").unwrap_or(-1) as i32 as u32);
+                // The kill epoch (+0x75, an i8 of 3 bits in the 56578 descriptor): squad.kill() counts it up, and
+                // a new epoch makes the client kill the squad's members. It wraps within 1..6.
+                if let Some(k) = num("killed").filter(|k| *k > 0) {
+                    image[0x75] = ((k - 1) % 6 + 1) as u8;
+                }
                 // Temperaments: +0x10 the count, +0x14 the hashes (squad 6's 0x8AEFBA13 live, the
                 // script's activate_temperament("0x8AEFBA13")).
                 let temperaments: Vec<u32> = state
@@ -1581,6 +1586,12 @@ mod tests {
         // F46: BullShcript's place() leaves wave 0: the hangar's sq_m0_fallen_init_b as the offline
         // replay emits it, and as the live host sent squad 6 at 866 s (+0x10 one temperament
         // 0x8AEFBA13, cells [1], generation 1, influencer 2 at +0x68, task 1 at +0x6C).
+        let killed = e.encode(RowKey { group: 0x062D_D95D, kind: 1, index: 6 }, "squad", &json!({"carried": false, "wave": 0,
+            "bodies": 1, "placedAt": 1, "killed": 2}), None, CTX, &map);
+        assert_eq!(image(&killed)[0x75], 2, "the kill epoch");
+        let killed = e.encode(RowKey { group: 0x062D_D95D, kind: 1, index: 6 }, "squad", &json!({"carried": false, "wave": 0,
+            "bodies": 1, "placedAt": 1, "killed": 7}), None, CTX, &map);
+        assert_eq!(image(&killed)[0x75], 1, "wraps within the field's 3 bits");
         let init_b = e.encode(RowKey { group: 0x062D_D95D, kind: 1, index: 6 }, "squad", &json!({"carried": false, "wave": 0,
             "bodies": 1, "roster": [1], "temperaments": [2330966547u32], "task": 1, "taskInfluencer": 2, "placedAt": 1}), None, CTX, &map);
         let i = image(&init_b);
