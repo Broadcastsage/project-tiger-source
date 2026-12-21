@@ -1137,7 +1137,9 @@ impl RowEncoders {
                 match state.get("performance").filter(|p| !p.is_null()) {
                     Some(p) => {
                         put_u32(&mut image, 0, p.get("name").and_then(Value::as_u64).unwrap_or(u64::from(NONE_HASH)) as u32);
-                        put_u32(&mut image, 4, NONE_HASH);
+                        // The performance's override hash, when the script names one (a boss machine's entrance
+                        // names one); the none hash otherwise.
+                        put_u32(&mut image, 4, p.get("override").and_then(Value::as_u64).map_or(NONE_HASH, |o| o as u32));
                         put_u32(&mut image, 8, p.get("generation").and_then(Value::as_u64).unwrap_or(0) as u32);
                     }
                     None => {
@@ -1823,6 +1825,8 @@ mod tests {
         assert_eq!(&image(&perf)[0..12], [0x71, 0x6A, 0x1D, 0x9B, 0xC5, 0x9D, 0x1C, 0x81, 1, 0, 0, 0], "JOIN111's image");
         let none = e.encode(m, "machine", &json!({"cues": []}), None, CTX, &map);
         assert_eq!(u32_at(image(&none), 0), Some(NONE_HASH));
+        let over = e.encode(m, "machine", &json!({"cues": [], "performance": {"generation": 1, "name": 0x7CDB_CF94u64, "override": 0x9CD3_EB24u64}}), None, CTX, &map);
+        assert_eq!((u32_at(image(&over), 0), u32_at(image(&over), 4), u32_at(image(&over), 8)), (Some(0x7CDB_CF94), Some(0x9CD3_EB24), Some(1)), "a named override");
 
         let tg = RowKey { group: 1, kind: 30, index: 3 };
         assert_eq!(image(&e.encode(tg, "triggerGroup", &json!({"state": -1}), None, CTX, &map))[8], 0xFF);
