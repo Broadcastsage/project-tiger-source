@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The README of a strike written from the content rows alone (moon_portal_2.mjs and its siblings).
-import fs from "node:fs";
 import path from "node:path";
 import { OUT, write } from "./lib.mjs";
 
@@ -17,23 +16,4 @@ BullShcript source for the strike ${title} (world \`${world}\`; ${activity} and 
 Offline results only: the replay in \`tools/script-host/test/four_strikes.test.mjs\` runs it on the content export with the lab assist.
 Nothing here says the strike works in game.
 `);
-  // after carry.mjs has added its README section (registered earlier, so it runs first)
-  process.on("exit", () => reword(world));
-}
-
-// Rewords two shared generator sentences in this world's files only
-function reword(world) {
-  // words may be split over comment lines
-  const phrase = (re) => new RegExp(re.replaceAll(" ", "(?:\\s|\\n# )+"), "g");
-  const swaps = [
-    [phrase("[Tt]he \\w+ script's wait on a squad the client never senses is not in our data"), "how long to wait on a squad the client never senses is not in the game's data"],
-    [phrase("; the \\w+ scripts were not read"), ""],
-  ];
-  for (const entry of fs.readdirSync(path.join(OUT, world), { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const file = path.join(entry.parentPath ?? entry.path, entry.name);
-    const text = fs.readFileSync(file, "utf8");
-    const out = swaps.reduce((t, [from, to]) => t.replace(from, to), text);
-    if (out !== text) fs.writeFileSync(file, out);
-  }
 }
