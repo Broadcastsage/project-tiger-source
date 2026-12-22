@@ -57,6 +57,33 @@ def sh(*args, env=None, cwd=HOSTING):
     return subprocess.run([BASH, *args], capture_output=True, text=True, env=e, cwd=cwd, timeout=120)
 
 
+class DeployStagesFirst(unittest.TestCase):
+    """The deploy job asks d1-release to stage, by the name d1-release reads: with another name it publishes at once,
+    before the canary (seen on the hosted server, 21 Dec)."""
+
+    def test_the_deploy_job_and_d1_release_use_the_same_names(self):
+        deploy = (HOSTING / 'deploy' / 'd1-autodeploy').read_text(encoding='utf-8')
+        release = (HOSTING / 'd1-release').read_text(encoding='utf-8')
+        calls = re.findall(r'^((?:\w+=\S* )*)/srv/d1/slots/d1-release\b', deploy, re.M)
+        self.assertEqual(len(calls), 1)
+        self.assertIn('D1H_RELEASE_STAGE=1', calls[0].split())
+        for word in calls[0].split():
+            self.assertIn('${' + word.split('=')[0] + ':-', release)
+
+    @needs_bash
+    def test_a_release_that_is_not_promoted_is_removed(self):
+        deploy = (HOSTING / 'deploy' / 'd1-autodeploy').read_text(encoding='utf-8')
+        line = re.search(r"^\[\[ -e \$NEW \]\] \|\| trap .* EXIT$", deploy, re.M).group(0)
+        for live, there_before, kept in (('aaa', False, False), ('bbb', False, True), ('aaa', True, True)):
+            with self.subTest(live=live, there_before=there_before), tempfile.TemporaryDirectory(dir=HOSTING) as d:
+                new = Path(d) / 'bbb'
+                if there_before:
+                    new.mkdir()
+                script = f'live_rev() {{ echo {live}; }}\nH7=bbb; NEW=./bbb\n{line}\nmkdir -p "$NEW"; exit 0\n'
+                subprocess.run([BASH, '-c', script], cwd=d, check=True, timeout=60)
+                self.assertEqual(new.is_dir(), kept)
+
+
 class Syntax(unittest.TestCase):
     def test_files_use_lf_endings_and_carry_a_licence_line(self):
         for name in SHELL + PYTHON + ['activities.allow', 'Containerfile', 'compose.yaml', 'hosting.env.example'] + \
