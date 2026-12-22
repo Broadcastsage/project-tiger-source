@@ -741,6 +741,9 @@ impl Modifiers {
 pub enum Event {
     /// The script bridge entered a phase (the `@phase` row name).
     ScriptPhase(String),
+    /// The scripts were started at this later phase (`D1_AH_SCRIPTS_START_PHASE`): the encounters
+    /// before it were not played, so none of them is completed.
+    ScriptsBeginAt(String),
     /// The client first reported a slice set.
     SliceEntered(u32),
     /// The client crossed a trigger.
@@ -1114,6 +1117,13 @@ impl ActivityRun {
                     }
                 }
             }
+            Event::ScriptsBeginAt(phase) => {
+                if let RunState::Running { encounter, .. } = self.state {
+                    if let Some(j) = self.opened_by(encounter, &Event::ScriptPhase(phase)) {
+                        self.begin(j, &mut fx);
+                    }
+                }
+            }
             ev @ (Event::ScriptPhase(_) | Event::SliceEntered(_) | Event::Trigger { .. }) => {
                 // The scripts went on, so a wipe whose end was never reported is over.
                 if matches!((&self.state, &ev), (RunState::Wiping { .. }, Event::ScriptPhase(_))) {
@@ -1476,6 +1486,31 @@ mod tests {
         let (run, fx) = ActivityRun::start(raid(), 42, &[1], Modifiers::default(), store, NOW);
         assert_eq!(fx[0], Effect::CheckpointRejected { character: 1, id: "renamed".into() });
         assert_eq!(run.current().map(|e| e.id.as_str()), Some("abyss"));
+    }
+
+    #[test]
+    fn a_run_whose_scripts_begin_later_does_not_complete_what_was_not_played() {
+        let mut def = (*raid()).clone();
+        def.encounters = vec![
+            enc("p0", Trigger::ScriptPhase("p0".into()), true, false),
+            enc("p1", Trigger::ScriptPhase("p1".into()), true, true),
+            enc("p2", Trigger::ScriptPhase("p2".into()), true, true),
+            enc("p3", Trigger::ScriptPhase("p3".into()), true, true),
+        ];
+        let start = || ActivityRun::start(Arc::new(def.clone()), 42, &[1], Modifiers::default(), Arc::new(MemoryCheckpointStore::new()), NOW).0;
+        let done = |fx: &[Effect]| fx.iter().filter(|e| matches!(e, Effect::EncounterCompleted { .. })).count();
+        let mut run = start();
+        let fx = run.handle(Event::ScriptsBeginAt("p2".into()));
+        assert_eq!(begun(&fx), ["p2"]);
+        assert_eq!(done(&fx), 0, "{fx:?}");
+        let fx = run.handle(Event::ScriptPhase("p3".into()));
+        assert!(fx.contains(&Effect::EncounterCompleted { index: 2, id: "p2".into() }) && done(&fx) == 1, "{fx:?}");
+        // The same phase again (a script restart) begins nothing twice.
+        assert!(run.handle(Event::ScriptsBeginAt("p2".into())).is_empty());
+        // From the start: every encounter as it is left behind.
+        let mut run = start();
+        assert_eq!(done(&run.handle(Event::ScriptPhase("p0".into()))), 0);
+        assert_eq!(done(&run.handle(Event::ScriptPhase("p1".into()))), 1);
     }
 
     #[test]
