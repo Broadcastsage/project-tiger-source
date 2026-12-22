@@ -193,21 +193,15 @@ for i in BOTS:
     firetest.localize(g, i, say)
 say(f'bots {BOTS}, your identity given to: {LOCAL_MODE}')
 say(f'bots {BOTS}')
-# with enemies of the game's own, what every bot's aim did with them is written down (_private/tmp/aimlog-*.csv.gz)
-if 'pveonly' in sys.argv[2:] or brain.PVE:
+# CB_AIMLOG=1, with enemies of the game's own: what every bot's aim did with them is written down (_private/tmp/aimlog-*.csv.gz)
+if os.environ.get('CB_AIMLOG') == '1' and ('pveonly' in sys.argv[2:] or brain.PVE):
     try:
         import gzip
         _al = os.path.join(os.path.dirname(HERE), '_private', 'tmp', time.strftime('aimlog-%m%d-%H%M%S.csv.gz'))
+        os.makedirs(os.path.dirname(_al), exist_ok=True)
         brain.AIMLOG[0] = gzip.open(_al, 'wt', compresslevel=1, encoding='ascii', errors='replace', newline='')
         brain.AIMLOG[0].write('t,bot,enemy,squad,m,off_side,off_up,held,mag,gun,state,x,y,z,shots\n')
         say(f'aim trace: {os.path.basename(_al)}')
     except OSError as _e:
         say(f'no aim trace: {_e}')
-    # and who hurt whom, by a program of its own that only reads (hitlog.py); one, however often the brains start again
-    if os.environ.get('CB_HITLOG', '1') == '1' and brain.MAP_KEY != 'default':
-        try:
-            import hitlog
-            say('hit log: ' + ('started' if hitlog.start(brain.MAP_KEY) else 'runs already'))
-        except Exception as _e:  # noqa: BLE001 - a run without it is as good
-            say(f'no hit log: {_e!r}')
 brain.run_team(g, BOTS, say, float(sys.argv[1]) if len(sys.argv) > 1 else 300)

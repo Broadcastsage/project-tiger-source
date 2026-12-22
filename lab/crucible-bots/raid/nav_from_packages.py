@@ -6,8 +6,8 @@ been to yet (navscan.py finds only what is loaded).
    only. GAME DATA: OUT_JSON and TAG_CACHE stay outside any repository."""
 import glob, importlib.util, json, os, re, struct, sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oracle import Oracle
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'script-runner', 'tools'))
+from bundlexport import Oracle      # tags out of YOUR packages through d1-oracle: Oracle(EXE, PKGDIR, EBOOT, CACHE).tag(TAG)
 exe, pkg, eboot, cache, dec, out, *parts = sys.argv[1:]
 sys.path.insert(0, os.path.dirname(dec))
 spec = importlib.util.spec_from_file_location('d1nav', dec)

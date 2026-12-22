@@ -1763,7 +1763,7 @@ class Brain:
             # 22:15 pro skill (CB_SKILL=pro, the default): a good player's reaction (0.14-0.26 s) and a small first flick error
             self.react_at = now + (0.0 if ((GODAIM and GOD_ON) or ZERO_REACT) else (random.uniform(0.14, 0.26) if self.pro else random.uniform(0.2, 0.55)))
             self.aim_err = 0.0 if STREAMER else random.uniform(-0.3, 0.3) * self.k['AIM_START'] * (0.45 if self.pro else 1.0)
-            if self.pro and 8 < dist < 22 and RAID is None and random.random() < 0.15:      # (not in a raid: no shot is fired in the air)
+            if self.pro and 8 < dist < 22 and not (RAID is not None and RAID.on) and random.random() < 0.15:      # (not in the raid: no shot is fired in the air)
                 self.jump_until = now + 0.3          # the odd jump into a fight, as good players do
             self.tgt_hist = []
         self.target = tgt
@@ -1995,7 +1995,7 @@ class Brain:
             flags |= JUMP
         # 01:58: no random hop with a target in sight (shots in the air are held: 1700-3500 air-held steps per bot)
         seen_now_ = bool(tgt) and not (self.los_seen.get(tgt[0]) or (1, -9))[0] == 0
-        if (now < self.jump_until and not on_hold_ and not calm_) or (not seen_now_ and not on_hold_ and not calm_ and random.random() < (0.004 if RAID is None else 0.0008)):      # unstick hop, or the odd human hop (rarer in a raid)
+        if (now < self.jump_until and not on_hold_ and not calm_) or (not seen_now_ and not on_hold_ and not calm_ and random.random() < (0.0008 if RAID is not None and RAID.on else 0.004)):      # unstick hop, or the odd human hop (rarer in a raid)
             flags |= JUMP
             if now >= self.jump_until:
                 self.jump_until = now + 0.25
@@ -2831,7 +2831,7 @@ REAL_AMMO = os.environ.get('CB_REAL_AMMO') == '1'
 UNLIMITED = os.environ.get('CB_UNLIMITED') == '1'
 HITLOG = None   # brainsrun.py ... hitlog -> bodylab/hitlog.csv (every HUD hit pair, see run_team)
 PVE_LOCK = os.environ.get('CB_PVE_LOCK', '1') != '0'    # the in-game lock-on aims at AI enemies too
-DAMAGE_TEAMS = os.environ.get('CB_DAMAGE_TEAMS', '1') == '1'       # firetest.set_damage_team for every new body
+DAMAGE_TEAMS = os.environ.get('CB_DAMAGE_TEAMS', '')               # firetest.set_damage_team for every new body: '1' always, '0' never, unset in the raid only
 PVE_LEAD = 0.05         # s an AI target is led by: the lock-on reads its place every tick, what is left is a tick or two
 PVE_FEET_Z = 1.1        # m above an enemy's transform (its feet), when its body part cannot be read
 PVE_AIM_Z = float(os.environ.get('CB_PVE_AIM_Z', '0.25'))  # m above the enemy's torso/body physics part (was 1.1 over its transform)
@@ -3545,25 +3545,40 @@ def write_poses(now):
         os.replace(tmp_, _gen_path('bot-poses.json'))
     except OSError:
         pass
-def hold_update(say, brains, now):
-    if now - _HD['t'] < 0.5:
-        return
-    _HD['t'] = now
-    if RAID is None:                                  # (raid.py knows a raid's plates itself)
-        if 'holds' not in _HD:
-            import holds
-            _HD['holds'] = holds.Holds(MAP_KEY, say, _gen_path('holds.json'))
-        _HD['holds'].tick(now)
+def raid_knows():
+    """raid.py says who holds what: its sidecar tells it what stands where, and it has your places. Without either one the bots hold a
+    raid's plates as in any other place (holds.py)."""
+    return RAID is not None and RAID.on and bool(RAID.vol)
+
+
+def holds_now(say, now):
+    """The places that want somebody now: [{'name', 'box', 'want', ...}]."""
+    if raid_knows():
+        return RAID.holds()              # the plates, the ring that keeps the Templar here, the pillars
+    if 'holds' not in _HD:
+        import holds
+        _HD['holds'] = holds.Holds(MAP_KEY, say, _gen_path('holds.json'))
+    _HD['holds'].tick(now)
     try:
         path_ = _gen_path('holds.json')
         if time.time() - os.path.getmtime(path_) > 3600:
             raise OSError
         d_ = json.load(open(path_))
-        holds_ = [h_ for h_ in d_.get('holds', []) if h_.get('world') in (None, MAP_KEY) and h_.get('box')]
+        return [h_ for h_ in d_.get('holds', []) if h_.get('world') in (None, MAP_KEY) and h_.get('box')]
     except (OSError, ValueError):
-        holds_ = []
-    if RAID is not None:                 # the ring that keeps the Templar here, the pillars (raid.py)
-        holds_ += [h_ for h_ in RAID.holds() if h_['name'] not in {x_['name'] for x_ in holds_}]
+        return []
+
+
+def damage_teams():
+    """Does a new body's damage go out with its team? (CB_DAMAGE_TEAMS; unset: only where raid.py plays, the one place it was tried)"""
+    return DAMAGE_TEAMS == '1' or (DAMAGE_TEAMS != '0' and RAID is not None)
+
+
+def hold_update(say, brains, now):
+    if now - _HD['t'] < 0.5:
+        return
+    _HD['t'] = now
+    holds_ = holds_now(say, now)
     # a bot is kept on its plate while that plate needs
     # holding, even when its pose is missing for a moment (a respawn, a teleport); before, it lost the plate, the
     # catch-up put it back beside you and another bot was sent, over and over
@@ -5468,7 +5483,11 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
             import raid as _raid
             if MAP_KEY in _raid.WORLDS:
                 RAID = _raid.Raid(_sysr.modules[__name__], say, MAP_KEY)
-                say(f'brains: RAID sense on ({MAP_KEY}): {len(RAID.obj)} places, {len(RAID.vol)} volumes, {len(RAID.names)} squads by name')
+                if RAID.obj and RAID.vol:
+                    say(f'brains: RAID sense on ({MAP_KEY}): {len(RAID.obj)} places, {len(RAID.vol)} volumes, {len(RAID.names)} squads by name')
+                else:                                 # (raid/raid_places.py makes them; without them it could give nobody a job)
+                    RAID = None
+                    say(f'brains: no places for {MAP_KEY}: the bots stay with you and hold its plates, as in any other place')
         except Exception as e_:  # noqa: BLE001
             RAID = None
             say(f'brains: RAID sense did not start: {e_!r}')
@@ -5511,11 +5530,12 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
     except Exception as e_:
         say(f'guard 0x7D6737: not installed ({e_})')
         guardcac = None
-    try:                                   # who called whom, kept when it ends
-        import crashcatch
-        crashcatch.start(game, act, say)
-    except Exception as e_:  # noqa: BLE001
-        say(f'brains: the crash catcher did not start: {e_!r}')
+    if os.environ.get('CB_CRASHCATCH') == '1':           # who called whom, kept when it ends (what it keeps is the game's memory)
+        try:
+            import crashcatch
+            crashcatch.start(game, act, say)
+        except Exception as e_:  # noqa: BLE001
+            say(f'brains: the crash catcher did not start: {e_!r}')
     log, t0, last_shot, k = [], time.time(), time.time(), 0
     dead_since, respawns = {}, {}
     last_pose = {}
@@ -5539,7 +5559,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
                         say(f'brains: bot {b_.i} body on game team {t_}')
                 # and what its damage goes out with, once for every new body (firetest.set_damage_team: until then
                 # a bot's shots and grenades are nobody's: they hurt teammates and you)
-                if DAMAGE_TEAMS:
+                if damage_teams():
                     h_ = game.p.u(firetest._team_obj(game, b_.i) + 0x54, 'I')
                     if h_ != 0xFFFFFFFF and damage_done.get(b_.i) != h_:
                         # (a body gets three tries, two seconds apart: every one runs a few lines in the game's own thread)
@@ -5570,10 +5590,10 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
     st_arr = {'prev': None, 'until': 0.0, 'logged': 0, 'fixed': 0}
 
     def super_teams(now_):
-        # not any more where a body's damage has its team (DAMAGE_TEAMS). It wrote your team over every object
+        # not where a body's damage has its team (damage_teams). It wrote your team over every object
         # slot that had just lost its own, so a Vex made in such a slot began as yours: its damage record is filled from that
         # byte as it wakes (0x512F60), and a Vex of your side cannot be hurt by you.
-        if not game_teams or DAMAGE_TEAMS:
+        if not game_teams or damage_teams():
             return
         # a grenade throw opens the same window as a super (its
         # projectile and its area are objects the throw spawns, built with no team like the tether)

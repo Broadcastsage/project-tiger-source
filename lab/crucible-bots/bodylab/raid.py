@@ -1155,10 +1155,11 @@ def confluxes_bias(r, b, o, name, e, me, d):
 
 
 # ---- the Oracles --------------------------------------------------------------------------------------------------------
-# (a coordinated fireteam has someone
-# with eyes on at least one the entire time ... Every bot shouldn't go for every oracle, they should work in teams"). Where everybody
-# stands comes from what the game's own rays say (eyes.py). Until it has said so: three places from which bots shot them in the run of
-# (every hit read), and the ones they shot from there.
+# Somebody has eyes on each of them all the time, in teams; not every bot runs for every Oracle. Where everybody stands comes from what
+# the game's own rays say (eyes.py). FIRST is for the seconds until they have said so.
+# NOTE: FIRST is from ONE run (56578, one player with five bots): three places bots stood at when their shots hit Oracles, as the game's
+# own damage events said, and the Oracles they hit from there. Somewhere to start, not a fact about the room: the rays' answers take
+# its place. Everything else about the room is read from your places (raid_places.py) and your walking map (nav_from_packages.py).
 FIRST = [((92.0, 48.0, -149.5), ('do', 're', 'mi', 'fa')), ((69.0, 79.5, -148.0), ('la', 'ti', 'fa')), ((118.0, 60.0, -146.0), ('so', 'mi'))]
 EYES = {}                    # phase -> the groups of Oracles to know about (filled below)
 
@@ -1313,8 +1314,10 @@ def oracles_bias(r, b, o, name, e, me, d):
 
 
 TELEPORT = 'venus_raid_ultra_hydra_teleport[%d]'
-# Three places from which every one of his five rings is at most 24 m of walking away (ours: worked out over the walking
-# map; two of the rings lie on ledges with a long way round). A ring is up for ten seconds.
+# Three places, so that one of them is at most 24 m of walking away from each of his five rings; a ring is up for ten seconds, and two lie
+# on ledges with a long way round. NOTE: ours, worked out offline: where the rings are is the content's
+# (venus_raid_ultra_hydra_teleport[0..4] in your places, raid_places.py), the ways are the game's own walking map
+# (nav_from_packages.py; Raid.way() gives them again). No run or video showed anybody standing there.
 RING_POSTS = {'by the right ledge': (104.3, 59.7, -143.0), 'by the left ledge': (62.4, 40.6, -147.5), 'by the front': (105.7, 32.2, -146.0)}
 
 

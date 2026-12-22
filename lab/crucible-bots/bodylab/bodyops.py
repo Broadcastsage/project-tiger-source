@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """What the bots' tools change in a body, done by the game's own thread between two frames (bodyops.c, compiled below).
 
   ops = BodyOps(act)         act: the brains' hook (actions.Actions), whose chain runs our page once per tick when it is armed

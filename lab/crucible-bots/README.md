@@ -166,7 +166,9 @@ Templar's rings and his shield's moment; the pillars, the block and the two time
 Gorgons' Labyrinth and at the jump they wait and leave it to you (mod.json `raid_solo`, `["gorgons", "jump"]` unless set). When you
 are down in a darkness zone, one gets you up. `coach.py` hears how each job went. The numbers in it are ours.
 
-It needs the raid's scripts and its host settings (`ps4/scripts/56578/venus_raid_1`, `D1_AH_SCRIPTS_ROWS_ACTIVITIES`), and:
+It needs "the whole Vault of Glass" (#1540) and the host that goes with it (#1539): the raid's scripts, `D1_AH_SCRIPTS_ROWS_ACTIVITIES`,
+`D1_AH_HARD_WIPE_BY_SCRIPTS`, and a script bridge that takes `respawn_open` and `monitor_all` from the sidecar. A build without them has
+no use for the way in below. And it needs:
 
 - the raid's way in, set in the servers' environment before the session starts. It writes what stands where to
   `content/generated/raid.json`, counts the bots in the raid's volumes, and says when the party is dead (the client reports a bot's
@@ -187,11 +189,38 @@ It needs the raid's scripts and its host settings (`ps4/scripts/56578/venus_raid
   python3 nav_from_packages.py ORACLE PACKAGES EBOOT CACHE ../../../tools/ps4_setup/d1-navmesh.py ../bodylab/navmesh-venus_raid_1.json ps4_venus_destination
   ```
 
-Without the places the bots do what they did before: they stay with you and hold the plates.
+Without the way in or without the places, `raid.py` gives nobody a job and `holds.py` has the plates, as in any other place.
 
-Writes into bodies (`bodyops.c`, `bodyops.py`) are made by the game's own thread between two frames: the game packs its memory while it
-runs, and a write from outside once hit memory that had just been used again. `guardcac.py` guards a crash at an area change
-(0xCAC832), and `crashcatch.py` keeps who called whom when the game ends anyway. All of it is 56578 only, unverified.
+### What came with the raid and changed for every mode
+
+The Crucible, strikes and patrols use the same brains. These are not behind a setting unless one is named. They were seen in the raid
+(one player with five bots, 56578); in the Crucible and in strikes they are not checked yet.
+
+- Writes into bodies (`bodyops.c`, `bodyops.py`: put a bot somewhere, move it, its speed, its rounds) are made by the game's own thread
+  between two frames: the game packs its memory while it runs, and a write from outside once hit memory that had just been used again.
+  Without the brains' hook they are made from outside, as before.
+- `guardcac.py` is installed with the other crash guards: a body with no type that leaves the world (0xCAC832) no longer ends the game.
+- Aiming at the game's own enemies: the lock-on and the check of it read the same body part; one that reads as no place is left out for
+  2 s, not for good; how high on each kind of enemy is learned from the damage done there; a bot that lost the lock-on has it back after
+  5 s. A bot stays with its enemy unless another one is 8 m better (`CB_STAY_M`).
+- The gun against the game's own enemies: by the damage a second each does to that kind of body at that range, the primary until another
+  one has shown that it does better.
+- Nobody shoots through a teammate (before: not through you), and no heavy goes off beside one.
+- A bot that gets you up looks at your Ghost and holds the use; before, no bot ever got anybody up.
+- Walking: a corner is passed at 0.5 m unless the straight way is floor; which way a step to the side goes is voted on by all bots
+  together; standing where it was told to stand is not taken for being stuck; a reload is held for 0.9 s.
+- What a life against the game's own enemies teaches no longer moves the Crucible's knobs (`_learn_pve` in `brain-memory.json`).
+- Bots are put beside you only where there is floor.
+
+Off unless you ask for them:
+
+| Setting | What it does |
+|---|---|
+| `CB_DAMAGE_TEAMS=1` | A new bot's damage goes out with its team, so its shots spare its own side. Unset: in the raid only; `0`: nowhere |
+| `CB_CRASHCATCH=1` | `crashcatch.py` keeps who called whom when the game ends (`_private/crashes`, the game's memory: it stays on your PC) |
+| `CB_AIMLOG=1` | What every bot's aim did with the game's own enemies (`_private/tmp/aimlog-*.csv.gz`) |
+
+All of it is 56578 only, unverified.
 
 A two-team playlist started with one player stops at team selection (the activity host logs "1 players is outside
 the 2 to 12 range"); `matchbots.py` then holds the player's team byte at 0 through the project's `d1-teams.py` layout
@@ -255,9 +284,9 @@ a row says otherwise.
 | `bodylab/holds.py` | Which places of a raid want holding now (mod.json `holds`), from the script host's call trace and your own volume tables |
 | `bodylab/raid.py`, `bodylab/eyes.py` | The Vault of Glass: one job per bot for each part; where an Oracle can be seen from |
 | `raid/sidecar.mjs`, `raid/raid_state.mjs`, `raid/raid_people.mjs` | The raid's way in: the project's script sidecar with the bots' view of the raid, the volumes' counts and the party's death |
-| `raid/bundletags.py`, `raid/raid_places.py`, `raid/point_sets.py`, `raid/nav_from_packages.py`, `raid/bundle_volumes.py`, `raid/oracle.py` | Your own places, patrol ways and walking map out of your packages |
+| `raid/bundletags.py`, `raid/raid_places.py`, `raid/point_sets.py`, `raid/nav_from_packages.py`, `raid/bundle_volumes.py` | Your own places, patrol ways and walking map out of your packages |
 | `bodylab/bodyops.c`, `bodylab/bodyops.py` | Writes into bodies, made by the game's own thread between two frames. The second carries the first compiled; `tests/test_crucible_bots_bodyops.py` runs both on a made-up world and compares |
-| `bodylab/guardcac.py`, `bodylab/crashcatch.py` | A guard for a crash at an area change; who called whom when the game ends |
+| `bodylab/guardcac.py`, `bodylab/crashcatch.py` | A guard for a crash at an area change; who called whom when the game ends (`CB_CRASHCATCH=1`) |
 | `bodylab/floorspot.py` | Where the bots are put beside you: only where there is floor |
 | `bodylab/navmerge.py` | Scans the loaded world's nav mesh again when you are off the kept one (a raid's next region) and adds the new tiles |
 | `bodylab/bodylab.py` | Command console (`--do "cmd;cmd"`): `bots N`, `localize`, `brains SECS` and probes |

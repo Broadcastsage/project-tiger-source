@@ -5,8 +5,8 @@
 import json, os, shutil, struct, sys
 
 u32 = lambda d, o: struct.unpack_from('<I', d, o)[0]
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oracle import Oracle
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'script-runner', 'tools'))
+from bundlexport import Oracle      # tags out of YOUR packages through d1-oracle: Oracle(EXE, PKGDIR, EBOOT, CACHE).tag(TAG)
 exe, pkg, eboot, cache, exj, out = sys.argv[1:7]
 ex = json.load(open(exj, encoding='utf-8'))
 os.makedirs(out, exist_ok=True)

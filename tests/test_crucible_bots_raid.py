@@ -7,8 +7,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 BOTS = REPO / 'lab' / 'crucible-bots'
@@ -62,6 +64,49 @@ class RaidSense(unittest.TestCase):
         r.tick(bots(2), {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0), 2: (2.0, 0.0, 0.0)}, 100.0)
         self.assertFalse(r.on)
         self.assertEqual(r.orders, {})
+
+
+class WithoutTheWayIn(unittest.TestCase):
+    """raid.py gives nobody a job before its sidecar has said what stands where, or without your places: the plates are holds.py's then."""
+
+    def setUp(self):
+        try:
+            import brain  # actions.py loads ctypes.wintypes at import time
+        except (ImportError, ValueError, OSError) as exc:
+            self.skipTest(f'brain.py does not import here: {exc}')
+        self.brain, folder, self.ticks = brain, tempfile.TemporaryDirectory(), []
+        self.addCleanup(folder.cleanup)
+        out = Path(folder.name) / 'holds.json'
+
+        def tick(now):
+            self.ticks.append(now)
+            out.write_text(json.dumps({'holds': [{'name': 'a plate', 'world': 'venus_raid_1', 'box': [[0, 0, 0], [2, 2, 2]], 'want': 2}]}), encoding='utf-8')
+        for name, value in (('MAP_KEY', 'venus_raid_1'), ('_gen_path', lambda f: str(out)), ('_HD', {'t': 0.0, 'holds': types.SimpleNamespace(tick=tick)})):
+            p = mock.patch.object(brain, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def who_holds(self, state, volumes, phase='landing_phase01'):
+        r = make({'phase': phase, 'wipes': 0} if state else {}, {})
+        r.vol = volumes
+        r.tick(bots(4), {i: (float(i), 0.0, 0.0) for i in range(5)}, 100.0)
+        with mock.patch.object(self.brain, 'RAID', r):
+            return [h['name'] for h in self.brain.holds_now(lambda text: None, 100.0)]
+
+    def test_the_plates_are_held_as_before(self):
+        plates = {raid.PLATE_BOX % side: [[k * 50.0, 0.0, 0.0], [k * 50.0 + 4.0, 4.0, 4.0]] for k, side in enumerate(raid.PLATES)}
+        for state, volumes in ((False, plates), (True, {}), (False, {})):
+            with self.subTest(sidecar=state, places=bool(volumes)):
+                self.assertEqual(self.who_holds(state, volumes), ['a plate'])
+        self.assertEqual(len(self.ticks), 3)
+        self.assertNotIn('a plate', self.who_holds(True, plates), 'with both, raid.py says who stands where')
+        self.assertEqual(len(self.ticks), 3, 'and holds.py rests')
+
+    def test_a_damage_team_is_the_raids_unless_you_say_so(self):
+        for setting, in_raid, on in (('', False, False), ('', True, True), ('1', False, True), ('0', True, False)):
+            with self.subTest(setting=setting, in_raid=in_raid), mock.patch.object(self.brain, 'DAMAGE_TEAMS', setting), \
+                    mock.patch.object(self.brain, 'RAID', object() if in_raid else None):
+                self.assertEqual(self.brain.damage_teams(), on)
 
 
 @unittest.skipUnless(NODE, 'node is not installed')
