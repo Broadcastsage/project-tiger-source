@@ -225,7 +225,7 @@ impl RunDriver {
                         who.map(Event::PlayerRevived)
                     }
                 }
-                _ => None,
+                t => self.run.definition().chest_of(t).map(|c| Event::ChestOpened(c.id.clone())),
             };
             if let Some(ev) = ev {
                 fx.extend(self.feed(ev));
@@ -420,6 +420,26 @@ mod tests {
         assert!(lines[0].starts_with("grant id:") && lines[0].ends_with(&tail), "{}", lines[0]);
         assert!(lines[1].ends_with(&format!(" completed page=crotas-end-reprised items={} source=chest", join(&chest))), "{}", lines[1]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every chest of the Vault of Glass is known by its own incident; opening one sends a line of its list, once a week.
+    #[test]
+    fn a_raid_chest_is_forwarded_when_the_client_opens_it() {
+        let lib = lib();
+        let def = lib.activities.iter().find(|a| a.id == "raid-vault-of-glass").cloned().expect("the Vault of Glass definition");
+        assert!(!def.chests.is_empty(), "its chests");
+        let me = identity(0xD100_0000_0000_0101);
+        let (mut d, _) = RunDriver::start(&lib, Arc::new(MemoryCheckpointStore::new()), None, def.activity_hashes[0], std::slice::from_ref(&me), true, 1_000).unwrap();
+        for c in &def.chests {
+            assert!(!c.rewards.is_empty() && c.id.starts_with("chest-"), "{c:?}");
+            let types = [1851, c.incident];
+            let image = crate::state::incident_image(1851, &[0; 74]);
+            let fx = d.on_incidents(&types, &image, true);
+            let items: Vec<u32> = c.rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
+            assert_eq!(fx, [Effect::Rewards { character: character_id(&me), encounter: c.id.clone(), items }]);
+            assert!(matches!(d.on_incidents(&types, &image, true).as_slice(), [Effect::RewardsLocked { encounter, .. }] if *encounter == c.id));
+        }
+        assert!(d.on_incidents(&[1851], &crate::state::incident_image(1851, &[0; 74]), true).is_empty(), "an orb, a material: no chest");
     }
 
     /// A second clear in the same week: the encounter and the chest are locked (RewardsLocked),
