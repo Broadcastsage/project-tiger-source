@@ -552,6 +552,24 @@ pub fn execute(store: &mut dyn PlayerStore, cmd: &GrantCommand, index: &dyn Clie
     execute_with(store, cmd, index, class_type, strict, None)
 }
 
+/// What one Guardian gets of a raid's loot list: `draws` of the pieces `class_type` can use, each once,
+/// by lot (`D1_RAID_LOOT_DRAWS`; 0 = the list as it is). An item the manifest table does not know is not
+/// drawn.
+fn drawn(items: &[u32], class_type: u32, draws: usize, seed: u64) -> Vec<u32> {
+    if draws == 0 {
+        return items.to_vec();
+    }
+    let t = super::tables::tables();
+    let mut left: Vec<u32> = items.iter().copied().filter(|h| t.items.get(h).is_some_and(|d| d.fits_class(class_type))).collect();
+    let mut rng = super::Rng::new(seed);
+    let mut out = Vec::new();
+    while out.len() < draws && !left.is_empty() {
+        let at = rng.range(0, left.len() as u32 - 1) as usize;
+        out.push(left.swap_remove(at));
+    }
+    out
+}
+
 /// Place a raid's loot list for `character`: an instanced item becomes a new instance
 /// ([`super::loot::grant_item`], the path `item=` takes), any other known item one more in its
 /// stack ([`super::currencies::grant`], capped by the item's stack size). An item the manifest
@@ -620,7 +638,11 @@ pub fn execute_with(store: &mut dyn PlayerStore, cmd: &GrantCommand, index: &dyn
         a.deliver_kept_stacks();
         let mut g = match &cmd.item {
             Some(NamedItem::Hash(h)) => super::loot::grant_item(&mut a, own, *h, cmd.seed)?,
-            Some(NamedItem::List(items)) => place_items(&mut a, own, items, cmd.outcome == GrantOutcome::Completed, cmd.seed),
+            Some(NamedItem::List(items)) => {
+                let lot = cmd.seed.unwrap_or_else(|| super::seed_from_env(a.now()));
+                let items = drawn(items, class_type, super::raid_loot_draws(), lot);
+                place_items(&mut a, own, &items, cmd.outcome == GrantOutcome::Completed, cmd.seed)
+            }
             Some(NamedItem::TutorialSpecial) => {
                 let h = super::loot::tutorial_special_weapon(class_type)
                     .ok_or_else(|| anyhow!("class {class_type} has no tutorial special weapon"))?;
@@ -1197,6 +1219,35 @@ mod tests {
         assert!(g.line.contains("items=") && g.line.ends_with("source=encounter:the-abyss"), "{}", g.line);
         assert!(s.chr().items.iter().any(|i| i.soid == g.delivered[0]), "the element is in the store");
         assert!(s.chr().profile_stale, "the profile is marked for the push the responder sends");
+    }
+
+    /// `D1_RAID_LOOT_DRAWS`: so many of the list, each once, none another class wears and none the
+    /// manifest table does not know; without the knob the list as it is.
+    #[test]
+    fn a_draw_gives_so_many_pieces_the_class_can_use() {
+        let t = tables();
+        let of = |class: u32| {
+            let mut v: Vec<u32> = t.items.values().filter(|d| d.instanced && d.class_type == class).map(|d| d.hash).collect();
+            v.sort_unstable();
+            v.truncate(4);
+            v
+        };
+        let (titan, hunter, any) = (of(0), of(1), of(3));
+        assert!(titan.len() == 4 && hunter.len() == 4 && any.len() == 4, "the table has pieces of each");
+        let list: Vec<u32> = titan.iter().chain(&hunter).chain(&any).copied().chain([0xDEAD_BEEF]).collect();
+        assert_eq!(drawn(&list, 1, 0, 7), list, "off: the whole list");
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..200 {
+            let two = drawn(&list, 1, 2, seed);
+            assert_eq!(two.len(), 2);
+            assert_ne!(two[0], two[1], "each piece once");
+            assert!(two.iter().all(|h| hunter.contains(h) || any.contains(h)), "{two:?}");
+            assert_eq!(two, drawn(&list, 1, 2, seed), "the seed decides");
+            seen.extend(two);
+        }
+        assert_eq!(seen.len(), 8, "every piece the class can use comes up");
+        assert_eq!(drawn(&titan, 1, 2, 7), Vec::<u32>::new(), "nothing for this class");
+        assert_eq!(drawn(&any[..1], 1, 2, 7), any[..1], "no more than there are");
     }
 
     #[test]
