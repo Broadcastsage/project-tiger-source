@@ -72,7 +72,7 @@ no network setup, no game-data preparation and no PowerShell install (`bin\pwsh`
    the Missions & strikes list) starts the session `together`, the shared server set where testers invite each other from the game's own
    roster. The test server (`D1_TEST_RELAY_URL`) keeps its own session choices. The relay client's `d1-relay: peer address=10.78.0.<n>
    player=<NAME>` line gives the game its address (`D1_NET_SELF`) and Guardian name; a relay that prints none stops the start with "Our
-   servers can't do Play together yet."
+   servers can't do Play together yet. Try again later."
 
 ## First run on this PC's own servers (local mode)
 
@@ -280,7 +280,7 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   (`d1-agr-run.ps1 -Hosted`) with `-RelaySession tower` and mission1's profile (`session-base.env`). The relay's own set for
   "tower" decides what the servers serve; the local schedule, unlock list and world table that branch builds are inputs
   `d1-agr-run.ps1` requires and the hosted servers do not read. No node, tiger or bundle export is needed on the PC.
-- **Missions & strikes** (tester release, our servers only; the home screen's **Missions & strikes** button opens the picker and is greyed out on This PC; the command line is `--activity <index>`):
+- **Missions & strikes** (tester release, the Test server only; the home screen's **Missions & strikes** button opens the picker and is greyed out on This PC; the command line is `--activity <index>`):
   `Start-D1Session.ps1 -Session mission1 -Activity <index>`, with the index from `tools/launcher/activities.tsv` (index, kind, name,
   game identifier, unlock flags for the operator, how the lab played it). Valid only with mission1 on hosted servers; else the script
   stops with a message. It passes `-RelayActivity <index>` down to `Start-D1ContainedBoot.ps1`, which gives the relay client
