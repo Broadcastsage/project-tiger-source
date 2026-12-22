@@ -84,6 +84,11 @@ impl Framework {
     }
 }
 
+/// The incidents that open a chest of the installed library's definitions; none without the framework.
+pub fn chest_incidents() -> std::collections::BTreeSet<u32> {
+    Framework::get().map(|f| f.lib.chest_incidents()).unwrap_or_default()
+}
+
 /// The client's activity table, index -> hash, the table the checkpoint store reads.
 pub fn activity_table_from_env() -> HashMap<u16, u32> {
     let by_hash = crate::checkpoints::activity_table_from_env().unwrap_or_default();
@@ -225,7 +230,10 @@ impl RunDriver {
                         who.map(Event::PlayerRevived)
                     }
                 }
-                t => self.run.definition().chest_of(t).map(|c| Event::ChestOpened(c.id.clone())),
+                // A chest pays the whole fireteam, and this run knows only its own connection's player: with scripts the bridge
+                // tells every member's connection of it (script_bridge.rs `chests`). Without a bridge there is nobody else to tell.
+                t if !scripted => self.run.definition().chest_of(t).map(|c| Event::ChestOpened(c.incident)),
+                _ => None,
             };
             if let Some(ev) = ev {
                 fx.extend(self.feed(ev));
@@ -429,17 +437,24 @@ mod tests {
         let def = lib.activities.iter().find(|a| a.id == "raid-vault-of-glass").cloned().expect("the Vault of Glass definition");
         assert!(!def.chests.is_empty(), "its chests");
         let me = identity(0xD100_0000_0000_0101);
-        let (mut d, _) = RunDriver::start(&lib, Arc::new(MemoryCheckpointStore::new()), None, def.activity_hashes[0], std::slice::from_ref(&me), true, 1_000).unwrap();
-        for c in &def.chests {
-            assert!(!c.rewards.is_empty() && c.id.starts_with("chest-"), "{c:?}");
-            let types = [1851, c.incident];
-            let image = crate::state::incident_image(1851, &[0; 74]);
-            let fx = d.on_incidents(&types, &image, true);
-            let items: Vec<u32> = c.rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
-            assert_eq!(fx, [Effect::Rewards { character: character_id(&me), encounter: c.id.clone(), items }]);
-            assert!(matches!(d.on_incidents(&types, &image, true).as_slice(), [Effect::RewardsLocked { encounter, .. }] if *encounter == c.id));
+        assert!(def.chests.iter().all(|c| lib.chest_incidents().contains(&c.incident)));
+        let image = crate::state::incident_image(1851, &[0; 74]);
+        for scripted in [false, true] {
+            let (mut d, _) =
+                RunDriver::start(&lib, Arc::new(MemoryCheckpointStore::new()), None, def.activity_hashes[0], std::slice::from_ref(&me), scripted, 1_000).unwrap();
+            for c in &def.chests {
+                assert!(!c.rewards.is_empty() && c.id.starts_with("chest-"), "{c:?}");
+                let mut open = || {
+                    let own = d.on_incidents(&[1851, c.incident], &image, scripted);
+                    assert!(!scripted || own.is_empty(), "with scripts it comes from the bridge, to every member");
+                    if scripted { d.feed(Event::ChestOpened(c.incident)) } else { own }
+                };
+                let items: Vec<u32> = c.rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
+                assert_eq!(open(), [Effect::Rewards { character: character_id(&me), encounter: c.id.clone(), items }]);
+                assert!(matches!(open().as_slice(), [Effect::RewardsLocked { encounter, .. }] if *encounter == c.id));
+            }
+            assert!(d.on_incidents(&[1851], &image, scripted).is_empty(), "an orb, a material: no chest");
         }
-        assert!(d.on_incidents(&[1851], &crate::state::incident_image(1851, &[0; 74]), true).is_empty(), "an orb, a material: no chest");
     }
 
     /// A second clear in the same week: the encounter and the chest are locked (RewardsLocked),

@@ -283,7 +283,8 @@ pub struct EncounterDef {
 
 /// A chest of an activity. The client reports an opening with an incident of the chest's own (beside `gather_material` 1851).
 /// The live host took a chest away 0.9 s after somebody had opened it (reference notes), too soon for the others to open it as
-/// well, so what it holds goes to every player of the run, as an encounter's does: once a week each on a weekly activity.
+/// well, so what it holds goes to every player of the run, as an encounter's does: once a week each on a weekly activity. Only the
+/// opener's client reports it; the script bridge tells the run of every member's connection ([`Event::ChestOpened`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChestDef {
     /// Its name in the lockouts and in the grant's source (`encounter:<id>`); no encounter has it.
@@ -540,6 +541,11 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> anyhow::Result<T> {
 }
 
 impl ActivityLibrary {
+    /// The incidents that open a chest of any definition.
+    pub fn chest_incidents(&self) -> BTreeSet<u32> {
+        self.activities.iter().flat_map(|a| a.chests.iter().map(|c| c.incident)).collect()
+    }
+
     /// The fixtures folder: `$D1_ACTIVITIES_DIR`, else `ps4/fixtures/56578/activities` of this
     /// checkout.
     pub fn default_dir() -> PathBuf {
@@ -790,8 +796,8 @@ pub enum Event {
     EncounterCompleted,
     /// The whole activity is done (the script's `set_activity_complete`).
     ActivityCompleted,
-    /// Somebody opened the definition's chest of this id.
-    ChestOpened(String),
+    /// Somebody in the instance opened the chest with this incident ([`ChestDef::incident`]).
+    ChestOpened(u32),
     /// Challenge of the Elders points.
     Score(i64),
     PlayerJoined(CharacterId),
@@ -866,6 +872,8 @@ pub struct ActivityRun {
     restart_point: usize,
     deadline: Option<UnixSeconds>,
     score: i64,
+    /// The chests opened in this run, where no weekly lockout says so.
+    opened: BTreeSet<u32>,
 }
 
 impl ActivityRun {
@@ -891,6 +899,7 @@ impl ActivityRun {
             restart_point: 0,
             deadline: None,
             score: 0,
+            opened: BTreeSet::new(),
         };
         let mut fx = Vec::new();
         let mut first = 0;
@@ -986,13 +995,18 @@ impl ActivityRun {
         }
     }
 
-    /// What a chest holds, for every player: on a weekly activity once a week, through the encounters' lockout under its own id.
-    fn open_chest(&mut self, id: &str, fx: &mut Vec<Effect>) {
+    /// What a chest holds, for every player: on a weekly activity once a week, through the encounters' lockout under its own id,
+    /// else once a run (two members may open the same chest).
+    fn open_chest(&mut self, incident: u32, fx: &mut Vec<Effect>) {
         let def = Arc::clone(&self.def);
-        let Some(chest) = def.chests.iter().find(|c| c.id == id && !c.rewards.is_empty()) else { return };
+        let Some(chest) = def.chest_of(incident).filter(|c| !c.rewards.is_empty()) else { return };
+        let id = chest.id.as_str();
         let items: Vec<u32> = chest.rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
         let week = checkpoints::reset_week(self.now);
         let weekly = def.checkpoints == CheckpointPolicy::Weekly;
+        if !weekly && !self.opened.insert(incident) {
+            return;
+        }
         for &character in self.players.keys() {
             let key = CheckpointKey { character, activity_hash: self.activity_hash };
             if weekly && self.store.is_looted(key, id, week) {
@@ -1151,7 +1165,7 @@ impl ActivityRun {
                     self.score += p;
                 }
             }
-            Event::ChestOpened(id) => self.open_chest(&id, &mut fx),
+            Event::ChestOpened(incident) => self.open_chest(incident, &mut fx),
             Event::ActivityCompleted => {
                 // The scripts' own word: a wipe whose end was never reported is over here too.
                 if matches!(self.state, RunState::Wiping { .. }) {
@@ -1806,18 +1820,22 @@ mod tests {
         assert_eq!([500, 501, 502].map(|i| def.chest_of(i).map(|c| c.id.as_str())), [None, Some("chest-a"), Some("chest-b")]);
         let store = Arc::new(MemoryCheckpointStore::new());
         let run = |who: &[CharacterId], now| ActivityRun::start(Arc::new(def.clone()), 42, who, Modifiers::default(), store.clone(), now).0;
-        let open = |r: &mut ActivityRun, id: &str| r.handle(Event::ChestOpened(id.into()));
+        let open = |r: &mut ActivityRun, incident: u32| r.handle(Event::ChestOpened(incident));
         let paid = |character, id: &str, items: Vec<u32>| Effect::Rewards { character, encounter: id.into(), items };
         let locked = |character, id: &str| Effect::RewardsLocked { character, encounter: id.into() };
         let mut a = run(&[1, 2], NOW);
-        assert_eq!(open(&mut a, "chest-a"), [paid(1, "chest-a", vec![7, 8]), paid(2, "chest-a", vec![7, 8])]);
-        assert_eq!(open(&mut a, "chest-a"), [locked(1, "chest-a"), locked(2, "chest-a")]);
-        assert_eq!(open(&mut a, "chest-b"), [paid(1, "chest-b", vec![9]), paid(2, "chest-b", vec![9])]);
-        assert!(open(&mut a, "chest-c").is_empty(), "no such chest");
+        assert_eq!(open(&mut a, 501), [paid(1, "chest-a", vec![7, 8]), paid(2, "chest-a", vec![7, 8])]);
+        assert_eq!(open(&mut a, 501), [locked(1, "chest-a"), locked(2, "chest-a")]);
+        assert_eq!(open(&mut a, 502), [paid(1, "chest-b", vec![9]), paid(2, "chest-b", vec![9])]);
+        assert!(open(&mut a, 500).is_empty(), "no such chest");
         assert!(a.handle(Event::EncounterCompleted).contains(&paid(1, "abyss", vec![1, 2])));
         // Another run in the same week with somebody new, then the next week.
-        assert_eq!(open(&mut run(&[1, 3], NOW + 60), "chest-a"), [locked(1, "chest-a"), paid(3, "chest-a", vec![7, 8])]);
-        assert_eq!(open(&mut run(&[1], NOW + 7 * 86_400), "chest-a"), [paid(1, "chest-a", vec![7, 8])]);
+        assert_eq!(open(&mut run(&[1, 3], NOW + 60), 501), [locked(1, "chest-a"), paid(3, "chest-a", vec![7, 8])]);
+        assert_eq!(open(&mut run(&[1], NOW + 7 * 86_400), 501), [paid(1, "chest-a", vec![7, 8])]);
+        // No weekly lockout: once a run, however many open it.
+        def.checkpoints = CheckpointPolicy::InActivity;
+        let mut b = ActivityRun::start(Arc::new(def.clone()), 42, &[1], Modifiers::default(), store.clone(), NOW).0;
+        assert_eq!((open(&mut b, 501), open(&mut b, 501)), (vec![paid(1, "chest-a", vec![7, 8])], vec![]));
     }
 
     #[test]
