@@ -3128,7 +3128,21 @@ impl ActivityInstance {
                 if let Some((t, _)) = reported {
                     tracing::info!("⭐ mission step {i}: the client reported incident {t}");
                 }
-                reported.is_some() || now.saturating_duration_since(prev) >= timeout
+                // A scene one member ends is over for the fireteam: the leader's next move takes them
+                // all along, and a member still watching would never be credited.
+                let shared = completes.filter(|c| c.end == crate::row_encoders::EndKind::Cinematic).zip(self.group.as_ref());
+                let over = match shared {
+                    Some((c, g)) if reported.is_some() => {
+                        g.end_cinematic(c.hashes.activity, i);
+                        true
+                    }
+                    Some((c, g)) => g.cinematic_over(c.hashes.activity, i),
+                    None => false,
+                };
+                if over && reported.is_none() {
+                    tracing::info!("⭐ mission step {i}: a fireteam member finished or skipped this scene");
+                }
+                reported.is_some() || over || now.saturating_duration_since(prev) >= timeout
             }
         };
         if !due {
@@ -4732,6 +4746,56 @@ mod tests {
         assert_eq!(image.len(), crate::completion::ENVELOPE_SIZE);
         assert_eq!(u32::from_le_bytes(image[0..4].try_into().unwrap()), 4, "the cinematic chain: 965, 2937, 2009, 614");
         assert_eq!(u32::from_le_bytes(image[4..8].try_into().unwrap()), 965);
+    }
+
+    /// One player skips a scene: it ends for the fireteam member still watching too, scene by scene
+    /// up to the completion (the shape of cine-reveal-steps.txt), and not for another instance or
+    /// the same players' next launch.
+    #[test]
+    fn a_skipped_cinematic_completes_for_the_whole_fireteam() {
+        let now = Instant::now();
+        let groups = crate::group::InstanceGroups::shared();
+        let c = StepCompletion::parse("0x9a7acc78:0x648999f4:0x4d78882e:0x95c17d0f").unwrap();
+        // A synthetic host id, unique to this test.
+        let host = 0xD1A0_0000_0052_0001u64;
+        let member = |host: u64, conn: u64| {
+            let mut i = ActivityInstance::new(host + conn, "d1ah-cinematic", now);
+            i.set_group(crate::group::GroupLink::new(groups.clone(), conn));
+            i.on_connect(now);
+            let mut img = vec![0u8; 0x100];
+            img[8..16].copy_from_slice(&host.to_le_bytes());
+            img[0x20..0x28].copy_from_slice(&(0xA + conn).to_le_bytes());
+            i.on_client_message(&ClientMessage::JoinRequest { struct_image: img }, now);
+            let step = |when, complete| MissionStep {
+                when, team0: vec![1], team_minus1: vec![1], personal: None, region: None, incident: None, complete, lifetime: None,
+            };
+            let done = StepWhen::parse("@891,1726|900").unwrap();
+            i.set_mission_steps(std::collections::HashMap::from([(i.activity_index(), vec![
+                step(StepWhen::At(Duration::ZERO), None),
+                step(done.clone(), None),
+                step(done, None),
+                step(StepWhen::AfterPrevious(Duration::from_secs(4)), Some(c)),
+            ])]));
+            assert!(i.advance_mission(now), "the cinematic plays");
+            i
+        };
+        let (mut lead, mut guest, mut other) = (member(host, 0), member(host, 1), member(host + 0x100, 2));
+        let later = now + Duration::from_secs(30);
+        assert!(!lead.advance_mission(later) && !guest.advance_mission(later), "nobody finished or skipped it");
+        lead.incidents.push((1726, later));
+        assert!(lead.advance_mission(later));
+        assert!(guest.advance_mission(later), "the member still watching");
+        assert!(!guest.advance_mission(later), "the second scene still plays");
+        let second = later + Duration::from_secs(30);
+        lead.incidents = vec![(1726, second)];
+        assert!(lead.advance_mission(second) && guest.advance_mission(second));
+        assert!(guest.advance_mission(second + Duration::from_secs(4)), "the completion");
+        assert_eq!(guest.mission_step, Some(3));
+        assert!(!other.advance_mission(second), "another instance's");
+        let group = lead.group.as_ref().unwrap();
+        assert!(group.cinematic_over(c.hashes.activity, 1) && group.cinematic_over(c.hashes.activity, 2));
+        group.launch(host, 1, 1);
+        assert!(!group.cinematic_over(c.hashes.activity, 1), "a new launch");
     }
 
     /// A private slice set's current record carries the FNV basis as its hash (run awk6:
