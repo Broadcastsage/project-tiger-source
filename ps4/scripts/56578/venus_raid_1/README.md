@@ -14,10 +14,11 @@ is a unit test on the content export.
 The fights need what the host sends and reports only with its knobs on: `D1_AH_SCRIPTS_SQUAD_GENERATION`
 (squads that are killed, taken away and placed again; how many stand at their task; who has seen somebody),
 `D1_AH_SCRIPTS_HOP_ONS` (effects on players and squads, filters, zones), `D1_AH_SCRIPTS_OBJECT_STATES` (whether an
-object stands, who carries it, the rings), `D1_AH_SCRIPTS_OBJECT_COUNTDOWN` (an object's timer), `D1_AH_SCRIPTS_ABILITIES`
-(what a boss casts), `D1_AH_SCRIPTS_SQUAD_CELLS` (a squad of several kinds comes as those kinds), `D1_AH_SCRIPTS_CARRIERS`
-(squads out of a transport) and the hard wipe (`D1_AH_HARD_WIPE`). The full-game profile and the hosted sessions set them,
-and `D1_AH_SCRIPTS_ROWS_ACTIVITIES` keeps them to this raid.
+object stands, who carries it, the rings), `D1_AH_SCRIPTS_ABILITIES` (what a boss casts), `D1_AH_SCRIPTS_SQUAD_CELLS` (a
+squad of several kinds comes as those kinds), `D1_AH_SCRIPTS_CARRIERS` (squads out of a transport) and the hard wipe
+(`D1_AH_HARD_WIPE`). With them an object's timer goes out too (`D1_AH_SCRIPTS_OBJECT_COUNTDOWN` need not be on). The
+full-game profile and the hosted sessions set them, all but the hard wipe on Our servers, and `D1_AH_SCRIPTS_ROWS_ACTIVITIES`
+keeps them to this raid.
 
 ## Layout
 
@@ -28,11 +29,11 @@ and `D1_AH_SCRIPTS_ROWS_ACTIVITIES` keeps them to this raid.
 | `es/venus_raid_1/venus_raid_1/enc_*.es` | one file per encounter bundle (squads, objects, the encounter's flow) |
 | `es/venus_raid_1/*.esu` | small classes for rows that come in groups (objective, relic, oracle, conflux, teleport, ...) |
 
-## The start slice is 224, not 120
+## The start slice is 224
 
-The content (and the reference notes) start the raid in region `warp_ruins`, slice set 224. The lab's
-older activity table still lists `start=120` for the five activities (`plaza`, a public Venus patrol
-region): that table is stale. The root names `@start_slice("warp_ruins", "landing_phase01")`.
+The content (and the reference notes) start the raid in region `warp_ruins`, slice set 224, and
+`ps4/fixtures/56578/scripts/activities.txt` has the same for the five activities. The root names
+`@start_slice("warp_ruins", "landing_phase01")`.
 
 ## The binder is written from the rows
 
@@ -84,10 +85,32 @@ it; **open value** = a number that no row or source gives, a placeholder of ours
 | The corridor's chest, taken away once somebody opened it | row for the object; notes for when |
 | Which cue starts where (`enc_raid_music.es`) | notes for the order; that they are the raid's music is our reading of the names |
 | Where the party comes back after a wipe (`set_respawn_point`, missions 3 to 10): the middle Conflux from the Confluxes to the Templar, the labyrinth's start for the Gorgons, the chasm's edge for the jump, between the gates for the Gatekeepers and Atheon | row: the names are spawn points of the 56578 static world; notes for the Confluxes, the Oracles, the jump and the Gatekeepers; ours for the Templar, the Gorgons and Atheon, where the notes name none |
-| A cue's switch (`set_switch_mask`): 1 as it starts, 2 at the Templar's end and late in Atheon's fight, 4 as he dies | notes; when "late in the fight" is, is ours (the second Vengeance) |
+| A cue's switch (`set_switch_mask`): 1 as it starts, 2 at the Templar's end and late in Atheon's fight, 4 as he dies | the run's rows (below); when "late in the fight" is, is ours (the second Vengeance) |
 | Every task of an objective counts a reset (`reset()`): the six small encounters as they are placed, Atheon's Harpies at each sending | notes |
-| `end_game(300)` | notes: how long the lifetime's own timer runs once Atheon is dead; an open value |
+| `end_game(300)` | the run's rows (below): how long the lifetime's own timer runs once Atheon is dead; an open value |
 | An objective is announced, stands two seconds later and is taken off when its phase is done with it; its two lines are never started | notes; the seconds are an open value |
+
+### Values read from the run's own rows
+
+The written notes and the fixture do not list these. They were read from the rows that the live host sent in the very run the
+fixture is made from (one run, five players, build 51539), by decoding them; none comes from another group's scripts. The times
+are that run's. **One run on another build: how each is used here is a test target, not a fact about 56578.** The last column
+says what 56578 itself has: "characters" are the tags of its own combatants, reached from the raid's bundles, whose lists of
+temperaments, abilities and performances hold the hash.
+
+| Value | Which rows | In 56578 |
+|---|---|---|
+| temperaments `0x8ED36756`, `0x8FBE64B1`, `0x61902440`, `temper_combat_no_teleport_path` (`0x7E155EE9`), with `temper_always_walk` | all of them, and `0xE41EE95C`, on every squad that marches on a Conflux (from 389.4 s) and on the block of the last stand (from 2479.2 s) | in its characters' lists (`0x61902440` in fewer of them) |
+| temperament `0xE41EE95C` | the same squads, the opening's Praetorians as they go for a plate (99.2 s) and the one at the past's pillar (2435.8 s) | not found so far (its characters were searched in part) |
+| temperament `temper_always_move` (`0xA0FAA3C6`) | the opening's Praetorians (99.2 s), the Harpies of the first flood (504.3 s) | in its characters' lists |
+| temperament `temper_despawn` (`0x1FFF4789`) | the opening's six small encounters, from the raid's beginning (77.1 s) for some ten seconds | in its characters' lists |
+| performance `0xFB33A641` over `0x3FE0B552` | `ultra_minotaur_state_machine`, as Atheon sends some of the party away (2607.8 s, 2680.0 s) | the first in a character behind Atheon's encounter; the second not found so far |
+| ability `spell_casting`, `0xEB7EFDD5` | the first Gatekeeper's orders as he calls for Goblins (2364.9 s) | in his character's own list of abilities, beside `detain` |
+| switch masks 1, 2, 4 | the cues (group `0xf5138a0a`): 1 as each starts; `cue2` 2 a tenth of a second later (1756.9 s); `cue5` 2 at 2735.4 s and 4 at 2745.5 s | not checked |
+| `end_game(300)` | `lifetime_timer`, 300 s at rate 1, as Atheon falls (2751.4 s) | not checked |
+| device positions | plates 0.1 and 0.2, then 0; tower, laser, portal gate, the bridge's door, a jump's block and a teleport circle 0 and 1; a Conflux's block 0, 0.1, 0.2 and 0.5; the wells 0.1 and 0.2; the pit's two chest doors 1, then 0; a pillar 0 and 0.1; a gate of time 0, 0.1 and 0.2; the throne's door 0 and 1, its glass 1, 0.1, 1, the plane 0.1, 1, Atheon's shape 0, 0.1, 0.2 | the plates, the Spire and the portal gate were seen to move in the game; nobody looked at the others for it |
+
+The three names were found by their hash (FNV-1), from the words the game's own names use; the values without one have no known name.
 
 ## Phase to encounter mapping
 
@@ -121,7 +144,7 @@ that every declared member is a row of its bundle with the row's type, and lets 
   quarantine, `of_relic`'s container, `final_relic`, the present's two Oracles, `pm_warp_ruins`, `pm_raid_pit`, `pm_temp`,
   the test rows (`pt_test`, `test_node`, `test_sound`). The chests and spirit blooms of the patrol zone the opening plays
   in are not the raid's.
-- Names still written as a number (`0x...` temperaments and one ability): what they are called is not known.
+- Names still written as a number (four temperaments, one ability, the performance over Atheon's fight): what they are called is not known.
 - Checkpoints are server-side `insertion_point` incidents (pairs at each encounter start in the notes), not rows; none is
   written here.
 - The host's array of a name can run past this bundle's rows when another bundle has more rows of that

@@ -147,7 +147,7 @@ script sc_templar():
     raise_shield()
     sleep(2)
     sq_ultra_hydra.activate_temperament("temper_freeze")
-    sleep_until_timeout(alive(), 30)  # open value: not reported standing yet is not dead
+    sleep_until(alive(), 0.5)  # slow to appear is not dead: nothing goes on before he was seen standing
     fighting = true
     ultra_hydra_enrage_timer.reset(enrage_seconds)
     ultra_hydra_enrage_timer.start()

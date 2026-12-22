@@ -171,12 +171,14 @@ export class World {
         let s = this.squads.get(sk);
         if (!s) { s = { row: sr, gen: 0, asked: 0, killed: 0, wave: 0, alive: [], lost: 0, cells: [0] }; this.squads.set(sk, s); }
         s.alive = s.alive.filter((m) => m.member !== row.key);
-        a.waits = a.placed && (st.spawnMode === 3);
+        // slow to appear (this.late: seconds, by the member's name): until then the client says that the row has no unit
+        a.lateUntil = a.placed && this.late?.[row.name] ? this.now + this.late[row.name] * 10 : undefined;
+        a.waits = a.placed && (st.spawnMode === 3 || !!a.lateUntil);
         if (a.placed && !a.waits) s.alive.push({ born: this.now, taskAt: this.now, member: row.key });
         s.dirty = true;
       }
     }
-    if (a.waits && st.spawnMode !== 3) this.board(row.key);
+    if (a.waits && !a.lateUntil && st.spawnMode !== 3) this.board(row.key);
     if (!a.placed) a.dropId = undefined;
     else if (st.drop?.id && st.drop.id !== a.dropId) {
       a.dropId = st.drop.id;
@@ -190,7 +192,18 @@ export class World {
       d.push(`orders ${cs.cookie}: ` + cs.atoms.map((x) => `${x.atom ?? x.kind}(${[x.name?.toString(16), x.argument?.toString(16), x.point ? this.byKey.get(`${x.point.bundle >>> 0}:${x.point.typeIndex}`)?.name + "#" + x.marker : undefined, x.path ? this.byKey.get(`${x.path.bundle >>> 0}:${x.path.typeIndex}`)?.name + "#" + x.marker : undefined, x.seconds].filter((v) => v !== undefined).join(",")})`).join("; ").slice(0, 200));
     }
     this.actors.set(row.key, a);
-    if (d.length) { show("MEMBER " + d.join(" ")); if (a.placed) this.report(row, { type: "actor_state", generation: a.inc, cookie: a.cookie ?? 0, pc: 0, failed: !!a.dead }); }
+    if (d.length) { show("MEMBER " + d.join(" ")); if (a.placed) this.report(row, { type: "actor_state", generation: a.inc, cookie: a.cookie ?? 0, pc: 0, failed: !!a.dead || !!a.lateUntil }); }
+  }
+  // the members that were slow to appear stand now
+  appear() {
+    for (const [key, a] of this.actors) if (a.lateUntil && this.now >= a.lateUntil) {
+      a.lateUntil = undefined;
+      if (!a.placed) continue;
+      const row = this.byKey.get(key);
+      this.say(row.name, "(appears)");
+      this.board(key);
+      this.report(row, { type: "actor_state", generation: a.inc, cookie: a.cookie ?? 0, pc: 0, failed: false });
+    }
   }
   // seconds a member still has to walk to its task
   toGo(s, m) {
@@ -304,6 +317,7 @@ export class World {
       if (at >= a.len) { this.report(row, { type: "actor_state", generation: a.inc, cookie: a.cookie & 0x7fffffff, pc: a.atoms.length, heartbeat: a.beat, failed: false }); a.atoms = undefined; a.len = undefined; this.say(row.name, `(orders ${a.cookie} done)`); }
       else if (at >= 0.5 && Math.floor(at / 2.5) !== a.beatAt) { a.beatAt = Math.floor(at / 2.5); a.beat = (a.beat ?? 0) + 1; this.report(row, { type: "actor_state", generation: a.inc, cookie: a.cookie & 0x7fffffff, pc: 0, heartbeat: a.beat, failed: false }); }
     }
+    this.appear();
     this.carry();
     this.gazes();
     party?.(this);

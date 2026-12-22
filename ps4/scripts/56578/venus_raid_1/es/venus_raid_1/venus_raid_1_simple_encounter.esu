@@ -5,9 +5,9 @@
 #
 # One of the opening's six small encounters (rows simple_encounter_N.*): a squad and
 # the ground it holds. It stands there before the party comes. From the party's
-# arrival until the Spire starts to grow it carries one temperament more, whose name
-# is not known. The volume and the monitor that say who is near are read by nobody.
-# Our name for the class.
+# arrival until the Spire starts to grow it carries one temperament more
+# (temper_despawn). The volume and the monitor that say who is near are read by
+# nobody. Our name for the class.
 
 static_array<squad, 1> _squad
 objective _objective
@@ -23,8 +23,8 @@ def place():
 
 def hush():
     for sq in _squad:
-        sq.activate_temperament("0x1FFF4789")
+        sq.activate_temperament("temper_despawn")
 
 def rouse():
     for sq in _squad:
-        sq.deactivate_temperament("0x1FFF4789")
+        sq.deactivate_temperament("temper_despawn")

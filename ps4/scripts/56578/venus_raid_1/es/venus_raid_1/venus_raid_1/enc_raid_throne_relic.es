@@ -141,7 +141,7 @@ script sc_gatekeepers():
     sc_fall_back.wake()
     sleep(1)
     storm(sq_present_cloud, obj_throne_present)
-    sleep_until_timeout(sq_present_hydra__hydra.is_alive(), 30)  # open value: not reported standing yet is not dead
+    sleep_until(sq_present_hydra__hydra.is_alive(), 0.5)  # slow to appear is not dead
     sleep_until(not sq_present_hydra__hydra.is_alive(), 0.5)
     # Both ways can be opened now.
     enc_raid_throne.arm(0, true)
@@ -166,7 +166,7 @@ script sc_present_hydra():
     sq_present_hydra.set_task(4)
     sq_present_hydra.place()
     sleep(1)
-    sleep_until_timeout(sq_present_hydra__hydra.is_alive(), 30)
+    sleep_until(sq_present_hydra__hydra.is_alive(), 0.5)
     while sq_present_hydra__hydra.is_alive():
         sq_present_hydra.activate_temperament("temper_freeze")
         sq_present_hydra.activate_temperament("temper_combat_no_fire")
@@ -226,6 +226,7 @@ script sc_past():
     sq_past_hydra.set_objective(obj_throne_past)
     sq_past_hydra.set_task(3)
     sq_past_hydra.place()
+    sleep_until(sq_past_hydra__hydra.is_alive(), 0.5)  # nobody can reach him yet; slow to appear is not dead
     sleep_until(enc_raid_throne.opened(0), 0.5)
     clear_present()
     storm(sq_past_cloud, obj_throne_past)
@@ -256,6 +257,7 @@ script sc_future():
     sq_future_hydra.set_objective(obj_throne_future)
     sq_future_hydra.set_task(4)
     sq_future_hydra.place()
+    sleep_until(sq_future_hydra__hydra.is_alive(), 0.5)
     sleep_until(enc_raid_throne.opened(1), 0.5)
     clear_present()
     send(sq_future_guards, obj_throne_future, 5)
@@ -329,7 +331,7 @@ def march(sq, carrier):
     carrier.drop_squad(sq)
     sleep(1)
     final_pillar.march(sq)
-    for name in ["0xE41EE95C", "0x8ED36756", "temper_always_walk", "0x8FBE64B1", "0x7E155EE9", "0x61902440"]:
+    for name in ["0xE41EE95C", "0x8ED36756", "temper_always_walk", "0x8FBE64B1", "temper_combat_no_teleport_path", "0x61902440"]:
         sq.activate_temperament(name)
 
 def all_marchers():

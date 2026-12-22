@@ -74,7 +74,7 @@ script sc_patrol():
     while true:
         sq_harpy_patrol__harpy.place()
         sq_harpy_patrol__harpy.activate_temperament("temper_gorgon")
-        sleep_until_timeout(alive(), 30)  # open value: not reported standing yet is not dead
+        sleep_until(alive(), 0.5)  # slow to appear is not dead
         while alive():
             sq_harpy_patrol__harpy.execute(cs_patrol(points, rounds()))
             sleep(1)

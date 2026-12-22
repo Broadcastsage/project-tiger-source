@@ -113,7 +113,7 @@ script sc_atheon():
     minotaur_stimulus_cube.create()
     sleep(2)
     sq_ultra_minotaur.deactivate_temperament("temper_intro_act")
-    sleep_until_timeout(alive(), 30)  # open value: not reported standing yet is not dead
+    sleep_until(alive(), 0.5)  # slow to appear is not dead: nothing goes on before he was seen standing
     ultra_minotaur_enrage_timer.reset(enrage_seconds)
     ultra_minotaur_enrage_timer.start()
     sc_sendings.wake()

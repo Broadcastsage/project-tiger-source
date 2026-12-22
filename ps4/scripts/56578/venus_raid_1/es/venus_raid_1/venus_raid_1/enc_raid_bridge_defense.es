@@ -130,15 +130,15 @@ def stage_done(n):
 def lost():
     return conflux_lost
 
-# The way every marching Vex goes: walking, straight at the Conflux. The names
-# but temper_always_walk are not known; the squads of this encounter carry these
-# six.
+# The way every marching Vex goes: walking, straight at the Conflux. Four of the
+# six temperaments have no known name; where they are from is in the README
+# ("Values read from the run's own rows").
 def march_orders(sq):
     sq.activate_temperament("0xE41EE95C")
     sq.activate_temperament("0x8ED36756")
     sq.activate_temperament("temper_always_walk")
     sq.activate_temperament("0x8FBE64B1")
-    sq.activate_temperament("0x7E155EE9")
+    sq.activate_temperament("temper_combat_no_teleport_path")
     sq.activate_temperament("0x61902440")
 
 def group_alive(squads):

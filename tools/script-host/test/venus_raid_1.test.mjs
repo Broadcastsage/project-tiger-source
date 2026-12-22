@@ -232,4 +232,26 @@ describe("the Vault of Glass replay on the content export", { skip: skipReplay }
     const gate = line("vex_infinity_portal_gate", "DEV 1.00");
     assert.ok(laser >= 0 && laser < gate, `the laser first, then the gate opens (${laser}, ${gate})`);
   });
+
+  // A boss the game takes 45 s to put there: his row has no unit yet, and the fight must not go on as if he were beaten.
+  for (const [who, member, phase, party, after] of [
+    ["the Templar", "sq_ultra_hydra__boss", "bridge_phase03", (P) => P.templar({ need: 20 }), (w) => w.phase !== "bridge_phase03"],
+    ["the first Gatekeeper", "sq_present_hydra__hydra", "throne_phase01", (P) => P.gatekeepers(), (w) => (w.up("past_pillar.o_altar")?.dev ?? 0) > 0.05],
+    ["Atheon", "sq_ultra_minotaur__boss", "throne_phase02", (P) => P.atheon({ need: 20 }), (w) => w.complete],
+  ]) {
+    it(`does not take ${who} for dead when he is slow to appear`, async () => {
+      const { World } = await import("./venus_raid_1_client.mjs");
+      const P = await import("./venus_raid_1_parties.mjs");
+      const w = new World({ file: bundlesFile, seed: 1 });
+      w.late = { [member]: 45 };
+      const part = party(P);
+      let started;
+      await w.start(PHASES.findIndex(([name]) => name === phase));
+      const done = await w.run(1500, (world) => { if (world.phase === phase) started ??= world.now; part(world); }, (world) => (started !== undefined && after(world)) || world.errors.length > 0 || world.wiped > 2);
+      assert.deepEqual(w.errors, []);
+      assert.ok(done && after(w), `the fight went on (phase ${w.phase}, ${w.wiped} wipes, at ${w.now / 10} s)`);
+      const at = (text) => w.lines.findIndex((l) => l.includes(` ${member} `) && l.includes(text));
+      assert.ok(at("(appears)") > 0 && at("(dead)") > at("(appears)"), `only after he came and was killed (line ${at("(appears)")}, ${at("(dead)")})`);
+    });
+  }
 });

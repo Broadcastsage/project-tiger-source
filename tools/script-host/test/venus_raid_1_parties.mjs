@@ -95,7 +95,7 @@ export const templar = ({ block = 0.7, need = 90, stats = {} } = {}) => fresh(()
   const h = [...w.hopOns.values()].find((x) => x.row.name === shield && x.row.bundle === w.row(2, "sq_ultra_hydra__boss").bundle);
   if (h?.active && h.state.once && !breakAt) breakAt = w.now + 300 + Math.floor(150 * w.random());
   if (breakAt && w.now >= breakAt && h?.active) { w.strip(shield); breakAt = undefined; }
-  if (boss?.placed && !boss.dead && h && !h.active && t > 200) stats.hurt = hurt += 0.1;
+  if (boss?.placed && !boss.dead && !boss.lateUntil && h && !h.active && t > 200) stats.hurt = hurt += 0.1;
   if (boss?.placed && !boss.dead && hurt >= need) { w.say("PARTY", `the Templar is dead (${hurt.toFixed(0)} s exposed)`); w.kill([...w.squads.values()].find((s) => s.row.name === "sq_ultra_hydra")); }
   for (let i = 0; i < 5; i++) {
     const c = w.up(`${T}[${i}].no_teleport_indicator`);
@@ -147,7 +147,7 @@ export const jump = () => { let at; return (w) => {
 export const gatekeepers = ({ kps = 0.8, how = "hold", stats = {} } = {}) => fresh((w0) => {
   const G = 0x51804887, R = 0xe815dc7f;
   let start, acc = 0; const hydraHp = {}, carry = {};
-  const boss = (w, name) => { const r = w.row(2, name, G); const a = w.actors.get(r.key); return a?.placed && !a.dead; };
+  const boss = (w, name) => { const r = w.row(2, name, G); const a = w.actors.get(r.key); return a?.placed && !a.dead && !a.lateUntil; };
   return (w) => {
   if (w.phase !== "throne_phase01" || w.dead) return;
   start ??= w.now;
@@ -210,7 +210,7 @@ export const atheon = ({ miss = 0, need = 45, nobody = false, stats = {} } = {})
   const vengeance = v?.state.filter && w.byKey.get(`${v.state.filter.bundle >>> 0}:${v.state.filter.typeIndex}`)?.name === "of_boss";
   if (vengeance && sentTo && gate && homeAt === undefined) homeAt = w.now + 25;
   if (homeAt && w.now === homeAt) w.monitor(`pm_${sentTo}`, 0, false, A);
-  if (vengeance && boss?.placed && !boss.dead) { stats.hurt = hurt += 0.1; if (hurt >= need) { w.say("PARTY", "Atheon is dead"); w.kill([...w.squads.values()].find((s) => s.row.name === "sq_ultra_minotaur")); } }
+  if (vengeance && boss?.placed && !boss.dead && !boss.lateUntil) { stats.hurt = hurt += 0.1; if (hurt >= need) { w.say("PARTY", "Atheon is dead"); w.kill([...w.squads.values()].find((s) => s.row.name === "sq_ultra_minotaur")); } }
   const doom = [...w.hopOns.values()].find((h) => h.row.name === "ho_prophecy_of_doom" && h.row.bundle === A);
   if (doom?.active && !w.dead && w.armed) { w.dead = true; for (const s of ["past", "future"]) w.monitor(`pm_${s}`, 0, false, A); sentTo = undefined; }
   acc += 0.5 / 10;

@@ -137,7 +137,7 @@ script sc_attacker():
     sleep(attacker_after)
     sq = sq_p_past_minotaur[0]
     past_pillar.march(sq)
-    for name in ["0x7E155EE9", "0x61902440", "0xE41EE95C"]:
+    for name in ["temper_combat_no_teleport_path", "0x61902440", "0xE41EE95C"]:
         sq.activate_temperament(name)
     while true:
         sq.respawn()

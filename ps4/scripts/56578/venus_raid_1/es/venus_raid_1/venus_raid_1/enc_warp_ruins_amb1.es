@@ -206,13 +206,13 @@ def let_out(pilot, sq):
     sleep(1)
 
 # His wave is there: the Praetorian of this side goes for its plate, and so does
-# every one after him. The names of the temperaments are not known.
+# every one after him. Two of the four temperaments have no known name.
 def storm(side):
     leader = leaders()[side]
     plate = plates()[side]
     if plate.stormed or leader.alive_count() == 0:
         return
-    for name in ["0x7E155EE9", "0xE41EE95C", "0x61902440", "0xA0FAA3C6"]:
+    for name in ["temper_combat_no_teleport_path", "0xE41EE95C", "0x61902440", "temper_always_move"]:
         leader.activate_temperament(name)
     sleep(1)
     plate.march(leader)
