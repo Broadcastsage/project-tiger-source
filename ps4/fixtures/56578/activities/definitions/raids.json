@@ -337,7 +337,7 @@
      ],
      "evidence": {
       "kind": "inferred",
-      "source": "the incident the client sends when this chest is opened (56578); its name here is ours"
+      "source": "the client sent this incident as the chest was opened (56578); its name here is ours"
      }
     },
     {
@@ -376,7 +376,7 @@
      ],
      "evidence": {
       "kind": "inferred",
-      "source": "the incident the client sends when this chest is opened (56578); its name here is ours"
+      "source": "NOT seen from the client: read from its place in 56578's incident catalogue, next to the first chest's; its name here is ours"
      }
     },
     {
@@ -415,7 +415,7 @@
      ],
      "evidence": {
       "kind": "inferred",
-      "source": "the incident the client sends when this chest is opened (56578); its name here is ours"
+      "source": "NOT seen from the client: read from its place in 56578's incident catalogue, next to the first chest's; its name here is ours"
      }
     },
     {
@@ -454,7 +454,7 @@
      ],
      "evidence": {
       "kind": "inferred",
-      "source": "the incident the client sends when this chest is opened (56578); its name here is ours"
+      "source": "NOT seen from the client: read from its place in 56578's incident catalogue, next to the first chest's; its name here is ours"
      }
     },
     {
@@ -493,7 +493,7 @@
      ],
      "evidence": {
       "kind": "inferred",
-      "source": "the incident the client sends when this chest is opened (56578); its name here is ours"
+      "source": "the client sent this incident as the chest was opened (56578); its name here is ours"
      }
     }
    ],

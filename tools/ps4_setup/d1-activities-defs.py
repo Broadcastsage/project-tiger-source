@@ -226,27 +226,31 @@ RAIDS = {
 CROTA_SEGMENTS = {'the-abyss': 0, 'the-bridge': 2, 'ir-yut': 4, 'crota': 5}
 
 # A raid's chests: its name here, the incident the client sends as it is opened (each has its own in 56578's catalogue,
-# beside gather_material), and the encounters whose loot it draws from. ⚠ What a raid chest drew from is not known: ours.
+# beside gather_material), whether the client was seen to send it (56578, when that chest was opened), and the encounters
+# whose loot it draws from. ⚠ 2732 to 2734 were NOT seen: they are read from their place in the catalogue, next to the first
+# chest's. ⚠ What a raid chest drew from is not known: ours.
 RAID_CHESTS = {'Vault of Glass': [
-    ('chest-entrance', 2731, ('confluxes', 'templar')),
-    ('chest-hidden', 2732, ('templar',)),
-    ('chest-obvious', 2733, ('templar',)),
-    ('chest-vault', 2734, ('templar',)),
-    ('chest-templar', 2402, ('templar',)),
+    ('chest-entrance', 2731, True, ('confluxes', 'templar')),
+    ('chest-hidden', 2732, False, ('templar',)),
+    ('chest-obvious', 2733, False, ('templar',)),
+    ('chest-vault', 2734, False, ('templar',)),
+    ('chest-templar', 2402, True, ('templar',)),
 ]}
+CHEST_SEEN = 'the client sent this incident as the chest was opened (56578); its name here is ours'
+CHEST_NOT_SEEN = "NOT seen from the client: read from its place in 56578's incident catalogue, next to the first chest's; its name here is ours"
 
 
 def raid_chests(name, encounters):
     """The definition's `chests`: none without the encounters' loot (the community tables were not read)."""
     loot = {e['id']: [h for r in e.get('rewards', []) for h in r['items']] for e in encounters}
     out = []
-    for cid, incident, of in RAID_CHESTS.get(name, []):
+    for cid, incident, seen, of in RAID_CHESTS.get(name, []):
         items = [h for eid in of for h in loot[eid]]
         if items:
             out.append({'id': cid, 'incident': incident,
                         'rewards': [{'label': cid, 'items': items,
                                      'evidence': ev('stand-in', f"what a raid chest drew from is not known: the list of {', '.join(of)} (ours)")}],
-                        'evidence': ev('inferred', 'the incident the client sends when this chest is opened (56578); its name here is ours')})
+                        'evidence': ev('inferred', CHEST_SEEN if seen else CHEST_NOT_SEEN)})
     return out
 
 
