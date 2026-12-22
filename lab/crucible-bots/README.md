@@ -158,6 +158,41 @@ mod.json `holds` names the rows). It needs two things, and without them no bot h
   objects the script puts in the world, and a plate is held while its own object is there.
 - The volumes' boxes from your own packages: `python3 tools/ps4_setup/d1-mission-objects.py venus_raid_1`.
 
+### In the Vault of Glass (`raid.py`, `raid/`)
+
+In `venus_raid_1` the bots know the raid itself and `holds.py` rests: one job per bot for each part's own mechanic. Two to a plate;
+the lit Confluxes shared out; teams of two that stand where they see their Oracles (`eyes.py` asks the game's own rays); the
+Templar's rings and his shield's moment; the pillars, the block and the two times behind the gates; Atheon's sendings. In the
+Gorgons' Labyrinth and at the jump they wait and leave it to you (mod.json `raid_solo`, `["gorgons", "jump"]` unless set). When you
+are down in a darkness zone, one gets you up. `coach.py` hears how each job went. The numbers in it are ours.
+
+It needs the raid's scripts and its host settings (`ps4/scripts/56578/venus_raid_1`, `D1_AH_SCRIPTS_ROWS_ACTIVITIES`), and:
+
+- the raid's way in, set in the servers' environment before the session starts. It writes what stands where to
+  `content/generated/raid.json`, counts the bots in the raid's volumes, and says when the party is dead (the client reports a bot's
+  death as yours):
+
+  ```
+  D1_AH_SCRIPTS_SIDECAR=node <repository>/lab/crucible-bots/raid/sidecar.mjs
+  D1_AH_HARD_WIPE_BY_SCRIPTS=1
+  ```
+- your own places and walking map, made from your own packages (game data: they stay on your PC, `.gitignore` keeps them out). `ORACLE`
+  is `d1-oracle`, `EXPORT` the content export of the world:
+
+  ```sh
+  cd lab/crucible-bots/raid
+  python3 bundletags.py ORACLE PACKAGES EBOOT CACHE EXPORT.json TAGS BUNDLE...            # the raid's bundles, by group id
+  python3 raid_places.py TAGS EXPORT.json ../content/generated/bundles-export/venus_raid_1.places.json
+  python3 point_sets.py TAGS ../content/generated/bundles-export/venus_raid_1.paths.json WRAPPED_TAG...     # the Gorgons' rounds
+  python3 nav_from_packages.py ORACLE PACKAGES EBOOT CACHE ../../../tools/ps4_setup/d1-navmesh.py ../bodylab/navmesh-venus_raid_1.json ps4_venus_destination
+  ```
+
+Without the places the bots do what they did before: they stay with you and hold the plates.
+
+Writes into bodies (`bodyops.c`, `bodyops.py`) are made by the game's own thread between two frames: the game packs its memory while it
+runs, and a write from outside once hit memory that had just been used again. `guardcac.py` guards a crash at an area change
+(0xCAC832), and `crashcatch.py` keeps who called whom when the game ends anyway. All of it is 56578 only, unverified.
+
 A two-team playlist started with one player stops at team selection (the activity host logs "1 players is outside
 the 2 to 12 range"); `matchbots.py` then holds the player's team byte at 0 through the project's `d1-teams.py` layout
 until the bots join (mod.json `team_gap`, off by default; `team_gap_after_s`). The pick's range (2 to 12) is the
@@ -198,6 +233,7 @@ a row says otherwise.
 | Floors and edges (`actions.py` ray cave, `raypulse.py`) | The brain asks the game's own ray cast (a down ray, and a shot-path ray before firing) instead of only its walked-cell map: bots turn at cliff edges, climb the ledges they can, stop firing into walls they cannot shoot through, and avoid floors that move (`raypulse.py` finds those). Lab runs on Twilight Gap and The Anomaly: climbs doubled with the edge turn; marking the moving floors cut stuck counts from 355 to 313 in one A/B (one run each, a test target, not a constant). |
 | Matchmade Crucible (16 Dec) | A tester on release 0.1.22 (source `1e185823`, emulator `576a1ce`), running this branch's `matchbots.py` and brain: bots filled a **matchmade** Crucible match on the Moon for the first time, and in Private Matches the same day. The tester's verdict: they now play "like bad players, not the unusable ones they were". They still fire and kill, but react slowly after seeing you, rush often (mostly shotgun pushes) and miss a target that stands still by a little. One super was seen. |
 | Crash guards (`guard*.py`) | Each patches a client crash seen after bot rebuilds or in PvE. Each checks the 7-12 bytes it replaces (exactly the bytes its jump overwrites) and that its 14-byte trampoline slot is empty, and refuses to install otherwise. Build 56578 only, unverified. |
+| The Vault of Glass (`raid.py`) | One player with five bots, release 0.1.34 with a host of our own (22 Dec, emulator 0964f419): from the opening to the Gatekeepers' last waves. They hold the plates and the Confluxes, shoot Oracles, take part in the Templar's fight and carry the past's pillar. Still weak: slow at the Oracles, and they die more than a player would. Not seen: Atheon. |
 
 ## Where help is wanted
 
@@ -217,6 +253,12 @@ a row says otherwise.
 | `bodylab/teacher.py`, `bodylab/routesim.py` | Watches the bots on a route (put-back of a bot far behind); offline route simulator |
 | `bodylab/coach.py` | With no route (raids, arenas): stars and marks per bot change its habits (how early it slows near a place to hold, how far it hunts from you), kept per world |
 | `bodylab/holds.py` | Which places of a raid want holding now (mod.json `holds`), from the script host's call trace and your own volume tables |
+| `bodylab/raid.py`, `bodylab/eyes.py` | The Vault of Glass: one job per bot for each part; where an Oracle can be seen from |
+| `raid/sidecar.mjs`, `raid/raid_state.mjs`, `raid/raid_people.mjs` | The raid's way in: the project's script sidecar with the bots' view of the raid, the volumes' counts and the party's death |
+| `raid/bundletags.py`, `raid/raid_places.py`, `raid/point_sets.py`, `raid/nav_from_packages.py`, `raid/bundle_volumes.py`, `raid/oracle.py` | Your own places, patrol ways and walking map out of your packages |
+| `bodylab/bodyops.c`, `bodylab/bodyops.py` | Writes into bodies, made by the game's own thread between two frames |
+| `bodylab/guardcac.py`, `bodylab/crashcatch.py` | A guard for a crash at an area change; who called whom when the game ends |
+| `bodylab/floorspot.py` | Where the bots are put beside you: only where there is floor |
 | `bodylab/navmerge.py` | Scans the loaded world's nav mesh again when you are off the kept one (a raid's next region) and adds the new tiles |
 | `bodylab/bodylab.py` | Command console (`--do "cmd;cmd"`): `bots N`, `localize`, `brains SECS` and probes |
 | `bodylab/phantom.py` | Add, dress and spawn bot players |
