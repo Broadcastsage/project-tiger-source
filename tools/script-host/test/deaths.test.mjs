@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { findBullshcript, loadBullshcript } from "../src/bullshcript.mjs";
 import { IncidentTable } from "../src/incidents.mjs";
 import { ScriptSet } from "../src/scripts.mjs";
@@ -25,7 +25,30 @@ async function start(players) {
   return { s, said, step: (m) => { for (const x of s.handle(m) ?? []) if (x.type === "all_dead") said.push(x.dead); tick(); } };
 }
 
+const ROWS = "D1_AH_SCRIPTS_SQUAD_GENERATION";
+const was = process.env[ROWS];
+const set = (v) => { if (v === undefined) delete process.env[ROWS]; else process.env[ROWS] = v; };
+
+// The activity host starts the sidecar of an activity outside D1_AH_SCRIPTS_ROWS_ACTIVITIES with the row settings empty.
+describe("without the row settings", { skip }, () => {
+  before(() => set(undefined));
+  after(() => set(was));
+
+  it("a session is what it was: nothing of the rows' reports, BullShcript's own scheduler, and a death counts for good", async () => {
+    const { s, said, step } = await start();
+    assert.equal(s.rowReports, undefined);
+    assert.equal(Object.hasOwn(s.runtime.scheduler, "remove"), false);
+    step({ key: "1", type: "player_died" });
+    step({ key: "1", type: "player_spawned" });
+    step({ key: "1", type: "player_died" });
+    assert.deepEqual(said, [true]);
+  });
+});
+
 describe("who is dead", { skip }, () => {
+  before(() => set("1"));
+  after(() => set(was));
+
   it("counts a player who spawned again as alive, and sees the next death", async () => {
     const { said, step } = await start();
     step({ key: "1", type: "player_died" });
