@@ -2831,6 +2831,7 @@ impl ScriptBridge {
     /// Lab/tests: replaces the knob (`D1_AH_HARD_WIPE`).
     pub fn set_hard_wipe(&mut self, on: bool) {
         self.hard_wipe = on;
+        self.encoders.set_hard_wipe(on);
         self.rows_wanted.1 = on;
     }
 
@@ -3779,6 +3780,7 @@ impl ScriptBridge {
         }
         let here = self.encoders.rows_here(u32::from(activity_index));
         (self.object_states, self.hard_wipe) = (self.rows_wanted.0 && here, self.rows_wanted.1 && here);
+        self.encoders.set_hard_wipe(self.hard_wipe);
         self.in_flight = None;
         tracing::info!(
             "⭐ script bridge: activity {activity_index} is {} ({} rows, {} with values, lifetime {first}{}); starting its sidecar",
@@ -4469,11 +4471,11 @@ impl ScriptBridge {
         }
     }
 
-    /// The lifetime names the running phase: with `D1_AH_SCRIPTS_MISSION_PHASE`, and with the row knobs. A darkness zone needs
+    /// The lifetime names the running phase: with `D1_AH_SCRIPTS_MISSION_PHASE`, and where a darkness zone holds. The zone needs
     /// it: the client takes the hard wipe's rules only in the bubble of the phase (`0x3d5f90`: the row's `+0` and the
     /// player's bubble equal to the lifetime's `+0xC`), so without it everybody respawns by themselves in a raid.
     fn names_phase(&self) -> bool {
-        self.config.mission_phase || self.encoders.squad_generation()
+        self.config.mission_phase || self.encoders.zones_hold()
     }
 
     fn lifetime_row(&self, state: i8, phase: Option<MissionPhase>, respawn: Option<Option<(u32, u32)>>) -> Row {
@@ -5153,7 +5155,7 @@ impl ScriptBridge {
                 self.framework_events.push(crate::encounter_framework::Event::AllPlayersDead);
             }
             SidecarMsg::RespawnOpen {} => {
-                if self.wipe.is_none() && self.encoders.squad_generation() {
+                if self.wipe.is_none() && self.encoders.zones_hold() {
                     self.wipe_light_on(Some("a player nobody could get up"), now);
                 }
             }
@@ -10498,10 +10500,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_darkness_zone_holds_its_dead_only_where_the_hard_wipe_runs() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        for (activities, wipes, holds) in [(vec![165], true, true), (vec![165], false, false), (vec![12], true, false)] {
+            let mut b = bridge(&shared, false);
+            b.encoders.set_squad_generation(true);
+            b.encoders.set_rows_activities(activities.clone());
+            b.set_hard_wipe(wipes);
+            b.on_client_message(&join(7), 165, HOST, Instant::now());
+            assert_eq!((b.hard_wipe, b.encoders.zones_hold()), (holds, holds), "{activities:?}, wipe {wipes}");
+        }
+    }
+
+    #[test]
     fn with_the_row_knobs_the_lifetime_names_the_phase_and_where_the_party_comes_back() {
         let shared = Arc::new(Mutex::new(Shared::default()));
-        for on in [false, true] {
-            let mut rig = WipeRig::new(&shared, true);
+        // Without the hard wipe the phase stays unnamed: a darkness zone would hold a dead party that nothing brings back.
+        for (on, wipes) in [(false, true), (true, true), (true, false)] {
+            let mut rig = WipeRig::new(&shared, wipes);
             Arc::get_mut(&mut rig.b.config).expect("one owner").mission_phase = false;
             rig.b.encoders.set_squad_generation(on);
             rig.b.apply(
@@ -10519,7 +10535,7 @@ pub(crate) mod tests {
             let before = life(&mut rig.b, serde_json::json!({"state": 2}));
             assert_eq!((before.3, before.4), (le(&tail, 0x4C8) as i32, le(&tail, 0x4CC)));
             let named = (2, crate::incident_catalog::fnv1("some_phase"), 26 >> 3);
-            let phase = if on { named } else { (-1, none, -1) };
+            let phase = if on && wipes { named } else { (-1, none, -1) };
             let at = if on { (26, 0x1234) } else { (before.3, before.4) };
             let said = life(&mut rig.b, serde_json::json!({"state": 2, "respawnPoint": {"sliceSet": 26, "name": 0x1234}}));
             assert_eq!(said, (phase.0, phase.1, phase.2, at.0, at.1));

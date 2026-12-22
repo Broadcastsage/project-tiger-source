@@ -1022,6 +1022,8 @@ pub struct RowEncoders {
     /// `D1_AH_SCRIPTS_HOP_ONS=1`: hop-on rows and the filters they read go out, timer rows too, and the client's report of a
     /// hop-on goes to the scripts.
     hop_ons: bool,
+    /// The hard wipe runs in this activity (`D1_AH_HARD_WIPE`; the bridge says so as a run starts), see [`Self::zones_hold`].
+    hard_wipe: bool,
     /// The two above as the knobs say, and `D1_AH_SCRIPTS_ROWS_ACTIVITIES=12,13`: they hold for these activities only, with the
     /// object states and the hard wipe (empty: for every activity).
     rows_wanted: (bool, bool),
@@ -1100,6 +1102,7 @@ impl RowEncoders {
             countdown_wanted: object_countdown_knob(),
             squad_generation: knob("D1_AH_SCRIPTS_SQUAD_GENERATION"),
             hop_ons: knob("D1_AH_SCRIPTS_HOP_ONS"),
+            hard_wipe: false,
             rows_wanted: (knob("D1_AH_SCRIPTS_SQUAD_GENERATION"), knob("D1_AH_SCRIPTS_HOP_ONS")),
             rows_activities: activity_list(std::env::var("D1_AH_SCRIPTS_ROWS_ACTIVITIES").ok().as_deref()),
             objective_no_nav: std::env::var("D1_AH_OBJECTIVE_NO_NAV").is_ok_and(|v| v.trim() == "1"),
@@ -1142,6 +1145,17 @@ impl RowEncoders {
 
     pub fn squad_generation(&self) -> bool {
         self.squad_generation
+    }
+
+    /// Whether the hard wipe runs in this activity.
+    pub fn set_hard_wipe(&mut self, on: bool) {
+        self.hard_wipe = on;
+    }
+
+    /// A darkness zone keeps its dead: with the squad generations, and only where the hard wipe can bring a dead party back.
+    /// Without the wipe everybody respawns by themselves in it, as before; nobody would come back otherwise.
+    pub fn zones_hold(&self) -> bool {
+        self.squad_generation && self.hard_wipe
     }
 
     /// The row knobs hold here: what else the scripts of the activities in `D1_AH_SCRIPTS_ROWS_ACTIVITIES` need of a row goes
@@ -1990,9 +2004,9 @@ impl RowEncoders {
                 let enabled = state.get("enabled").and_then(Value::as_bool).unwrap_or(false);
                 let mut image = base_a(TAG_HARD_WIPE).unwrap_or_else(|| vec![0; HARD_WIPE_SIZE]);
                 image.resize(HARD_WIPE_SIZE, 0);
-                // `+1` goes with `+0` with the row knobs, as the live host had it in a raid; the client reads it for a player who
+                // `+1` goes with `+0` where the zone holds, as the live host had it in a raid; the client reads it for a player who
                 // is outside of the phase's bubble (`0x3d6340`).
-                set_hard_wipe(&mut image, enabled, enabled && self.squad_generation, None);
+                set_hard_wipe(&mut image, enabled, enabled && self.zones_hold(), None);
                 with_a(TAG_HARD_WIPE, image)
             }
             "timer" | "objectFilter" => Encoded::Unsupported(format!(
@@ -2522,7 +2536,10 @@ mod object_timer_tests {
             let Encoded::Row(row) = e.encode(key, "hardWipeGlobals", &json!({"enabled": on}), None, CTX, &|_| None) else { panic!("no row") };
             row.a.expect("an image").1[..2].to_vec()
         };
-        assert_eq!((bytes(&mut with_row_knobs(), true), bytes(&mut with_row_knobs(), false)), (vec![1, 1], vec![0, 0]));
+        let mut wipes = with_row_knobs();
+        wipes.set_hard_wipe(true);
+        assert_eq!((bytes(&mut wipes, true), bytes(&mut wipes, false)), (vec![1, 1], vec![0, 0]));
+        assert_eq!(bytes(&mut with_row_knobs(), true), vec![1, 0], "no hard wipe: as before");
         assert_eq!(bytes(&mut RowEncoders::new(), true), vec![1, 0], "off: as before");
     }
 
