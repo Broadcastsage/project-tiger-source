@@ -100,12 +100,27 @@ pub fn tutorial_special_weapon(class_type: u32) -> Option<u32> {
     }
 }
 
+/// The item level a tutorial grant takes from `D1_STARTER_ITEM_LEVEL` (`knob`): below level 40 only.
+pub(crate) fn tutorial_starter_level(item_hash: u32, character_level: u32, knob: Option<i32>) -> Option<i32> {
+    knob.filter(|_| character_level < 40 && (0..3).any(|class| tutorial_special_weapon(class) == Some(item_hash)))
+}
+
 /// F49: one named item, at the item's own lowest Light (`ItemInstance::roll` clamps), as the live
 /// host's push answered the client's `tutorial_weapon_special` (live capture, 685 s).
 pub fn grant_item(store: &mut dyn RewardStore, character: CharacterId, item_hash: u32, seed: Option<u64>) -> Result<RewardGrant> {
     let seed = seed.unwrap_or_else(|| super::seed_from_env(store.now()));
     let id = store.new_instance_id();
-    store.put_item(character, ItemInstance::roll(id, item_hash, 0, &mut Rng::new(seed))?);
+    let mut item = ItemInstance::roll(id, item_hash, 0, &mut Rng::new(seed))?;
+    let level = store.character_level(character);
+    if let Some(starter) = tutorial_starter_level(item_hash, level, crate::content::starter_item_level()) {
+        // The Light whose element level is the starter level.
+        item.primary = crate::content::level_primary(starter).unwrap_or(item.primary);
+    } else if crate::content::drop_light_enabled() {
+        if let Some(content) = crate::content::item_index(item_hash) {
+            item.primary = crate::content::band_drop_light(content, item.primary, level, || store.gear_light());
+        }
+    }
+    store.put_item(character, item);
     Ok(RewardGrant { character, seed, items: vec![id], rules: vec!["item.named"], ..Default::default() })
 }
 
@@ -239,6 +254,15 @@ mod tests {
         let mut v: Vec<_> = tables().activities.values().filter(|a| a.rewards.iter().any(|(h, v)| *h == display && *v > 0)).map(|a| a.hash).collect();
         v.sort();
         v[0]
+    }
+
+    #[test]
+    fn the_starter_level_is_for_tutorial_grants_below_40() {
+        let tutorial = tutorial_special_weapon(1).unwrap();
+        assert_eq!(tutorial_starter_level(tutorial, 3, Some(1)), Some(1));
+        assert_eq!(tutorial_starter_level(tutorial, 40, Some(1)), None);
+        assert_eq!(tutorial_starter_level(tutorial, 3, None), None);
+        assert_eq!(tutorial_starter_level(crate::rewards::ARCADIA_CLASS_JUMPSHIP, 3, Some(1)), None);
     }
 
     #[test]
