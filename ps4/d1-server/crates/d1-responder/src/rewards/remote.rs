@@ -1315,6 +1315,13 @@ mod tests {
             }
         }
         assert_eq!(drawn(&[0xDEAD_BEEF], 1, 2, &mut Rng::new(7)), [0xDEAD_BEEF], "an unknown item is place_items' to note");
+        // A piece that is listed twice is one piece (Aksis's list has one), a stack that is listed twice is two.
+        let piece = |gear: bool| t.items.values().filter(|d| d.instanced && d.is_gear() == gear && d.class_type == 3).map(|d| d.hash).min().unwrap();
+        let stack = t.items.values().filter(|d| !d.instanced).map(|d| d.hash).min().unwrap();
+        let (gear, other) = (piece(true), piece(false));
+        for seed in 0..20 {
+            assert_eq!(drawn(&[gear, other, gear, stack, other, stack], 1, 2, &mut Rng::new(seed)), [gear, other, stack, stack]);
+        }
     }
 
     /// Through the grant itself: two Guardians of one class draw for themselves, a line applied again gives the same pieces, and a
@@ -1331,7 +1338,9 @@ mod tests {
         let given = |who: Identity, activity: u32, encounter: &str, list: &[u32]| -> (Vec<u32>, Vec<u32>) {
             let mut s = Store::in_memory(who, &src);
             let index = ResponderIndex::from_slots(&s.record.account.slots);
-            let g = execute_with(&mut s, &loot_command(who.character, activity, encounter, list), &index, 1, true, None).unwrap();
+            // (a seed of the line's own: without one the week decides, and the test would be another one every week)
+            let line = GrantCommand { seed: Some(1), ..loot_command(who.character, activity, encounter, list) };
+            let g = execute_with(&mut s, &line, &index, 1, true, None).unwrap();
             let kept = s.character_attribute(ATTR_INSTANCES).and_then(Value::as_array).cloned().unwrap_or_default();
             let mut pieces: Vec<u32> = kept.iter().map(|i| i["item"]["item_hash"].as_u64().unwrap() as u32).collect();
             pieces.sort_unstable();
