@@ -45,18 +45,29 @@ pub fn phase(world: &str, name_hash: u32) -> Option<u32> {
 /// `D1_AH_SCRIPTS_START_POINT=INDEX:HASH[,...]` (lab, beside `D1_AH_SCRIPTS_START_PHASE`): the spawn point a run that starts
 /// at a later script phase lands on, by its name's hash. Each checkpoint of a raid has its own in one and the same area
 /// (the Gorgons' start and their exit in Vault of Glass), and the area's first or unnamed set is whichever comes.
+/// It holds for the activity's landing with or without a later start phase, and only with `D1_AH_SPAWN_TRANSITIONS=1`.
 pub fn start_point(activity: u16) -> Option<u32> {
     static T: OnceLock<HashMap<u16, u32>> = OnceLock::new();
     T.get_or_init(|| parse_start_points(&std::env::var("D1_AH_SCRIPTS_START_POINT").unwrap_or_default())).get(&activity).copied()
 }
 
+fn parse_start_point(pair: &str) -> Option<(u16, u32)> {
+    let (index, hash) = pair.split_once(':')?;
+    let hash = hash.trim();
+    let hash = hash.strip_prefix("0x").or_else(|| hash.strip_prefix("0X")).unwrap_or(hash);
+    Some((index.trim().parse().ok()?, u32::from_str_radix(hash, 16).ok()?))
+}
+
 fn parse_start_points(text: &str) -> HashMap<u16, u32> {
     text.split(',')
+        .map(str::trim)
+        .filter(|pair| !pair.is_empty())
         .filter_map(|pair| {
-            let (index, hash) = pair.trim().split_once(':')?;
-            let hash = hash.trim();
-            let hash = hash.strip_prefix("0x").or_else(|| hash.strip_prefix("0X")).unwrap_or(hash);
-            Some((index.trim().parse().ok()?, u32::from_str_radix(hash, 16).ok()?))
+            let entry = parse_start_point(pair);
+            if entry.is_none() {
+                tracing::warn!("D1_AH_SCRIPTS_START_POINT: {pair:?} is not ACTIVITY:HASH (a spawn point's name hash, hexadecimal): left out");
+            }
+            entry
         })
         .collect()
 }
