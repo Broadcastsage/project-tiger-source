@@ -6,7 +6,9 @@
 // the order of the capture's phase triggers are evidence; which squad belongs to which step, the order of the waves and every
 // condition that ends a step without a trigger or volume row are stand-ins of ours.
 import path from "node:path";
+import { lairOrders } from "../strike-gen/lair_orders.mjs";
 import { OUT, write } from "../strike-gen/lib.mjs";
+import { INTERACT_CLASS } from "./common.mjs";
 
 const W = "cosmo_portal_1";
 const REF = "enc_refinery_portal1";
@@ -18,6 +20,7 @@ export const spec = {
   phaseBundle: "cosmo_portal1_activity",
   start: ["rocketyard", "phase00"],
   pad: 8,
+  extraClasses: [[`${W}_interact`, INTERACT_CLASS(W, "Used by the refinery's Ghost scan console (sp_placement_array).", { disarm: true })]],
   rootComment: `The Devils' Lair (world cosmo_portal_1; activity 302 and the heroic, nightfall and playlist activities that name the same world). The root starts nothing of its own: it declares the eight phase rows of its bundle in the order of the number in their names, and each phase is the mission file beside it. Authored for this project from the rows of the content export and the order of a live capture's triggers (Xbox 360, build 51539); it is not Bungie's script. STAND-INS (ours), all of them: which squads belong to which step and the order of the waves; squads placed directly in place of their dropships; the tank and the boss as the kill that ends their step; the two doors opened after the tank; the laser grid taken down when the refinery waves are dead (no hack interaction row); no hard wipe.`,
   regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: rocketyard is slice set 160, refinery 152, blast 16, ship 168), in the order the capture walks them. The start is the Rocket Yard (160), as the activity table says.`,
   phases: [
@@ -57,14 +60,27 @@ obj_s1_phase01_m2.finish()`,
     {
       name: "phase02",
       region: "refinery",
-      short: "the refinery: hold while the Ghost hacks the grid",
-      comment: `the hack. One player objective; the Ghost's lines (m02_x20 to m02_x60) and the alarm are started between the waves (the lines' places are ours). The phase ends when the waves are dead and the grid comes down (ours: the rows hold no hack interaction or timer).`,
+      short: "the refinery: the Ghost at the console, and hold while it hacks the grid",
+      comment: `the hack. The objective (obj_s1_phase02_m1) is shown and the console is placed (sp_placement_array, an interactable placement of the refinery bundle, usable by the players who hold the flag of its import identifier, like the one of strike_starfish, the same refinery). Nothing goes on until a player has used it. Then the scan cage stands, the alarm sounds, the player objective po_repel_fallen01 is shown and the waves come; the Ghost's lines (m02_x20 to m02_x60) are started between them (the lines' places are ours). The phase ends when the waves are dead and the grid comes down.`,
       objectives: ["obj_s1_phase02_m1"],
+      bare: ["po_repel_fallen01"],
       seqs: ["m02_alarm", "m02_x20", "m02_x30", "m02_x40", "m02_x50", "m02_x60"],
       encs: [REF],
+      defs: `def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()`,
       body: `obj_s1_phase02_m1.announce()
+${REF}.arm_scan()
+sleep_until(${REF}.scan_used())
+${REF}.start_scan()
+obj_s1_phase02_m1.finish()
 m02_x20.start()
 m02_alarm.start()
+show(po_repel_fallen01)
 ${REF}.begin_waves()
 sleep_until(${REF}.wave_count() >= 1)
 m02_x30.start()
@@ -75,7 +91,7 @@ m02_x50.start()
 sleep_until(${REF}.waves_cleared())
 m02_x60.start()
 ${REF}.drop_grid()
-obj_s1_phase02_m1.finish()`,
+done(po_repel_fallen01)`,
     },
     {
       name: "phase03",
@@ -155,7 +171,9 @@ set_activity_complete()`,
   encounters: [
     {
       bundle: REF,
-      header: `The refinery: the encounter of phase01 to phase03 (slice set 152). The trash squads, the Fallen and Hive playfight, the laser grid and the waves of the hack: the five fallen01 squads, then the five fallen02, then the four Hive squads, then the three fallen03 with the five suppressor squads. STAND-INS (ours): which squads make which wave and their order (read from their names); the grid is o_laserweb01 to 03 and the Ghost's scan cage, raised in phase01 and deleted when the waves are dead. Not written: the laser web's pushers, nut blocks and behaviour objects, the placement array, the squad groups, the AI objectives and the firing areas.`,
+      orders: lairOrders,
+      extraDecls: [`${W}_interact sp_placement_array`],
+      header: `The refinery: the encounter of phase01 to phase03 (slice set 152). The trash squads, the Fallen and Hive playfight, the laser grid and the waves of the hack: the five fallen01 squads, then the five fallen02, then the four Hive squads, then the three fallen03 with the five suppressor squads. STAND-INS (ours): which squads make which wave and their order (read from their names); the grid is o_laserweb01 to 03, raised in phase01 and deleted when the waves are dead, with the Ghost's console (sp_placement_array) and its scan cage; which squad takes which task of the bundle's AI objectives (tools/strike-gen/lair_orders.mjs). Not written: the laser web's pushers, nut blocks and behaviour objects, the squad groups and the firing areas.`,
       body(e) {
         e.bools.push("hack_done = false");
         e.obj("o_laserweb01", "o_laserweb02", "o_laserweb03", "o_ghost_scan_cage_orb", "o_ghost_scan_cage_cyln");
@@ -175,9 +193,18 @@ def place_playfight():
 def place_exit_trash():
     ${e.P(/^sq_trash02_/)}
 
-def begin_waves():
+# The Ghost's console: placed and armed for the players; its use raises the scan cage.
+def arm_scan():
+    sp_placement_array.arm()
+
+def scan_used():
+    return sp_placement_array.used()
+
+def start_scan():
     o_ghost_scan_cage_orb.create()
     o_ghost_scan_cage_cyln.create()
+
+def begin_waves():
     sc_waves.wake()
 
 script sc_waves():
@@ -197,6 +224,7 @@ def waves_cleared():
     return hack_done
 
 def drop_grid():
+    sp_placement_array.disarm()
     o_laserweb01.delete_object()
     o_laserweb02.delete_object()
     o_laserweb03.delete_object()
@@ -206,7 +234,8 @@ def drop_grid():
     },
     {
       bundle: BLAST,
-      header: `The blast yard: the encounter of phase04 (slice set 16). The Devil Walker (sq_tank) with the Fallen of the left, right, middle, rear and door squads and the two shank squads. STAND-INS (ours): the tank is placed directly (the dropship that carries it, sq_dropship_tank, and its flight paths are not written); all the Fallen are placed with it, and only the tank's death ends the fight. Not written: the anti-cheese squad, monitor and volume, the squad groups, the AI objectives and the firing areas.`,
+      orders: lairOrders,
+      header: `The blast yard: the encounter of phase04 (slice set 16). The Devil Walker (sq_tank) with the Fallen of the left, right, middle, rear and door squads and the two shank squads. STAND-INS (ours): the tank is placed directly (the dropship that carries it, sq_dropship_tank, and its flight paths are not written); all the Fallen are placed with it, and only the tank's death ends the fight; which squad takes which task of the bundle's AI objectives (tools/strike-gen/lair_orders.mjs). Not written: the anti-cheese squad, monitor and volume, the squad groups and the firing areas.`,
       body(e) {
         e.bools.push("tank_done = false");
         return `def begin_tank():
@@ -223,7 +252,8 @@ def tank_cleared():
     },
     {
       bundle: SHIP,
-      header: `The Lair: the encounter of phase05 and phase06 (slice set 168). The guards (the four sq_bossbattle_fallen squads), Sepiks Prime (sq_bossbattle_boss01, member __servitor) and the Fallen that join the fight in three waves while it stands: reinforcements 1, reinforcements 2, then the drop squads and the sweeper, each with shanks. STAND-INS (ours): the waves come as the one before dies (no health thresholds), the drop squads are placed directly (sq_dropship_fallen01 and its paths are not written), and only the boss's death ends the fight. Not written: the boss's teleports, shields, invulnerability and soul effects, o_sepix_stim, the anti-cheese squads, the kill volumes, the squad groups, the AI objectives and the firing areas.`,
+      orders: lairOrders,
+      header: `The Lair: the encounter of phase05 and phase06 (slice set 168). The guards (the four sq_bossbattle_fallen squads), Sepiks Prime (sq_bossbattle_boss01, member __servitor) and the Fallen that join the fight in three waves while it stands: reinforcements 1, reinforcements 2, then the drop squads and the sweeper, each with shanks. STAND-INS (ours): the waves come as the one before dies (no health thresholds), the drop squads are placed directly (sq_dropship_fallen01 and its paths are not written), and only the boss's death ends the fight; which squad takes which task of the bundle's AI objectives (tools/strike-gen/lair_orders.mjs). Not written: the boss's teleports, shields, invulnerability and soul effects, o_sepix_stim, the anti-cheese squads, the kill volumes, the squad groups and the firing areas.`,
       body(e) {
         e.bools.push("guards_done = false", "boss_done = false");
         e.trig("pt_arenaentry01");

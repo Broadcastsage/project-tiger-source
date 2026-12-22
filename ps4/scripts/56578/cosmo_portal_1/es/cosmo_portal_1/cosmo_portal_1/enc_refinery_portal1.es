@@ -7,9 +7,10 @@
 # and Hive playfight, the laser grid and the waves of the hack: the five fallen01 squads, then the
 # five fallen02, then the four Hive squads, then the three fallen03 with the five suppressor
 # squads. STAND-INS (ours): which squads make which wave and their order (read from their names);
-# the grid is o_laserweb01 to 03 and the Ghost's scan cage, raised in phase01 and deleted when the
-# waves are dead. Not written: the laser web's pushers, nut blocks and behaviour objects, the
-# placement array, the squad groups, the AI objectives and the firing areas.
+# the grid is o_laserweb01 to 03, raised in phase01 and deleted when the waves are dead, with the
+# Ghost's console (sp_placement_array) and its scan cage; which squad takes which task of the
+# bundle's AI objectives (tools/strike-gen/lair_orders.mjs). Not written: the laser web's pushers,
+# nut blocks and behaviour objects, the squad groups and the firing areas.
 
 @activity_bundle("enc_refinery_portal1")
 bool hack_done = false
@@ -22,18 +23,22 @@ squad sq_trash01_hive01
 squad sq_trash01_hive02
 squad sq_trash01_hive03
 squad sq_trash01_fallen01
+objective obj_trash
 squad sq_playfight_fallen01
 squad sq_playfight_fallen02
 squad sq_playfight_hive01
 squad sq_playfight_hive02
+objective obj_refinery_playfight
 squad sq_trash02_fallen01
 squad sq_trash02_fallen02
 squad sq_trash02_fallen03
+objective obj_refinery_trash
 squad sq_objective_fallen01a
 squad sq_objective_fallen01b
 squad sq_objective_fallen01c
 squad sq_objective_fallen01d
 squad sq_objective_fallen01e
+objective obj_refinery_objective
 squad sq_objective_fallen02a
 squad sq_objective_fallen02b
 squad sq_objective_fallen02c
@@ -51,6 +56,7 @@ squad sq_objective_suppressors02
 squad sq_objective_suppressors03
 squad sq_objective_suppressors04
 squad sq_objective_suppressors05
+cosmo_portal_1_interact sp_placement_array
 cosmo_portal_1_squadwait cw_0
 cosmo_portal_1_squadwait cw_1
 cosmo_portal_1_squadwait cw_2
@@ -262,27 +268,154 @@ def raise_grid():
     o_laserweb03.create()
 
 def place_trash():
-    place_squads([sq_trash01_hive01, sq_trash01_hive02, sq_trash01_hive03, sq_trash01_fallen01], [])
+    sq_trash01_hive01.set_objective(obj_trash)
+    sq_trash01_hive01.set_task("0xFE049731")
+    sq_trash01_hive01.place()
+    sq_trash01_hive02.set_objective(obj_trash)
+    sq_trash01_hive02.set_task("0xDC76F350")
+    sq_trash01_hive02.place()
+    sq_trash01_hive03.set_objective(obj_trash)
+    sq_trash01_hive03.set_task("0xAB7A7F89")
+    sq_trash01_hive03.place()
+    sq_trash01_fallen01.set_objective(obj_trash)
+    sq_trash01_fallen01.set_task("0x7B0A0B67")
+    sq_trash01_fallen01.place()
 
 def place_playfight():
-    place_squads([sq_playfight_fallen01, sq_playfight_fallen02, sq_playfight_hive01, sq_playfight_hive02], [])
+    sq_playfight_fallen01.set_objective(obj_refinery_playfight)
+    sq_playfight_fallen01.set_task("ground_fallen")
+    sq_playfight_fallen01.place()
+    sq_playfight_fallen02.set_objective(obj_refinery_playfight)
+    sq_playfight_fallen02.set_task("snipers")
+    sq_playfight_fallen02.place()
+    sq_playfight_hive01.set_objective(obj_refinery_playfight)
+    sq_playfight_hive01.set_task("hive01")
+    sq_playfight_hive01.place()
+    sq_playfight_hive02.set_objective(obj_refinery_playfight)
+    sq_playfight_hive02.set_task("hive02")
+    sq_playfight_hive02.place()
 
 def place_exit_trash():
-    place_squads([sq_trash02_fallen01, sq_trash02_fallen02, sq_trash02_fallen03], [])
+    sq_trash02_fallen01.set_objective(obj_refinery_trash)
+    sq_trash02_fallen01.set_task("0x86F5772D")
+    sq_trash02_fallen01.place()
+    sq_trash02_fallen02.set_objective(obj_refinery_trash)
+    sq_trash02_fallen02.set_task("0xC8966C13")
+    sq_trash02_fallen02.place()
+    sq_trash02_fallen03.set_objective(obj_refinery_trash)
+    sq_trash02_fallen03.set_task("0xC8966C10")
+    sq_trash02_fallen03.place()
 
-def begin_waves():
+# The Ghost's console: placed and armed for the players; its use raises the scan cage.
+def arm_scan():
+    sp_placement_array.arm()
+
+def scan_used():
+    return sp_placement_array.used()
+
+def start_scan():
     o_ghost_scan_cage_orb.create()
     o_ghost_scan_cage_cyln.create()
+
+def begin_waves():
     sc_waves.wake()
 
 script sc_waves():
-    fight([sq_objective_fallen01a, sq_objective_fallen01b, sq_objective_fallen01c, sq_objective_fallen01d, sq_objective_fallen01e], [])
+    sq_objective_fallen01a.set_objective(obj_refinery_objective)
+    sq_objective_fallen01a.set_task("wave01a")
+    carry_mark(sq_objective_fallen01a)
+    sq_objective_fallen01a.place()
+    sq_objective_fallen01b.set_objective(obj_refinery_objective)
+    sq_objective_fallen01b.set_task("wave01b")
+    carry_mark(sq_objective_fallen01b)
+    sq_objective_fallen01b.place()
+    sq_objective_fallen01c.set_objective(obj_refinery_objective)
+    sq_objective_fallen01c.set_task("wave01c")
+    carry_mark(sq_objective_fallen01c)
+    sq_objective_fallen01c.place()
+    sq_objective_fallen01d.set_objective(obj_refinery_objective)
+    sq_objective_fallen01d.set_task("wave01d")
+    carry_mark(sq_objective_fallen01d)
+    sq_objective_fallen01d.place()
+    sq_objective_fallen01e.set_objective(obj_refinery_objective)
+    sq_objective_fallen01e.set_task("wave01e")
+    carry_mark(sq_objective_fallen01e)
+    sq_objective_fallen01e.place()
+    sleep_until(squads_dead([sq_objective_fallen01a, sq_objective_fallen01b, sq_objective_fallen01c, sq_objective_fallen01d, sq_objective_fallen01e], []))
     waves = 1
-    fight([sq_objective_fallen02a, sq_objective_fallen02b, sq_objective_fallen02c, sq_objective_fallen02d, sq_objective_fallen02e], [])
+    sq_objective_fallen02a.set_objective(obj_refinery_objective)
+    sq_objective_fallen02a.set_task("wave02a")
+    carry_mark(sq_objective_fallen02a)
+    sq_objective_fallen02a.place()
+    sq_objective_fallen02b.set_objective(obj_refinery_objective)
+    sq_objective_fallen02b.set_task("wave02a")
+    carry_mark(sq_objective_fallen02b)
+    sq_objective_fallen02b.place()
+    sq_objective_fallen02c.set_objective(obj_refinery_objective)
+    sq_objective_fallen02c.set_task("wave02a")
+    carry_mark(sq_objective_fallen02c)
+    sq_objective_fallen02c.place()
+    sq_objective_fallen02d.set_objective(obj_refinery_objective)
+    sq_objective_fallen02d.set_task("wave02_rush")
+    carry_mark(sq_objective_fallen02d)
+    sq_objective_fallen02d.place()
+    sq_objective_fallen02e.set_objective(obj_refinery_objective)
+    sq_objective_fallen02e.set_task("wave02_rush")
+    carry_mark(sq_objective_fallen02e)
+    sq_objective_fallen02e.place()
+    sleep_until(squads_dead([sq_objective_fallen02a, sq_objective_fallen02b, sq_objective_fallen02c, sq_objective_fallen02d, sq_objective_fallen02e], []))
     waves = 2
-    fight([sq_objective_hive01, sq_objective_hive02, sq_objective_hive03, sq_objective_hive04], [])
+    sq_objective_hive01.set_objective(obj_refinery_objective)
+    sq_objective_hive01.set_task("hive_disruptor01")
+    carry_mark(sq_objective_hive01)
+    sq_objective_hive01.place()
+    sq_objective_hive02.set_objective(obj_refinery_objective)
+    sq_objective_hive02.set_task("hive_disruptor02")
+    carry_mark(sq_objective_hive02)
+    sq_objective_hive02.place()
+    sq_objective_hive03.set_objective(obj_refinery_objective)
+    sq_objective_hive03.set_task("hive_disruptor03")
+    carry_mark(sq_objective_hive03)
+    sq_objective_hive03.place()
+    sq_objective_hive04.set_objective(obj_refinery_objective)
+    sq_objective_hive04.set_task("hive_disruptor04")
+    carry_mark(sq_objective_hive04)
+    sq_objective_hive04.place()
+    sleep_until(squads_dead([sq_objective_hive01, sq_objective_hive02, sq_objective_hive03, sq_objective_hive04], []))
     waves = 3
-    fight([sq_objective_fallen03a, sq_objective_fallen03b, sq_objective_fallen03c, sq_objective_suppressors01, sq_objective_suppressors02, sq_objective_suppressors03, sq_objective_suppressors04, sq_objective_suppressors05], [])
+    sq_objective_fallen03a.set_objective(obj_refinery_objective)
+    sq_objective_fallen03a.set_task("wave03a")
+    carry_mark(sq_objective_fallen03a)
+    sq_objective_fallen03a.place()
+    sq_objective_fallen03b.set_objective(obj_refinery_objective)
+    sq_objective_fallen03b.set_task("wave03b")
+    carry_mark(sq_objective_fallen03b)
+    sq_objective_fallen03b.place()
+    sq_objective_fallen03c.set_objective(obj_refinery_objective)
+    sq_objective_fallen03c.set_task("wave03c")
+    carry_mark(sq_objective_fallen03c)
+    sq_objective_fallen03c.place()
+    sq_objective_suppressors01.set_objective(obj_refinery_objective)
+    sq_objective_suppressors01.set_task("suppress01")
+    carry_mark(sq_objective_suppressors01)
+    sq_objective_suppressors01.place()
+    sq_objective_suppressors02.set_objective(obj_refinery_objective)
+    sq_objective_suppressors02.set_task("suppression")
+    carry_mark(sq_objective_suppressors02)
+    sq_objective_suppressors02.place()
+    sq_objective_suppressors03.set_objective(obj_refinery_objective)
+    sq_objective_suppressors03.set_task("suppression")
+    carry_mark(sq_objective_suppressors03)
+    sq_objective_suppressors03.place()
+    sq_objective_suppressors04.set_objective(obj_refinery_objective)
+    sq_objective_suppressors04.set_task("suppress04")
+    carry_mark(sq_objective_suppressors04)
+    sq_objective_suppressors04.place()
+    sq_objective_suppressors05.set_objective(obj_refinery_objective)
+    sq_objective_suppressors05.set_task("suppress05")
+    carry_mark(sq_objective_suppressors05)
+    sq_objective_suppressors05.place()
+    sleep_until(squads_dead([sq_objective_fallen03a, sq_objective_fallen03b, sq_objective_fallen03c, sq_objective_suppressors01, sq_objective_suppressors02, sq_objective_suppressors03, sq_objective_suppressors04, sq_objective_suppressors05], []))
     hack_done = true
 
 def wave_count():
@@ -292,6 +425,7 @@ def waves_cleared():
     return hack_done
 
 def drop_grid():
+    sp_placement_array.disarm()
     o_laserweb01.delete_object()
     o_laserweb02.delete_object()
     o_laserweb03.delete_object()

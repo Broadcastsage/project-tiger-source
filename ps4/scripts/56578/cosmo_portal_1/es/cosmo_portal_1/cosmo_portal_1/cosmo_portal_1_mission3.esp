@@ -3,11 +3,16 @@
 #
 # es\cosmo_portal_1\cosmo_portal_1\cosmo_portal_1_mission3.esp
 #
-# Phase 3, phase02: the hack. One player objective; the Ghost's lines (m02_x20 to m02_x60) and the
-# alarm are started between the waves (the lines' places are ours). The phase ends when the waves
-# are dead and the grid comes down (ours: the rows hold no hack interaction or timer).
+# Phase 3, phase02: the hack. The objective (obj_s1_phase02_m1) is shown and the console is placed
+# (sp_placement_array, an interactable placement of the refinery bundle, usable by the players who
+# hold the flag of its import identifier, like the one of strike_starfish, the same refinery).
+# Nothing goes on until a player has used it. Then the scan cage stands, the alarm sounds, the
+# player objective po_repel_fallen01 is shown and the waves come; the Ghost's lines (m02_x20 to
+# m02_x60) are started between them (the lines' places are ours). The phase ends when the waves
+# are dead and the grid comes down.
 
 cosmo_portal_1_objective_nav obj_s1_phase02_m1
+player_objective po_repel_fallen01
 encounter_handle enc_refinery_portal1
 sequence m02_alarm
 sequence m02_x20
@@ -20,10 +25,23 @@ script init(): pass
 
 script complete(): pass
 
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
 script main():
     obj_s1_phase02_m1.announce()
+    enc_refinery_portal1.arm_scan()
+    sleep_until(enc_refinery_portal1.scan_used())
+    enc_refinery_portal1.start_scan()
+    obj_s1_phase02_m1.finish()
     m02_x20.start()
     m02_alarm.start()
+    show(po_repel_fallen01)
     enc_refinery_portal1.begin_waves()
     sleep_until(enc_refinery_portal1.wave_count() >= 1)
     m02_x30.start()
@@ -34,4 +52,4 @@ script main():
     sleep_until(enc_refinery_portal1.waves_cleared())
     m02_x60.start()
     enc_refinery_portal1.drop_grid()
-    obj_s1_phase02_m1.finish()
+    done(po_repel_fallen01)

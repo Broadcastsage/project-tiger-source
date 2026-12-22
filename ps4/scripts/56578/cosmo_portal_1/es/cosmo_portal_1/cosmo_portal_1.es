@@ -15,7 +15,7 @@
 #
 #   cosmo_portal_1_mission1.esp  phase00  the Rocket Yard: to the refinery
 #   cosmo_portal_1_mission2.esp  phase01  the refinery: in to the laser grid
-#   cosmo_portal_1_mission3.esp  phase02  the refinery: hold while the Ghost hacks the grid
+#   cosmo_portal_1_mission3.esp  phase02  the refinery: the Ghost at the console, and hold while it hacks the grid
 #   cosmo_portal_1_mission4.esp  phase03  the refinery: on to the tank
 #   cosmo_portal_1_mission5.esp  phase04  the Devil Walker
 #   cosmo_portal_1_mission6.esp  phase05  into the Lair: to Sepiks and past its guards
