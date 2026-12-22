@@ -217,8 +217,17 @@ pub enum HostMsg {
     PlayerMonitor { bundle: u32, type_index: i16, count: u32 },
     /// `D1_AH_SCRIPTS_MEMBER_STATES`: a named member's B as the client reports it (udt 6 kind 2, `0x808005D9`): the incarnation
     /// it applied, the command script cookie it took, its current atom (the atom count once the script ended),
-    /// creation failed; and the script's heartbeat, which goes up every few seconds while an atom runs.
-    ActorState { bundle: u32, type_index: i16, generation: i32, cookie: i32, pc: i32, heartbeat: i32, failed: bool },
+    /// creation failed; and, with the row knobs, the script's heartbeat, which goes up every few seconds while an atom runs.
+    ActorState {
+        bundle: u32,
+        type_index: i16,
+        generation: i32,
+        cookie: i32,
+        pc: i32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        heartbeat: Option<i32>,
+        failed: bool,
+    },
     /// `D1_AH_SCRIPTS_MEMBER_STATES`: the drop a named member's unit took from its row (`+0x30` of the same report) and whether
     /// it is still at it (`+0x34`); only of the unit that stands.
     ActorDropAck { bundle: u32, type_index: i16, drop_id: i32, in_progress: bool },
@@ -2130,8 +2139,9 @@ struct Run {
     ticks_out: u64,
     lifetime_state: i8,
     mission_phase: Option<MissionPhase>,
-    /// The named spawn points the scripts bring the party back to: the slice set and the name's hash.
-    respawn_point: Option<(u32, u32)>,
+    /// The named spawn points the scripts bring the party back to, the slice set and the name's hash, or that they took them
+    /// away; `None` while they never said (the row's two words are then left alone).
+    respawn_point: Option<Option<(u32, u32)>>,
     complete: bool,
     ended: bool,
     rewarded: bool,
@@ -3496,6 +3506,7 @@ impl ScriptBridge {
                     );
                     let key = RowKey { group: r.group, kind: r.kind, index: r.index };
                     if let Some(generation) = self.encoders.actor_incarnation(&key, generation) {
+                        let heartbeat = self.encoders.rows().then_some(heartbeat);
                         out.push(HostMsg::ActorState { bundle, type_index: r.index, generation, cookie, pc, heartbeat, failed });
                         let drop = (i32_at(0x30), r.image[0x34] != 0);
                         if self.encoders.squad_generation() && drop.0 > 0 {
@@ -4465,9 +4476,11 @@ impl ScriptBridge {
         self.config.mission_phase || self.encoders.squad_generation()
     }
 
-    fn lifetime_row(&self, state: i8, phase: Option<MissionPhase>, respawn: Option<(u32, u32)>) -> Row {
+    fn lifetime_row(&self, state: i8, phase: Option<MissionPhase>, respawn: Option<Option<(u32, u32)>>) -> Row {
         let mut image = lifetime_image(state, self.config.tail, if self.names_phase() { phase } else { None });
-        crate::row_encoders::set_respawn_point(&mut image, respawn);
+        if let Some(point) = respawn {
+            crate::row_encoders::set_respawn_point(&mut image, point);
+        }
         Row { has_a: true, has_b: false, a: Some((TAG_LIFETIME, image)), b: None }
     }
 
@@ -5226,8 +5239,8 @@ impl ScriptBridge {
                 let word = |k: &str| p.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
                 word("sliceSet").zip(word("name"))
             });
-            if let Some(point) = point.filter(|p| *p != run.respawn_point) {
-                run.respawn_point = point;
+            if let Some(point) = point.filter(|p| *p != run.respawn_point.flatten()) {
+                run.respawn_point = Some(point);
                 run.lifetime_unsent = true;
                 self.set_lifetime();
             }
@@ -10501,15 +10514,20 @@ pub(crate) mod tests {
                 (le(&i, 4) as i32, le(&i, 8), le(&i, 0xC) as i32, le(&i, 0x4C8) as i32, le(&i, 0x4CC))
             };
             let none = crate::row_encoders::NONE_HASH;
+            // Before a script names a point the tail's own two words stay, whatever they are.
+            let tail = lifetime_image(2, rig.b.config.tail, None);
+            let before = life(&mut rig.b, serde_json::json!({"state": 2}));
+            assert_eq!((before.3, before.4), (le(&tail, 0x4C8) as i32, le(&tail, 0x4CC)));
             let named = (2, crate::incident_catalog::fnv1("some_phase"), 26 >> 3);
             let phase = if on { named } else { (-1, none, -1) };
-            let at = if on { (26, 0x1234) } else { (-1, none) };
+            let at = if on { (26, 0x1234) } else { (before.3, before.4) };
             let said = life(&mut rig.b, serde_json::json!({"state": 2, "respawnPoint": {"sliceSet": 26, "name": 0x1234}}));
             assert_eq!(said, (phase.0, phase.1, phase.2, at.0, at.1));
             let kept = life(&mut rig.b, serde_json::json!({"state": 2}));
             assert_eq!(kept, said, "a change that says nothing of it");
             let gone = life(&mut rig.b, serde_json::json!({"state": 2, "respawnPoint": null}));
-            assert_eq!(gone, (phase.0, phase.1, phase.2, -1, none));
+            let away = if on { (-1, none) } else { (before.3, before.4) };
+            assert_eq!(gone, (phase.0, phase.1, phase.2, away.0, away.1));
         }
     }
 

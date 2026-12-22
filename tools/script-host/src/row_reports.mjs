@@ -5,8 +5,10 @@
 // verbs that read it (PROTOCOL.md: squad_at_area, squad_engaged, hop_on,
 // object_held, monitor_all). The activity host sends these only behind its own knobs
 // (D1_AH_SCRIPTS_SQUAD_GENERATION, D1_AH_SCRIPTS_HOP_ONS,
-// D1_AH_SCRIPTS_OBJECT_STATES); with none of them nothing here answers, and
-// every verb goes on to BullShcript's table as before.
+// D1_AH_SCRIPTS_OBJECT_STATES), and starts the sidecar of an activity that is not in
+// D1_AH_SCRIPTS_ROWS_ACTIVITIES with all of them empty. With none of them (rowsOn)
+// a session keeps nothing of this file: no verb of it is installed, and every row and
+// every verb is BullShcript's as before.
 //
 //   <squad>.count_at_firing_area()  how many stand at the firing area of the squad's task
 //   <squad>.is_engaged()            a member has seen somebody
@@ -69,6 +71,10 @@ export function overCells(cells, bodies) {
   for (let left = bodies - out.reduce((sum, n) => sum + n, 0), i = 0; left > 0; left--, i++) out[order[i].cell] += 1;
   return out;
 }
+
+// Whether any of the settings that D1_AH_SCRIPTS_ROWS_ACTIVITIES keeps to its activities is on in this one.
+export const rowsOn = () =>
+  ["SQUAD_GENERATION", "HOP_ONS", "OBJECT_STATES", "SQUAD_CELLS", "CARRIERS"].some((k) => process.env[`D1_AH_SCRIPTS_${k}`] === "1");
 
 const byWriter = new WeakMap();
 const installed = new WeakSet();

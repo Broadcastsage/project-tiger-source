@@ -534,8 +534,9 @@ pub fn set_countdown_command(image: &mut [u8], seconds: f64, start: u32, stopped
     put_timer_payload(image, 0x40, ObjectTimer { active: true, running: true, max, offset: gone, start: start + gone, rate });
 }
 
-/// Add an object timer (`0x808027E9`) to an image's command list, after the commands already in it (the
-/// device, an interactable placement). False when the list is full or the image too short.
+/// Put an object timer (`0x808027E9`) in an image's command list: in the place of the one it holds, else after
+/// the commands already in it (the device, an interactable placement). False when the list is full or the image
+/// too short.
 pub fn push_timer_command(image: &mut [u8], t: ObjectTimer) -> bool {
     let n = (u32_at(image, COMMAND_COUNT).unwrap_or(0) as usize).min(COMMAND_CAPACITY);
     // A row is built on the one the client holds, and that one may carry the object's timer already.
@@ -670,61 +671,36 @@ fn put_device_payload(image: &mut [u8], at: usize, channels: [(i32, i32, f32); 3
     }
 }
 
-/// ⭐ Make an object image (`0x808007D9`) an interactable placement: two commands. Slot 0 is the
-/// mission-interactable command (`mode`, the filter's reference, `+0xC` 0, `+0x10` false), slot 1
-/// the device command `device`. The image's other fields stay. False when it is too short.
-/// An object's command list: up to three commands of 0x40 bytes
-/// from +0x30, the count at +0x20; each a device (0x8080279A, three (i32, i32, f32) channels at +0x10) or an objective
-/// timer (0x808027E9 at +0x10: bool active, the timer 0x80800AB3 (bool running, i32 min, max, offset, base, start,
-/// f32 rate), bool). The layout: this build's own codec; the order: the reference notes.
-pub fn set_object_commands(image: &mut [u8], cmds: &[Value], stamp: u32) -> bool {
-    let n = cmds.len().min(3);
-    if image.len() < COMMAND_FIRST + 3 * COMMAND_STRIDE {
+/// An object's command list from the scripts' `commands`: up to three commands of 0x40 bytes from +0x30, the count at
+/// +0x20, each a device (0x8080279A, three (i32, i32, f32) channels at +0x10) or what makes the object one a player can carry
+/// (0x8080063A, empty). The layout: this build's own codec; the order: the reference notes. False when the image is too short.
+pub fn set_object_commands(image: &mut [u8], cmds: &[Value]) -> bool {
+    let n = cmds.len().min(COMMAND_CAPACITY);
+    if image.len() < COMMAND_FIRST + COMMAND_CAPACITY * COMMAND_STRIDE {
         return false;
     }
-    image[COMMAND_FIRST..COMMAND_FIRST + 3 * COMMAND_STRIDE].fill(0);
+    image[COMMAND_FIRST..COMMAND_FIRST + COMMAND_CAPACITY * COMMAND_STRIDE].fill(0);
     put_u32(image, COMMAND_COUNT, n as u32);
     for (i, c) in cmds.iter().take(n).enumerate() {
         let at = COMMAND_FIRST + i * COMMAND_STRIDE;
         if let Some(d) = c.get("device") {
             let mut ch = DEVICE_AT_REST;
-            if let Some(list) = d.get("channels").and_then(Value::as_array) {
-                for (k, v) in list.iter().take(3).enumerate() {
-                    if let Some(x) = v.as_array() {
-                        ch[k] = (
-                            x.first().and_then(Value::as_i64).unwrap_or(0) as i32,
-                            x.get(1).and_then(Value::as_i64).unwrap_or(0) as i32,
-                            x.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                        );
-                    }
-                }
+            for (k, v) in d.get("channels").and_then(Value::as_array).into_iter().flatten().take(3).enumerate() {
+                let int = |i: usize| v.get(i).and_then(Value::as_i64).unwrap_or(0) as i32;
+                ch[k] = (int(0), int(1), v.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32);
             }
             put_u32(image, at, TAG_DEVICE_COMMAND);
             put_device_payload(image, at + 0x10, ch);
-        } else if let Some(c) = c.get("countdown") {
-            let int = |k: &str| c.get(k).and_then(Value::as_i64);
-            let max = int("max").unwrap_or(0);
-            let offset = int("offset").unwrap_or(0);
-            put_u32(image, at, TAG_COUNTDOWN_COMMAND);
-            image[at + 0x10] = u8::from(c.get("active").and_then(Value::as_bool).unwrap_or(true));
-            image[at + 0x14] = u8::from(c.get("running").and_then(Value::as_bool).unwrap_or(true));
-            put_u32(image, at + 0x18, int("min").unwrap_or(0) as i32 as u32);
-            put_u32(image, at + 0x1C, max as i32 as u32);
-            put_u32(image, at + 0x20, offset as i32 as u32);
-            put_u32(image, at + 0x24, int("base").unwrap_or(max - offset) as i32 as u32);
-            put_u32(image, at + 0x28, int("start").map_or(stamp, |s| s as u32));
-            let rate = c.get("rate").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-            image[at + 0x2C..at + 0x30].copy_from_slice(&rate.to_le_bytes());
-            image[at + 0x30] = u8::from(c.get("flag").and_then(Value::as_bool).unwrap_or(false));
-        } else if c.get("carry").is_some() {
-            put_u32(image, at, TAG_CARRY_COMMAND);
         } else {
-            put_u32(image, at, u32::MAX);
+            put_u32(image, at, if c.get("carry").is_some() { TAG_CARRY_COMMAND } else { u32::MAX });
         }
     }
     true
 }
 
+/// ⭐ Make an object image (`0x808007D9`) an interactable placement: two commands. Slot 0 is the
+/// mission-interactable command (`mode`, the filter's reference, `+0xC` 0, `+0x10` false), slot 1
+/// the device command `device`. The image's other fields stay. False when it is too short.
 pub fn set_interactable_commands(image: &mut [u8], mode: i8, filter: MappedRef, device: [(i32, i32, f32); 3]) -> bool {
     let second = COMMAND_FIRST + COMMAND_STRIDE;
     if image.len() < second + 0x10 + 36 {
@@ -823,17 +799,14 @@ pub const ROW_LAYOUTS: &[RowLayout] = &[
     ("objectFilter", KIND_OBJECT_FILTER, TAG_OBJECT_FILTER, 400, &[(0, 1)]),
 ];
 
-/// The command script's place in the actor image, and its atoms (d1-member-states.py; breach note).
-/// What the scripts set of a member's behaviour (`activate_temperament`, `set_blind`, `set_channel_scalar`). The client takes
+/// What the scripts set of a member's behaviour (`activate_temperament`, `set_blind`), with the row knobs. The client takes
 /// all of it when the number at `+0x2C` is another than the one it holds (56578 0x1be310, from 0x1be780; a unit made again
 /// holds 0): `+0x30` the awareness flags and `+0x31` which of them are the script's (1 blind, 2 deaf, 8 and 0x10 together),
-/// `+0x34` how many temperaments and from `+0x38` their names, `+0x5C` how many channels and from `+0x60` each one's name
-/// with four floats.
+/// `+0x34` how many temperaments and from `+0x38` their names; from `+0x5C` up to the command script its channels.
 const ACTOR_BEHAVIOUR: usize = 0x2C;
 const ACTOR_TEMPERAMENTS: usize = 6;
 const ACTOR_CHANNELS: usize = 0x5C;
-const ACTOR_CHANNEL_SIZE: usize = 0x14;
-const ACTOR_MAX_CHANNELS: usize = 4;
+/// The command script's place in the actor image, and its atoms (d1-member-states.py; breach note).
 const ACTOR_SCRIPT: usize = 0xB0;
 const ACTOR_ATOMS: usize = 0xC0;
 const ACTOR_ATOM_SIZE: usize = 0x40;
@@ -931,7 +904,8 @@ pub fn lifetime_image(state: i8, tail: Option<(u32, u32)>, phase: Option<Mission
 
 /// The named spawn points a player of this activity comes back at (`+0x4C8` the slice set, `+0x4CC` the name's hash; none: -1
 /// and the empty name). The client asks for them as it picks a spawn point (`0x10cb60`, called at `0x41347c`) and takes them
-/// when it is in that slice set, before the name its last transition gave.
+/// when it is in that slice set, before the name its last transition gave. Only for an activity whose scripts set one: the
+/// two words are part of the tail (`D1_AH_SENSOR_TAIL_*`), which stays as it is otherwise.
 pub fn set_respawn_point(image: &mut [u8], point: Option<(u32, u32)>) {
     let (set, name) = point.unwrap_or((u32::MAX, NONE_HASH));
     put_u32(image, 0x4C8, set);
@@ -1039,8 +1013,9 @@ pub struct RowEncoders {
     interactable: bool,
     /// [`loot_rows_knob`].
     pub(crate) loot_rows: bool,
-    /// [`object_countdown_knob`].
+    /// An object's timer goes out: [`object_countdown_knob`], or the row knobs (the plates of the raid run on it).
     object_countdown: bool,
+    countdown_wanted: bool,
     /// `D1_AH_SCRIPTS_SQUAD_GENERATION=1`: a squad's kill, removal and new placement reach the client as a new generation, see
     /// [`SquadWire`], and the client's own counts go to the scripts. Off, the generation is the script's wave number plus one.
     squad_generation: bool,
@@ -1122,6 +1097,7 @@ impl RowEncoders {
             interactable: std::env::var("D1_AH_SCRIPTS_INTERACTABLE").is_ok_and(|v| v.trim() == "1"),
             loot_rows: loot_rows_knob(),
             object_countdown: object_countdown_knob(),
+            countdown_wanted: object_countdown_knob(),
             squad_generation: knob("D1_AH_SCRIPTS_SQUAD_GENERATION"),
             hop_ons: knob("D1_AH_SCRIPTS_HOP_ONS"),
             rows_wanted: (knob("D1_AH_SCRIPTS_SQUAD_GENERATION"), knob("D1_AH_SCRIPTS_HOP_ONS")),
@@ -1150,6 +1126,7 @@ impl RowEncoders {
     /// Turn the objects' timers on or off (`D1_AH_SCRIPTS_OBJECT_COUNTDOWN`), for tests.
     pub fn set_object_countdown(&mut self, on: bool) {
         self.object_countdown = on;
+        self.countdown_wanted = on;
     }
 
     /// `D1_AH_SCRIPTS_INTERACTABLE`: the env knob is read once in `new`; this replaces it.
@@ -1165,6 +1142,13 @@ impl RowEncoders {
 
     pub fn squad_generation(&self) -> bool {
         self.squad_generation
+    }
+
+    /// The row knobs hold here: what else the scripts of the activities in `D1_AH_SCRIPTS_ROWS_ACTIVITIES` need of a row goes
+    /// out as well (a sequence's switches, a member's behaviour, the volume of a trigger group). Everywhere else each row is
+    /// what it was without them.
+    pub fn rows(&self) -> bool {
+        self.squad_generation || self.hop_ons
     }
 
     /// `D1_AH_SCRIPTS_HOP_ONS`: the env knob is read once in `new`; this replaces it.
@@ -1193,6 +1177,7 @@ impl RowEncoders {
     pub fn for_activity(&mut self, activity: u32) -> bool {
         let here = self.rows_here(activity);
         (self.squad_generation, self.hop_ons) = (self.rows_wanted.0 && here, self.rows_wanted.1 && here);
+        self.object_countdown = self.countdown_wanted || self.rows();
         self.objective_no_nav = self.no_nav_all || self.no_nav_activities.contains(&activity);
         self.objective_no_nav
     }
@@ -1292,6 +1277,13 @@ impl RowEncoders {
         }
     }
 
+    /// [`Self::note_fields`], with the fields that go out only with the row knobs ([`Self::rows`]).
+    fn note_fields_rows(&mut self, kind: &str, state: &Value, encoded: &[&str], with_rows: &[&str]) {
+        let rows = self.rows();
+        let known: Vec<&str> = encoded.iter().chain(with_rows.iter().filter(|_| rows)).copied().collect();
+        self.note_fields(kind, state, &known);
+    }
+
     /// Encode one change. `base` is the row as the table holds it (its served value), `map`
     /// resolves a script item reference (bundle → live group).
     pub fn encode(
@@ -1361,11 +1353,8 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_SQUAD) {
                     return e;
                 }
-                self.note_fields(
-                    kind,
-                    state,
-                    &["wave", "bodies", "objective", "roster", "task", "taskInfluencer", "temperaments", "placedAt", "killed", "named", SPAWN_MODE],
-                );
+                let known = ["wave", "bodies", "objective", "roster", "task", "taskInfluencer", "temperaments", "placedAt", "killed"];
+                self.note_fields_rows(kind, state, &known, &["named", SPAWN_MODE]);
                 let wave = state.get("wave").and_then(Value::as_u64).unwrap_or(0);
                 let roster: Option<Vec<i64>> = state
                     .get("roster")
@@ -1564,8 +1553,8 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_OBJECT) {
                     return e;
                 }
-                let known: &[&str] = if self.interactable { &["incarnation", "present", "device", "interactable", "countdown", "commands", "objectTimer"] } else { &["incarnation", "present", "device", "countdown", "commands", "objectTimer"] };
-                self.note_fields(kind, state, known);
+                let known: &[&str] = if self.interactable { &["incarnation", "present", "device", "interactable", "countdown", "objectTimer"] } else { &["incarnation", "present", "device", "countdown", "objectTimer"] };
+                self.note_fields_rows(kind, state, known, &["commands"]);
                 // D1_AH_SCRIPTS_INTERACTABLE: the placement's mission-interactable command, from
                 // the script's own set_enabled_player_filter / set_disabled_player_filter.
                 let mut placement: Option<(i8, MappedRef)> = None;
@@ -1590,7 +1579,7 @@ impl RowEncoders {
                 image[8] = u8::from(present);
                 // With the row knobs a new object of the row begins at rest: the row is built on the one the client holds,
                 // which still says what the last object was told.
-                let rows = self.squad_generation || self.hop_ons;
+                let rows = self.rows();
                 if rows && present && !same_object {
                     drop_timer_commands(&mut image);
                 }
@@ -1614,10 +1603,9 @@ impl RowEncoders {
                 // o_breach_gating_lights to position 1 with BullShcript's stamp (`revision`) 1.
                 // ⚠ Inferred beyond those values: `+4` and each channel's first i32 carry the stamp,
                 // the second the position as an integer, the float the position.
-                if let Some(cmds) = state.get("commands").and_then(Value::as_array).filter(|c| !c.is_empty()) {
-                    // A command list: the device and
-                    // the objective timer of a Vault of Glass plate side by side, as the reference notes have them.
-                    if !set_object_commands(&mut image, cmds, ctx.stamp_tick) {
+                if let Some(cmds) = state.get("commands").and_then(Value::as_array).filter(|c| rows && !c.is_empty()) {
+                    // What the scripts of the raid add to an object: a device that is there at once, what makes it one to carry.
+                    if !set_object_commands(&mut image, cmds) {
                         self.not_encoded(kind, "commands (the object image is too short)");
                     }
                 } else if let Some((mode, filter)) = placement {
@@ -1746,29 +1734,21 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_SEQUENCE) {
                     return e;
                 }
-                self.note_fields(kind, state, &["pairs", "playing", "target"]);
-                let rows = self.squad_generation || self.hop_ons;
+                self.note_fields_rows(kind, state, &["playing", "target"], &["pairs"]);
+                let rows = self.rows();
                 let mut image = base_a(TAG_SEQUENCE).unwrap_or_else(sequence_default);
-                // The `+8` list: how many switches the sequence has (up to 3), then a word for each, the options that are on
-                // as bits (`set_switch_mask` in the scripts, a pair with the empty name as its value).
-                let pairs = state.get("pairs").and_then(Value::as_array).filter(|a| !a.is_empty());
-                let masks: Option<Vec<u32>> = pairs.and_then(|a| {
-                    a.iter()
-                        .map(|p| {
-                            let word = |k: &str| p.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
-                            word("name").filter(|_| word("value") == Some(NONE_HASH))
-                        })
-                        .collect()
-                });
-                match masks {
-                    Some(m) if m.len() <= SEQUENCE_SWITCHES => {
-                        put_u32(&mut image, 8, m.len() as u32);
-                        for (i, mask) in m.into_iter().enumerate() {
-                            put_u32(&mut image, 0xC + 4 * i, mask);
+                // The `+8` list: how many switches the sequence has, then a word for each.
+                match state.get("pairs").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+                    None => {}
+                    Some(pairs) => match switch_masks(pairs).filter(|_| rows) {
+                        Some(masks) => {
+                            put_u32(&mut image, 8, masks.len() as u32);
+                            for (i, mask) in masks.into_iter().enumerate() {
+                                put_u32(&mut image, 0xC + 4 * i, mask);
+                            }
                         }
-                    }
-                    None if pairs.is_none() => {}
-                    _ => self.not_encoded(kind, "pairs (a state by name: only switch masks are mapped)"),
+                        None => self.not_encoded(kind, "pairs (the +8 list's elements are mapped for switch masks only, and only with the row knobs)"),
+                    },
                 }
                 if let Some(p) = state.get("playing").filter(|p| !p.is_null()) {
                     // +4 is a step: a new value other than 0xFF re-evaluates (plays) the sequence;
@@ -1796,10 +1776,8 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_ACTOR) {
                     return e;
                 }
-                self.note_fields(kind, state, &["placed", "incarnation", "commandScript", "enabled", "dispose", "placement", "kill", "behaviour", SPAWN_MODE]);
-                if state.get("drop").is_some_and(|d| !d.is_null()) && !self.squad_generation {
-                    self.not_encoded(kind, "drop");
-                }
+                let known = ["placed", "incarnation", "commandScript", "enabled", "dispose", "placement"];
+                self.note_fields_rows(kind, state, &known, &["kill", "behaviour", "drop", SPAWN_MODE]);
                 let placed = state.get("placed").and_then(Value::as_bool).unwrap_or(false);
                 let incarnation = state.get("incarnation").and_then(Value::as_u64).unwrap_or(1).clamp(1, 0x7FFF_FFFF) as u32;
                 let mut wire = None;
@@ -1868,8 +1846,10 @@ impl RowEncoders {
                     let place_marker = p.get("marker").and_then(Value::as_i64);
                     put_u32(&mut image, 0x58, place_path.and(place_marker).map_or(u32::MAX, |m| m as u32));
                 }
-                if let Some(b) = state.get("behaviour").filter(|b| !b.is_null()) {
-                    put_behaviour(&mut image, b);
+                if let Some(b) = state.get("behaviour").filter(|b| self.rows() && !b.is_null()) {
+                    if !put_behaviour(&mut image, b) {
+                        self.not_encoded(kind, "behaviour channels (three of a channel's four values are not known)");
+                    }
                 }
                 if let Some(cs) = state.get("commandScript").filter(|c| !c.is_null()) {
                     match command_script(cs, map) {
@@ -1923,7 +1903,7 @@ impl RowEncoders {
                 if let Some(e) = expect(KIND_TRIGGER_GROUP) {
                     return e;
                 }
-                self.note_fields(kind, state, &["state", "volume"]);
+                self.note_fields_rows(kind, state, &["state"], &["volume"]);
                 let v = state.get("state").and_then(Value::as_i64).unwrap_or(-1);
                 if !(-1..=2).contains(&v) {
                     return Encoded::Unsupported(format!("trigger group state {v} does not fit the 2-bit field (-1..2)"));
@@ -1934,7 +1914,7 @@ impl RowEncoders {
                     b
                 });
                 // The volume the script bound to the group: the row's content names none.
-                if let Some(volume) = state.get("volume").filter(|v| !v.is_null()).and_then(map) {
+                if let Some(volume) = state.get("volume").filter(|v| self.rows() && !v.is_null()).and_then(map) {
                     put_ref(&mut image, 0, Some(volume));
                 }
                 image[8] = v as i8 as u8;
@@ -2059,6 +2039,16 @@ impl RowEncoders {
             other => Encoded::Unsupported(format!("no 56578 field map for {other} rows yet")),
         }
     }
+}
+
+/// A sequence's switches as its script set them (`set_switch_mask`, a pair with the empty name as its value): a word for each,
+/// the options that are on as bits. `None` for a state by name, and for more switches than the row holds.
+fn switch_masks(pairs: &[Value]) -> Option<Vec<u32>> {
+    let mask = |p: &Value| {
+        let word = |k: &str| p.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+        word("name").filter(|_| word("value") == Some(NONE_HASH))
+    };
+    pairs.iter().map(mask).collect::<Option<Vec<u32>>>().filter(|m| m.len() <= SEQUENCE_SWITCHES)
 }
 
 /// Whether a filter's predicates are all "players holding an activity flag" (or there are none): those keep their own path.
@@ -2343,7 +2333,8 @@ pub(crate) fn actor_default() -> Vec<u8> {
     b
 }
 
-fn put_behaviour(image: &mut [u8], b: &Value) {
+/// False when the behaviour also sets channels, which stay unset: of a channel's four values a script gives one.
+fn put_behaviour(image: &mut [u8], b: &Value) -> bool {
     let number = |k: &str| b.get(k).and_then(Value::as_u64).unwrap_or(0);
     let list = |k: &str| b.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     put_u32(image, ACTOR_BEHAVIOUR, number("incarnation").min(0x7FFF_FFFF) as u32);
@@ -2354,16 +2345,8 @@ fn put_behaviour(image: &mut [u8], b: &Value) {
     for i in 0..ACTOR_TEMPERAMENTS {
         put_u32(image, ACTOR_BEHAVIOUR + 12 + 4 * i, names.get(i).copied().unwrap_or(0));
     }
-    image[ACTOR_CHANNELS..ACTOR_CHANNELS + 4 + ACTOR_MAX_CHANNELS * ACTOR_CHANNEL_SIZE].fill(0);
-    let channels = list("channels");
-    put_u32(image, ACTOR_CHANNELS, channels.len().min(ACTOR_MAX_CHANNELS) as u32);
-    for (i, c) in channels.iter().take(ACTOR_MAX_CHANNELS).enumerate() {
-        let at = ACTOR_CHANNELS + 4 + i * ACTOR_CHANNEL_SIZE;
-        put_u32(image, at, c.get("id").and_then(Value::as_u64).unwrap_or(u64::from(NONE_HASH)) as u32);
-        for (k, v) in c.get("values").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().take(4).enumerate() {
-            put_u32(image, at + 4 + 4 * k, (v.as_f64().unwrap_or(0.0) as f32).to_bits());
-        }
-    }
+    image[ACTOR_CHANNELS..ACTOR_SCRIPT].fill(0);
+    list("channels").is_empty()
 }
 
 /// "Created, no reference": `01000000 00000000 01000000 c59d1c81 ff00ffff`.
@@ -2516,6 +2499,10 @@ mod object_timer_tests {
         assert_eq!(say(json!({"playing": {"id": 1, "startedAt": 9}, "pairs": mask(4)})), (2, 1, 4), "played again");
         assert_eq!(say(json!({"pairs": mask(4)})), (0xFF, 1, 4), "stopped");
         assert_eq!(say(json!({"pairs": [{"name": 9, "value": 10}]})).2, 4, "a state by name is not a mask: left as it was");
+        // Without the row knobs the row is what it was: no switch goes out.
+        let mut e = RowEncoders::new();
+        let mut plain = |state: Value| e.encode(key, "sequence", &state, None, CTX, &|_| None);
+        assert_eq!(plain(json!({"playing": {"id": 1, "startedAt": 5}, "pairs": mask(4)})), plain(json!({"playing": {"id": 1, "startedAt": 5}})));
     }
 
     #[test]
@@ -2562,9 +2549,10 @@ mod squad_generation_tests {
         assert!(e.squad_generation() && e.hop_ons(), "no list: every activity");
         e.set_rows_activities(vec![12, 13]);
         e.for_activity(7);
-        assert!(!e.squad_generation() && !e.hop_ons());
+        assert!(!e.squad_generation() && !e.hop_ons() && !e.rows());
+        assert_eq!(e.object_countdown, super::object_countdown_knob(), "an object's timer is another setting's here");
         e.for_activity(13);
-        assert!(e.squad_generation() && e.hop_ons());
+        assert!(e.squad_generation() && e.hop_ons() && e.object_countdown);
     }
 
     use super::*;
@@ -2645,23 +2633,24 @@ mod squad_generation_tests {
 
     #[test]
     fn a_member_carries_what_the_scripts_set_of_its_behaviour() {
-        let mut e = RowEncoders::new();
         let key = RowKey { group: 7, kind: KIND_ACTOR, index: 4 };
-        let mut sent = |state: Value| {
+        let sent = |e: &mut RowEncoders, state: Value| {
             let Encoded::Row(Row { a: Some((_, i)), .. }) = e.encode(key, "actor", &state, None, CTX, &map) else { panic!("no member value") };
             i
         };
-        assert!(sent(json!({"placed": true}))[0x2C..0x50].iter().all(|b| *b == 0), "nothing set");
-        let gorgon = sent(json!({"placed": true, "behaviour": {
-            "incarnation": 2, "awarenessFlags": 1, "awarenessMask": 3, "temperaments": [0x68CF_8D9Du64], "channels": [{"id": 5, "values": [0.5]}]}}));
-        assert_eq!((u32_at(&gorgon, 0x2C), gorgon[0x30], gorgon[0x31]), (Some(2), 1, 3));
-        assert_eq!((u32_at(&gorgon, 0x34), u32_at(&gorgon, 0x38), u32_at(&gorgon, 0x3C)), (Some(1), Some(0x68CF_8D9D), Some(0)));
-        assert_eq!((u32_at(&gorgon, 0x5C), u32_at(&gorgon, 0x60), u32_at(&gorgon, 0x64)), (Some(1), Some(5), Some(0.5f32.to_bits())));
-        assert_eq!((u32_at(&gorgon, 0x58), u32_at(&gorgon, 0xB0)), (Some(u32::MAX), Some(0)), "its place and its orders stay");
-        let many = sent(json!({"placed": true, "behaviour": {"incarnation": 3, "temperaments": [1, 2, 3, 4, 5, 6, 7],
-            "channels": [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}]}}));
-        assert_eq!((u32_at(&many, 0x34), u32_at(&many, 0x4C), u32_at(&many, 0x5C), u32_at(&many, 0x9C), u32_at(&many, 0xB0)),
-            (Some(6), Some(6), Some(4), Some(4), Some(0)));
+        let gorgon = json!({"placed": true, "behaviour": {
+            "incarnation": 2, "awarenessFlags": 1, "awarenessMask": 3, "temperaments": [0x68CF_8D9Du64], "channels": [{"id": 5, "values": [0.5]}]}});
+        let mut e = RowEncoders::new();
+        assert_eq!(sent(&mut e, gorgon.clone()), sent(&mut e, json!({"placed": true})), "without the row knobs the row is what it was");
+        e.set_hop_ons(true);
+        assert!(sent(&mut e, json!({"placed": true}))[0x2C..0x50].iter().all(|b| *b == 0), "nothing set");
+        let g = sent(&mut e, gorgon);
+        assert_eq!((u32_at(&g, 0x2C), g[0x30], g[0x31]), (Some(2), 1, 3));
+        assert_eq!((u32_at(&g, 0x34), u32_at(&g, 0x38), u32_at(&g, 0x3C)), (Some(1), Some(0x68CF_8D9D), Some(0)));
+        assert!(g[0x5C..0xB0].iter().all(|b| *b == 0), "a channel is not known well enough to go out");
+        assert_eq!((u32_at(&g, 0x58), u32_at(&g, 0xB0)), (Some(u32::MAX), Some(0)), "its place and its orders stay");
+        let many = sent(&mut e, json!({"placed": true, "behaviour": {"incarnation": 3, "temperaments": [1, 2, 3, 4, 5, 6, 7]}}));
+        assert_eq!((u32_at(&many, 0x34), u32_at(&many, 0x4C), u32_at(&many, 0x5C)), (Some(6), Some(6), Some(0)));
     }
 
     #[test]
@@ -2785,6 +2774,8 @@ mod hop_on_tests {
         // Without one the row keeps what it had.
         assert_eq!(named(&image(&mut e, KIND_TRIGGER_GROUP, "triggerGroup", json!({"state": 0}))).3, 0);
         e.set_hop_ons(false);
+        let bound = json!({"state": 1, "volume": item(KIND_VOLUME, 3)});
+        assert_eq!(image(&mut e, KIND_TRIGGER_GROUP, "triggerGroup", bound), image(&mut e, KIND_TRIGGER_GROUP, "triggerGroup", json!({"state": 1})), "without the row knobs the row is what it was");
         assert!(matches!(e.encode(RowKey { group: 7, kind: KIND_SAFE_ZONE, index: 1 }, "safeZone", &json!({}), None, CTX, &map), Encoded::Unsupported(_)));
     }
 

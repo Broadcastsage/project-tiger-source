@@ -242,7 +242,7 @@ export class NamedMembers {
         ...st,
         bodies: 0,
         // It stands through its members: the host counts its placements by this (D1_AH_SCRIPTS_SQUAD_GENERATION).
-        named: true,
+        ...(counting ? { named: true } : {}),
         placedAt: st.placedAt ?? 1,
         roster: (st.roster ?? new Array(sq.cells).fill(0)).map(() => 0),
       };

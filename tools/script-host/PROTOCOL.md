@@ -80,7 +80,7 @@ it names unlicensed paths). Where this document differs, the difference is marke
 | `safe_zone` | `bundle, type_index, inside` | udt 6 kind 0x1B (B tag 0x8080077E), i32 at image +0, on a change (`D1_AH_SCRIPTS_OBJECT_STATES`) | `any_objects_are_inside()`: how many objects of its filter stand in the zone |
 | `monitor_all` | `bundle, type_index, all` | udt 6 kind 0x1C (B tag 0x808005C3), bool at image +1, on a change (`D1_AH_SCRIPTS_OBJECT_STATES`) | `pm_*.test_all_inside()`: every player stands in the volume |
 | `player_monitor` | `bundle, type_index, count` | udt 6 kind 0x1C (B tag 0x808005C3), count at image +4, on a decoded change only (`D1_AH_SCRIPTS_PLAYER_MONITOR`) | `pm_*.get_count()` / `test_any_inside()` |
-| `actor_state` | `bundle, type_index, generation, cookie, pc, heartbeat?, failed` | udt 6 kind 2 (B tag 0x808005D9) on a decoded change (`D1_AH_SCRIPTS_MEMBER_STATES`): the incarnation the member applied (+0), its command script's current order (+0xC; the order count once the script ended), the cookie it took (+0x10), the script's heartbeat (+0x14, up every few seconds while an order runs), creation failed (+0x44) | a named member's command script progress (covers the planned `actor_command_script`) |
+| `actor_state` | `bundle, type_index, generation, cookie, pc, heartbeat?, failed` | udt 6 kind 2 (B tag 0x808005D9) on a decoded change (`D1_AH_SCRIPTS_MEMBER_STATES`): the incarnation the member applied (+0), its command script's current order (+0xC; the order count once the script ended), the cookie it took (+0x10), creation failed (+0x44); `heartbeat` (+0x14, up every few seconds while an order runs) only where the row settings are on | a named member's command script progress (covers the planned `actor_command_script`) |
 | `passenger_state` | `bundle, type_index, generation, passenger` | udt 6 kind 0x25 (B tag 0x8080228D) on a decoded change (`D1_AH_SCRIPTS_MEMBER_STATES`): the generation the seat committed and who it holds (`null`: none) | a seat's rider is aboard / dropped |
 | `health` | `…, current, max` | udt 6 (later) | |
 | `objective_count` | `…, slot?, count` | udt 6 (later) | objective slot counts |
@@ -187,7 +187,11 @@ message; this protocol adds it as the reply to `hello`.
 
 ### What a row change can carry beyond BullShcript's state
 
-Each is sent only where the scripts used the verb, or with the setting named, so a change without them reads as before.
+Each is sent only where the scripts used the verb, or with the setting named, so a change without them reads as before. The host
+writes them only in the activities of `D1_AH_SCRIPTS_ROWS_ACTIVITIES`, the ones its row settings (`D1_AH_SCRIPTS_SQUAD_GENERATION`,
+`_HOP_ONS`, `_OBJECT_STATES`, `_SQUAD_CELLS`, `_ABILITIES`, `_CARRIERS`) are for, and starts the sidecar of any other one with those
+settings empty: there no verb of `row_reports.mjs` is installed, a player who spawns again does not change `all_dead`, and
+BullShcript's scheduler is left as it is.
 
 | `kind` | Field | From | Meaning |
 |---|---|---|---|

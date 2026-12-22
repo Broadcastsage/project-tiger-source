@@ -19,7 +19,7 @@ import { loadSandboxApi, runSandbox } from "./sandbox.mjs";
 import { bindSquadReports, installNatives56578, missingNativeOf } from "./natives56578.mjs";
 import { NamedMembers } from "./named_members.mjs";
 import { Carriers, carriersOn, dropsRunOn } from "./carriers.mjs";
-import { RowReports, installRowReportVerbs } from "./row_reports.mjs";
+import { RowReports, installRowReportVerbs, rowsOn } from "./row_reports.mjs";
 import { aliasContent, annotateContent, parseBundles, standInBundles } from "./scripts.mjs";
 import {
   lifetimeWirePhase,
@@ -101,7 +101,7 @@ export class ActivitySession {
     this.emit = options.emit;
     this.types = types56578(this.api.ActivityBundleItemType);
     this.stubs = installNatives56578(bs, (line) => this.log(line));
-    installRowReportVerbs(bs);
+    if (rowsOn()) installRowReportVerbs(bs);
     this.activity =
       scripts.activity(options.activity) ??
       (options.stub && options.bundles ? scripts.stubActivity(options.activity) : undefined);
@@ -304,10 +304,14 @@ export class ActivitySession {
     bindSquadReports(this.runtime, this.squadReports, this.api.itemKey, this.assistReports, {
       down: this.squadDown, entered: this.entered, flow: this.reportFlow, stateOnly: this.stateOnly,
     });
-    stopKilledThreads(this.runtime.scheduler);
-    this.rowReports = new RowReports(this.runtime, this.types, this.api.itemKey, this.namedMembers, splitSquads() ? this.squadCells() : undefined);
-    // A member placed anew with its squad: what was reported of the one before says nothing of it.
-    if (this.namedMembers) this.namedMembers.onPlaced = (bundle, typeIndex) => this.rowReports.members.delete(this.api.itemKey(bundle, typeIndex));
+    // Only in the activities of D1_AH_SCRIPTS_ROWS_ACTIVITIES: what the client reports of a row beyond what BullShcript keeps,
+    // a killed thread that runs no more, and a player who lives again (lives()).
+    if (rowsOn()) {
+      stopKilledThreads(this.runtime.scheduler);
+      this.rowReports = new RowReports(this.runtime, this.types, this.api.itemKey, this.namedMembers, splitSquads() ? this.squadCells() : undefined);
+      // A member placed anew with its squad: what was reported of the one before says nothing of it.
+      if (this.namedMembers) this.namedMembers.onPlaced = (bundle, typeIndex) => this.rowReports.members.delete(this.api.itemKey(bundle, typeIndex));
+    }
     // OPT-IN (D1_AH_SCRIPTS_CARRIERS): what a carrier drops is carried until the client says that the drop is done.
     this.carriers = carriersOn() && this.namedMembers
       ? new Carriers(this.types, this.namedMembers, { reset: (row) => this.runtime.reportActorDropAck(row, 0, false) })
@@ -738,7 +742,7 @@ export class ActivitySession {
       case "hop_on":
       case "object_held":
       case "monitor_all":
-        this.rowReports.take(msg, item(msg));
+        this.rowReports?.take(msg, item(msg));
         break;
       case "player_monitor":
         r.reportPlayerMonitor(item(msg), Number(msg.count));
@@ -781,7 +785,7 @@ export class ActivitySession {
           r.reportActorBound(row, msg.failed, !msg.failed);
         }
         if (memberStates() && typeof msg.failed === "boolean" && Number.isInteger(msg.generation) && msg.generation > 0) {
-          this.rowReports.member(row, !msg.failed);
+          this.rowReports?.member(row, !msg.failed);
         }
         if (this.namedMembers && typeof msg.failed === "boolean") {
           const again = this.namedMembers.reportMember(row, Number.isInteger(msg.generation) && msg.generation > 0 && !msg.failed);
@@ -921,8 +925,10 @@ export class ActivitySession {
   }
 
   // Who spawns is not dead any more. The host sends a respawn as `player_spawned` too, never as `player_respawned`;
-  // without this a player's first death counted for the rest of the run, and a second one was never seen.
+  // without this a player's first death counts for the rest of the run, and a second one is never seen. It changes when
+  // `all_dead` is said, so it is kept to the activities it was seen in (rowsOn).
   lives(key) {
+    if (!this.rowReports) return;
     for (const k of key === undefined ? this.playerList().map((p) => p.characterKey) : [key]) {
       this.runtime.reportPlayerRespawned(k);
     }
