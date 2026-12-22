@@ -233,6 +233,31 @@ describe("the Vault of Glass replay on the content export", { skip: skipReplay }
     assert.ok(laser >= 0 && laser < gate, `the laser first, then the gate opens (${laser}, ${gate})`);
   });
 
+  // A lost Conflux is the party's death. Where no hard wipe follows (D1_AH_HARD_WIPE empty: the dead respawn by themselves) its fight must
+  // begin again, not stand still, and not go on as if it had been held.
+  for (const [who, phase, party, block] of [
+    ["a Conflux of the Well", "bridge_phase01", (P, stats) => P.conflux({ kps: 0.9, lose: true, stats }), "venus_raid_defense_center.o_vex_block"],
+    ["the Gatekeepers' Conflux", "throne_phase01", (P, stats) => P.gatekeepers({ lose: true, stats }), "final_pillar.o_vex_block"],
+  ]) {
+    it(`goes on after ${who} was lost and nothing wiped the party`, async () => {
+      const { World } = await import("./venus_raid_1_client.mjs");
+      const P = await import("./venus_raid_1_parties.mjs");
+      const w = new World({ file: bundlesFile, seed: 1 });
+      w.wipeOff = true;
+      const stats = {};
+      const part = party(P, stats);
+      let started;
+      await w.start(PHASES.findIndex(([name]) => name === phase));
+      const done = await w.run(1500, (world) => { if (world.phase === phase) started ??= world.now; part(world); }, (world) => (started !== undefined && world.phase !== phase) || world.errors.length > 0);
+      assert.deepEqual(w.errors, []);
+      assert.ok(done, `the fight was won in the end (phase ${w.phase}, at ${w.now / 10} s)`);
+      assert.deepEqual([w.wiped, stats.lost], [0, 1]);
+      const at = (what, text, from = 0) => w.lines.findIndex((l, i) => i >= from && l.includes(` ${what} `) && l.includes(text));
+      const blast = at("ho_blast", "every player");
+      assert.ok(blast > 0 && at(block, "DEV 0.10", blast) > blast, "the Conflux is to be held again after the blast");
+    });
+  }
+
   // A boss the game takes 45 s to put there: his row has no unit yet, and the fight must not go on as if he were beaten.
   for (const [who, member, phase, party, after] of [
     ["the Templar", "sq_ultra_hydra__boss", "bridge_phase03", (P) => P.templar({ need: 20 }), (w) => w.phase !== "bridge_phase03"],

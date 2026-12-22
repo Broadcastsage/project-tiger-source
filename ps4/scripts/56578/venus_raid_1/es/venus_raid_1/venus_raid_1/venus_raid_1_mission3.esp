@@ -8,8 +8,9 @@
 # Well already and it starts with the phase; after a wipe it starts again when they
 # are back in it (pt_start is told once only: the client does not report it again
 # after a wipe). A Conflux lost is the party's death, and the hard wipe that
-# follows sets the phase up again. When it is over everybody's ammunition is filled
-# (ho_ammo, a hop-on on every player for a few seconds; our reading of its name).
+# follows sets the phase up again; where none comes the stage begins again by
+# itself. When it is over everybody's ammunition is filled (ho_ammo, a hop-on on
+# every player for a few seconds; our reading of its name).
 
 @hard_wipe()
 venus_raid_1_objective raid_phase01_objective

@@ -17,8 +17,8 @@ The fights need what the host sends and reports only with its knobs on: `D1_AH_S
 object stands, who carries it, the rings), `D1_AH_SCRIPTS_ABILITIES` (what a boss casts), `D1_AH_SCRIPTS_SQUAD_CELLS` (a
 squad of several kinds comes as those kinds), `D1_AH_SCRIPTS_CARRIERS` (squads out of a transport) and the hard wipe
 (`D1_AH_HARD_WIPE`). With them an object's timer goes out too (`D1_AH_SCRIPTS_OBJECT_COUNTDOWN` need not be on). The
-full-game profile and the hosted sessions set them, all but the hard wipe on Our servers, and `D1_AH_SCRIPTS_ROWS_ACTIVITIES`
-keeps them to this raid.
+full-game profile and the hosted sessions set them, all but the hard wipe on Our servers (without it a darkness zone holds
+nobody, and the dead respawn by themselves), and `D1_AH_SCRIPTS_ROWS_ACTIVITIES` keeps them to this raid.
 
 ## Layout
 
@@ -85,6 +85,7 @@ it; **open value** = a number that no row or source gives, a placeholder of ours
 | The corridor's chest, taken away once somebody opened it | row for the object; notes for when |
 | Which cue starts where (`enc_raid_music.es`) | notes for the order; that they are the raid's music is our reading of the names |
 | Where the party comes back after a wipe (`set_respawn_point`, missions 3 to 10): the middle Conflux from the Confluxes to the Templar, the labyrinth's start for the Gorgons, the chasm's edge for the jump, between the gates for the Gatekeepers and Atheon | row: the names are spawn points of the 56578 static world; notes for the Confluxes, the Oracles, the jump and the Gatekeepers; ours for the Templar, the Gorgons and Atheon, where the notes name none |
+| A Conflux is lost (the Well's, or the one between the Gatekeepers): its blast takes the party, and the hard wipe sets the phase up again. Where none has come half a minute later (`D1_AH_HARD_WIPE` is off, or somebody outlived the blast) the stage, or the last stand, begins again by itself (`no_wipe_after`) | row for the blast (`ho_blast`); that it takes the party is the community's; the second way is ours, for a host without the wipe |
 | A cue's switch (`set_switch_mask`): 1 as it starts, 2 at the Templar's end and late in Atheon's fight, 4 as he dies | the run's rows (below); when "late in the fight" is, is ours (the second Vengeance) |
 | Every task of an objective counts a reset (`reset()`): the six small encounters as they are placed, Atheon's Harpies at each sending | notes |
 | `end_game(300)` | the run's rows (below): how long the lifetime's own timer runs once Atheon is dead; an open value |

@@ -336,11 +336,11 @@ export class World {
     const q = this.queue; this.queue = [];
     for (const m of q) await this.send(m);
     await this.send({ type: "tick", now: this.now });
-    // the hard wipe: everyone dead while it is armed
+    // the hard wipe: everyone dead while it is armed; with `wipeOff` they respawn by themselves (D1_AH_HARD_WIPE empty)
     if (this.dead && this.armed) {
       this.deadFor = (this.deadFor ?? 0) + 1;
       if (this.deadFor === 1) { this.say("PARTY", "everyone is dead"); await this.send({ type: "player_died", key: "a" }); }
-      if (this.deadFor === 70) { this.wiped += 1; this.say("HARD WIPE", `number ${this.wiped}`); this.squads.clear(); this.actors.clear(); this.mon?.clear(); this.zones?.clear(); await this.send({ type: "hard_wipe" }); }
+      if (this.deadFor === 70 && !this.wipeOff) { this.wiped += 1; this.say("HARD WIPE", `number ${this.wiped}`); this.squads.clear(); this.actors.clear(); this.mon?.clear(); this.zones?.clear(); await this.send({ type: "hard_wipe" }); }
       if (this.deadFor === 95) { this.dead = false; this.deadFor = 0; await this.send({ type: "player_respawned", key: "a" }); }
     }
   }

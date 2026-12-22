@@ -36,14 +36,17 @@ export const opening = ({ kps = 0.5, keen = true, walks = 4, stats = {} } = {}) 
 // The way to the Well.
 export const corridor = () => { let at; return (w) => { if (w.phase !== "bridge_phase00") return; at ??= w.now; if (w.now === at + 200) w.monitor("bridge_phase00.pm_bridge00_encounter", 1); }; };
 
-// The Confluxes against a party that kills kps Vex a second, the nearest to a block first.
-export const conflux = ({ kps = 0.6, stats = {} } = {}) => fresh((w0) => {
+// A Conflux was lost: its blast is on everybody.
+const blast = (w) => [...w.hopOns.values()].some((h) => /ho_blast$/.test(h.row.name) && h.state.players);
+
+// The Confluxes against a party that kills kps Vex a second, the nearest to a block first; lose: nobody until a Conflux was lost once.
+export const conflux = ({ kps = 0.6, lose = false, stats = {} } = {}) => fresh((w0) => {
   let acc = 0, back = w0.wiped ? w0.now + 150 : undefined;
   return (w) => {
   if (w.phase !== "bridge_phase01") return;
   if (back && !w.dead && w.now >= back) { back = undefined; w.monitor("bridge_phase00.pm_bridge00_encounter", 1); }
-  if ([...w.hopOns.values()].some((h) => /ho_blast$/.test(h.row.name) && h.state.players)) w.dead = true;
-  if (w.dead) return;
+  if (blast(w)) { if (!w.dead) stats.lost = (stats.lost ?? 0) + 1; w.dead = true; }
+  if (w.dead || (lose && !stats.lost)) return;
   if (w.now % 100 === 0) for (const side of ["left", "right"]) w.monitor(`pm_defense_deathsquad_${side}`, w.random() < 0.3 ? 1 : 0);
   stats.most = Math.max(stats.most ?? 0, w.alive((n) => /bridge_lvl/.test(n)).reduce((n, s) => n + s.alive.length, 0));
   acc += kps / 10;
@@ -143,13 +146,15 @@ export const jump = () => { let at; return (w) => {
 }; };
 
 // The Gatekeepers. hold: a Guardian stands on both pillars; leave: the pillar of the past is left alone after its gates opened;
-// seize: nobody guards it for a while either.
-export const gatekeepers = ({ kps = 0.8, how = "hold", stats = {} } = {}) => fresh((w0) => {
+// seize: nobody guards it for a while either; lose: nobody shoots the last stand's marchers until the Conflux was lost once.
+export const gatekeepers = ({ kps = 0.8, how = "hold", lose = false, stats = {} } = {}) => fresh((w0) => {
   const G = 0x51804887, R = 0xe815dc7f;
   let start, acc = 0; const hydraHp = {}, carry = {};
   const boss = (w, name) => { const r = w.row(2, name, G); const a = w.actors.get(r.key); return a?.placed && !a.dead && !a.lateUntil; };
   return (w) => {
-  if (w.phase !== "throne_phase01" || w.dead) return;
+  if (w.phase !== "throne_phase01") return;
+  if (blast(w)) { if (!w.dead) stats.lost = (stats.lost ?? 0) + 1; w.dead = true; }
+  if (w.dead) return;
   start ??= w.now;
   const open = (g) => !!w.up(g + "._source_a");
   // the hydras: half a minute of fire each, the inner two once somebody can be inside
@@ -176,7 +181,8 @@ export const gatekeepers = ({ kps = 0.8, how = "hold", stats = {} } = {}) => fre
   acc += kps / 10;
   while (acc >= 1) {
     acc -= 1;
-    const s = w.alive((n, q) => (q.row.bundle === G || q.row.bundle === R) && !/hydra|cloud|warpgate/.test(n) && !(how === "seize" && n.startsWith("sq_p_past") && w.now - start < 1300));
+    const s = w.alive((n, q) => (q.row.bundle === G || q.row.bundle === R) && !/hydra|cloud|warpgate/.test(n) && !(how === "seize" && n.startsWith("sq_p_past") && w.now - start < 1300)
+      && !(lose && !stats.lost && /^sq_final_(past|future|present)/.test(n)));
     stats.most = Math.max(stats.most ?? 0, s.reduce((n, x) => n + x.alive.length, 0));
     if (s.length) w.kill(s[Math.floor(w.random() * s.length)]);
   }

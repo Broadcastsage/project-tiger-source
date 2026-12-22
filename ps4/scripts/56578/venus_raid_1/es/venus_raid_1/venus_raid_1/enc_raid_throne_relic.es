@@ -88,11 +88,14 @@ int wave_after = 11        # open value: a pillar's next wave, after the last on
 int relic_after = 4        # open value: a relic, after its keepers' death
 int home_after = 3         # open value: its way shuts this long after a relic came home
 int marchers = 2           # open value: Praetorians marching on the middle at once
+int no_wipe_after = 30     # open value: a hard wipe has come by then
 bool past_done = false
 bool future_done = false
 bool dark = false
 bool defending = false
 bool last_stand = false
+int pillar_losses = 0
+bool pillar_lost = false   # from the blast until the pillar stands again
 bool gatekeepers_done = false
 
 command_script cs_move():
@@ -318,7 +321,7 @@ script sc_middle():
     squads = [sq_final_init_a00, sq_final_init_a01, sq_final_init_a02, sq_final_init_a03, sq_final_init_a04]
     turn = 0
     while not last_stand:
-        if standing(squads) < marchers:
+        if not pillar_lost and standing(squads) < marchers:
             march(squads[turn], sq_present_cloud__storm)
             turn = turn + 1
             if turn > 4:
@@ -338,7 +341,9 @@ def all_marchers():
     return [sq_final_init_a00, sq_final_init_a01, sq_final_init_a02, sq_final_init_a03, sq_final_init_a04, sq_final_future_a00, sq_final_future_a01, sq_final_future_a02, sq_final_past_a00, sq_final_past_a01, sq_final_past_a02, sq_final_present_a00, sq_final_present_a01, sq_final_present_a02]
 
 # Second by second: does one of them stand at the block. A Conflux that took too
-# many is the party's death.
+# many is the party's death, and the hard wipe that follows sets the phase up again.
+# Where none comes (D1_AH_HARD_WIPE is off, or somebody outlived the blast) who
+# marches goes and the Conflux stands again.
 script sc_guard():
     squads = all_marchers()
     while defending:
@@ -346,17 +351,22 @@ script sc_guard():
             if sq.alive_count() > 0 and sq.count_at_firing_area() > 0:
                 final_pillar.occupied = true
         if final_pillar.hold():
-            defending = false
-            sc_lost.wake()
+            pillar_losses = pillar_losses + 1
+            pillar_lost = true
+            ho_blast.set_all_players()
+            sleep(5)
+            ho_blast.clear_filter()
+            sleep(no_wipe_after)
+            for sq in squads:
+                if sq.alive_count() > 0:
+                    sq.remove()
+            sleep(2)
+            final_pillar.defend()
+            pillar_lost = false
         sleep(1)
 
-# Its blast takes the whole party.
-script sc_lost():
-    ho_blast.set_all_players()
-    sleep(5)
-    ho_blast.clear_filter()
-
-# Both relics are home: three waves, each out of both times and the present.
+# Both relics are home: three waves, each out of both times and the present. All
+# three again if the Conflux is lost under them.
 script sc_last_stand():
     for sq in sq_past_present:
         sq.remove()
@@ -370,14 +380,21 @@ script sc_last_stand():
     past = [sq_final_past_a00, sq_final_past_a01, sq_final_past_a02]
     future = [sq_final_future_a00, sq_final_future_a01, sq_final_future_a02]
     present = [sq_final_present_a00, sq_final_present_a01, sq_final_present_a02]
-    for i in range(0, 3):
+    held = false
+    while not held:
+        sleep_until(not pillar_lost, 1)
+        losses = pillar_losses
+        for i in range(0, 3):
+            if pillar_losses == losses:
+                sleep(2)
+                march(past[i], past_warpgate__gate)
+                march(future[i], future_warpgate__gate)
+                march(present[i], sq_present_cloud__storm)
+                sleep(5)
         sleep(2)
-        march(past[i], past_warpgate__gate)
-        march(future[i], future_warpgate__gate)
-        march(present[i], sq_present_cloud__storm)
-        sleep(5)
-    sleep(2)
-    sleep_until(standing(all_marchers()) == 0)
+        sleep_until(standing(all_marchers()) == 0 or pillar_losses > losses)
+        sleep(1.5)      # the guard counts once a second
+        held = pillar_losses == losses
     defending = false
     final_pillar.drop()
     past_relic.drop()

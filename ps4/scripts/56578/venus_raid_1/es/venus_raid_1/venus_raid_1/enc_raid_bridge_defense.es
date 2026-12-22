@@ -104,6 +104,7 @@ int stragglers = 3           # a stage is won with this many left of its last wa
 int fanatic_gap = 17
 int deathsquad_gap = 32
 int visit_gap = 70
+int no_wipe_after = 30       # a hard wipe has come by then: the last death starts it, and it takes about ten seconds
 
 def begin():
     self_destruct_filter.clear()
@@ -154,7 +155,7 @@ def group_remove(squads):
 
 # One stage: the Confluxes to hold and the lanes that march on them, each a list
 # of [Conflux, level 0 squad, level 1, level 2]; a lane sends the first twice.
-# Returns once the last waves are down to a few, or a Conflux is lost.
+# Returns once the last waves are down to a few, or a Conflux was lost.
 def fight(confluxes, lanes):
     count = len(lanes)
     squads = []     # every squad of the stage, three to a lane
@@ -186,6 +187,7 @@ def fight(confluxes, lanes):
             if conflux.hold():
                 fighting = false
                 conflux_lost = true
+                lose(squads)
                 return
         to_come = 0
         for n in range(0, count):
@@ -212,6 +214,25 @@ def fight(confluxes, lanes):
             group_remove(squads)
             return
         sleep(1)
+
+# A Conflux is lost: its blast takes the whole party. The hard wipe that follows sets the phase up again before the wait here is
+# over. Where none comes (D1_AH_HARD_WIPE is off, or somebody outlived the blast) the stage's Vex go.
+def lose(squads):
+    ho_blast.set_all_players()
+    sleep(5)
+    ho_blast.clear_filter()
+    sleep(no_wipe_after)
+    group_remove(squads)
+    sleep(2)
+
+# A stage, from its beginning again for as long as a Conflux of it is lost.
+def stage(confluxes, lanes):
+    conflux_lost = true
+    while conflux_lost:
+        conflux_lost = false
+        for conflux in confluxes:
+            conflux.defend()
+        fight(confluxes, lanes)
 
 # The Templar summons his legions: the Fanatics' rushes, left and right in turn.
 # The storm lets a whole side out at once; they stand about seven seconds later.
@@ -255,35 +276,26 @@ def legions():
 script sc_defense():
     # The centre Conflux.
     sleep(2)
-    venus_raid_defense_center.defend()
-    fight([venus_raid_defense_center], [
+    stage([venus_raid_defense_center], [
         [venus_raid_defense_center, sq_bridge_lvl0_c_left, sq_bridge_lvl1_c_left, sq_bridge_lvl2_c_left],
         [venus_raid_defense_center, sq_bridge_lvl0_c_right, sq_bridge_lvl1_c_right, sq_bridge_lvl2_c_right],
         [venus_raid_defense_center, sq_bridge_lvl0_f_left_1, sq_bridge_lvl1_f_left_1, sq_bridge_lvl2_f_left_1],
         [venus_raid_defense_center, sq_bridge_lvl0_n_left_1, sq_bridge_lvl1_n_left_1, sq_bridge_lvl2_n_left_1],
         [venus_raid_defense_center, sq_bridge_lvl0_f_right_1, sq_bridge_lvl1_f_right_1, sq_bridge_lvl2_f_right_1],
         [venus_raid_defense_center, sq_bridge_lvl0_n_right_1, sq_bridge_lvl1_n_right_1, sq_bridge_lvl2_n_right_1]])
-    if conflux_lost:
-        sc_lost.wake()
-        return
     venus_raid_defense_center.saved()
     sleep(1)
     venus_raid_defense_center.drop()
     legions()
     stages_done = 1
     # The left and the right.
-    venus_raid_defense_left.defend()
-    venus_raid_defense_right.defend()
-    fight([venus_raid_defense_left, venus_raid_defense_right], [
+    stage([venus_raid_defense_left, venus_raid_defense_right], [
         [venus_raid_defense_left, sq_bridge_lvl0_f_left, sq_bridge_lvl1_f_left, sq_bridge_lvl2_f_left],
         [venus_raid_defense_right, sq_bridge_lvl0_f_right, sq_bridge_lvl1_f_right, sq_bridge_lvl2_f_right],
         [venus_raid_defense_left, sq_bridge_lvl0_n_left, sq_bridge_lvl1_n_left, sq_bridge_lvl2_n_left],
         [venus_raid_defense_right, sq_bridge_lvl0_n_right, sq_bridge_lvl1_n_right, sq_bridge_lvl2_n_right],
         [venus_raid_defense_left, sq_bridge_lvl0_c_left_1, sq_bridge_lvl1_c_left_1, sq_bridge_lvl2_c_left_1],
         [venus_raid_defense_right, sq_bridge_lvl0_c_right_1, sq_bridge_lvl1_c_right_1, sq_bridge_lvl2_c_right_1]])
-    if conflux_lost:
-        sc_lost.wake()
-        return
     venus_raid_defense_left.saved()
     venus_raid_defense_right.saved()
     sleep(1)
@@ -292,19 +304,13 @@ script sc_defense():
     legions()
     stages_done = 2
     # All three.
-    venus_raid_defense_left.defend()
-    venus_raid_defense_right.defend()
-    venus_raid_defense_center.defend()
-    fight([venus_raid_defense_left, venus_raid_defense_right, venus_raid_defense_center], [
+    stage([venus_raid_defense_left, venus_raid_defense_right, venus_raid_defense_center], [
         [venus_raid_defense_left, sq_bridge_lvl0_n_left, sq_bridge_lvl1_n_left, sq_bridge_lvl2_n_left],
         [venus_raid_defense_right, sq_bridge_lvl0_f_right, sq_bridge_lvl1_f_right, sq_bridge_lvl2_f_right],
         [venus_raid_defense_center, sq_bridge_lvl0_c_left, sq_bridge_lvl1_c_left, sq_bridge_lvl2_c_left],
         [venus_raid_defense_center, sq_bridge_lvl0_c_right, sq_bridge_lvl1_c_right, sq_bridge_lvl2_c_right],
         [venus_raid_defense_left, sq_bridge_lvl0_f_left, sq_bridge_lvl1_f_left, sq_bridge_lvl2_f_left],
         [venus_raid_defense_right, sq_bridge_lvl0_n_right, sq_bridge_lvl1_n_right, sq_bridge_lvl2_n_right]])
-    if conflux_lost:
-        sc_lost.wake()
-        return
     venus_raid_defense_left.saved()
     venus_raid_defense_right.saved()
     venus_raid_defense_center.saved()
@@ -315,12 +321,6 @@ script sc_defense():
     legions()
     venus_raid_pit_p1.drop()
     stages_done = 3
-
-# A Conflux is lost: its blast takes the whole party.
-script sc_lost():
-    ho_blast.set_all_players()
-    sleep(5)
-    ho_blast.clear_filter()
 
 # While a stage is on: a squad of Fanatics from either side, one of its first
 # three at a time.
