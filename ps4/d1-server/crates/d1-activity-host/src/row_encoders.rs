@@ -31,7 +31,7 @@
 //! | sequence (5) | `0x808029A1` | start (+0, i32), step (+4, u8), target ref (+0x18) | 56578 apply `0x40CE50`/evaluator `0x40D000` (native, breach-sequences 31 Oct); the reference's move to +0x18 (final-build note); TU0 SequenceAuth [3] is the target |
 //! | actor (2) | `0x80800868` | generation (+0); when named: `dispose` (+4: erase 0, kill 1, keep -1), `enabled` (+6), `placement` (+0x50 a control path, +0x58 a marker); command script (+0xB0: cookie, pc, count, 64-byte atoms at +0xC0: snap_to, move_to, face, sleep, set_channel, scripted_sequence) | d1-member-states.py's image, native-tested (the Breach entrances play, 1 Nov); orders and placement: build 56578 0x1bcd60, 0x1684a0, native-tested (a dropship flight, 18 Dec) |
 //! | passenger (37) | `0x80802213` | generation (+0), passenger (+4, a named member; none = the drop) | build 56578 0x408830 / 0x408b80, native-tested (18 Dec) |
-//! | machine (40) | `0x80800556` | the performance: cue (+0), override (+4, empty), generation (+8) | 56578 apply `0x287230` and updater `0x21e730`; JOIN111's dispatch (ghost-light note) |
+//! | machine (40) | `0x80800556` | the performance: cue (+0), override (+4: the script's, else none; #1340), generation (+8) | 56578 apply `0x287230` and updater `0x21e730`; JOIN111's dispatch (ghost-light note) |
 //! | trigger group (30) | `0x8080040E` | state (+8, i8 2-bit, bias 1: -1..2) | the descriptor: the only field with BullShcript's range (-1 until written); the volume ref at +0 is kept |
 //! | timer (17), hard-wipe globals (34), object filter (33) | | nothing | layout from the descriptor ([`ROW_LAYOUTS`]), meaning open: refused |
 
@@ -1205,7 +1205,14 @@ impl RowEncoders {
                 match state.get("performance").filter(|p| !p.is_null()) {
                     Some(p) => {
                         put_u32(&mut image, 0, p.get("name").and_then(Value::as_u64).unwrap_or(u64::from(NONE_HASH)) as u32);
-                        put_u32(&mut image, 4, NONE_HASH);
+                        // +4: the performance's override hash, when the script names one; the none hash otherwise
+                        // (#1340). Layout from build 56578's descriptor (performance 0x80800538 inside the machine
+                        // value 0x80800556: +0 cue, +4 override, +8 generation; the initial state reads
+                        // none/none/0). The value comes from the script, never from here: in the private live
+                        // Prison of Elders captures (Xbox 360 build 51539; levels 28, 32 and 34) every boss
+                        // machine's performance went out as {cue, 0x9CD3EB24, 1} in the tick its boss was placed,
+                        // read by hand with that layout. A test target only.
+                        put_u32(&mut image, 4, p.get("override").and_then(Value::as_u64).map_or(NONE_HASH, |o| o as u32));
                         put_u32(&mut image, 8, p.get("generation").and_then(Value::as_u64).unwrap_or(0) as u32);
                     }
                     None => {
@@ -1908,6 +1915,9 @@ mod tests {
         assert_eq!(&image(&perf)[0..12], [0x71, 0x6A, 0x1D, 0x9B, 0xC5, 0x9D, 0x1C, 0x81, 1, 0, 0, 0], "JOIN111's image");
         let none = e.encode(m, "machine", &json!({"cues": []}), None, CTX, &map);
         assert_eq!(u32_at(image(&none), 0), Some(NONE_HASH));
+        // Test target from the private live PoE captures (#1340): a boss machine's {cue, override, generation}.
+        let over = e.encode(m, "machine", &json!({"cues": [], "performance": {"generation": 1, "name": 0x7CDB_CF94u64, "override": 0x9CD3_EB24u64}}), None, CTX, &map);
+        assert_eq!((u32_at(image(&over), 0), u32_at(image(&over), 4), u32_at(image(&over), 8)), (Some(0x7CDB_CF94), Some(0x9CD3_EB24), Some(1)), "a named override");
 
         let tg = RowKey { group: 1, kind: 30, index: 3 };
         assert_eq!(image(&e.encode(tg, "triggerGroup", &json!({"state": -1}), None, CTX, &map))[8], 0xFF);
