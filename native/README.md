@@ -36,6 +36,19 @@ address that is not on this PC is refused. `D1_NET_HOSTS` is not read (all names
 supported, so a PC where another program (often the system's HTTP service) holds port 80 or 443 on 127.77.0.2 can fail to start the relay.
 `D1_PLAYER_NAME` is now also the Guardian name for direct runs (after `D1_USER_NAME`), on Linux too.
 
+## Profile-guided builds
+
+The renderer's recording thread is CPU-bound, and a build optimised from a profile of real play helps it. Set
+`D1_PGO_DIR` to a folder outside the repository, then:
+
+1. `.\build-win.ps1 -Pgo gen` (Linux: `make PGO=gen`), and play the scenes that matter. The profile is written every
+   `D1_PGO_FLUSH_SECS` seconds (default 20, `0` only at a normal exit), so ending the game from outside loses at most
+   that much. Expect this build to be slower.
+2. `.\build-win.ps1 -Pgo use` (Linux: `make PGO=use`). Gather again after the sources change; `gen` and `use` must run in the same checkout (the profile files are named after the
+   object paths).
+
+A build without the switch is a plain `-O3` build with link-time optimisation (`-NoLto` / `make LTO=` turns that off).
+
 ## Tested on, and what it needs
 
 - **Windows (bring-up, `windows-port` branch):** `build-win.ps1` builds `d1native.exe` with MinGW-w64 gcc. It maps
@@ -144,7 +157,7 @@ Useful environment variables:
 | `D1_TIMER_RES=0` | Windows: leave the system timer at 15.6 ms (default raises it to 0.5 ms and opts out of power throttling) |
 | `D1_WAIT_STATS=1` | log blocked time per HLE wait site and thread with the other stats (`[waitsite]`, `[waitthread]`); on Windows `[cpu]` lists per-thread CPU too |
 | `D1_GPU_WINDOW=0` | keep per-draw data and the address table in system memory, instead of the part of the GPU's memory the CPU can write |
-| `D1_GEO_CACHE=<MB>` | Windows: how much of the GPU's memory keeps the pages draws read vertices and constants from, instead of fetching them from system memory every draw (default a fifth of it, at most 1024; `0`: off). Index buffers stay in system memory. `[geo]` in the log every 10 s |
+| `D1_GEO_CACHE=<MB>` | Windows: how much of the GPU's memory keeps the pages draws read vertices and constants from, instead of fetching them from system memory every draw (default a fifth of it, at most 1024; `0`: off). Index buffers are bound from it too (`D1_GEO_INDEX=0`: from system memory). `[geo]` in the log every 10 s |
 | `D1_GPU_PASSES=1` | log which render passes take the GPU's time (`[gpupass]`, with the other stats); `2` adds each pass's indices drawn, input vertices, vertex shader runs, primitives after clipping and fragment shader runs; `3` sums the time per pixel shader instead (more marks, so the total is a little higher) |
 | `D1_FRAME_TIMELINE=1` | log a per-frame timeline every 5 s (`[timeline]`): median and p95 of the game's flip calls, GPU-thread busy and idle time, queue submit to GPU done, present, and the stage that limits the frame interval |
 | `D1_PRESENT=immediate\|fifo\|mailbox` | choose the present mode (default mailbox, else immediate, else FIFO) |
@@ -412,6 +425,15 @@ to capture frame N. Captures go to `~/.local/share/d1native/captures/<time>-f<fr
 - `targets/*.stencil.pgm`: the 8-bit stencil of each depth snapshot, raw values at full size
 - `D1_CAPTURE_COUNT=N` (up to 16): F12 records N frames in a row, one folder each
 - `D1_NO_WRITEBACK=1`: don't copy linear render targets back into game memory
+- `D1_DESC_CACHE=0`: a draw reuses a descriptor set only from the draw right before, not any set of the batch with the
+  same textures and samplers.
+- `D1_BIND_CACHE=0`: every draw binds its pipeline, descriptor set and index buffer, not only those that differ from
+  the draw before.
+- `D1_LABEL_DEFER=0`: end the render pass for every fence label in the command stream. By default a label inside a pass
+  is written when the pass ends (the barriers above must be on).
+- `D1_LAZY_BARRIER=0`: restart the open render pass at a flush in the game's command stream. By default the pass goes
+  on, and the full barrier is added only before a draw that samples a target the flush covers. `D1_GPU_PASSES` logs
+  what ended passes.
 - `D1_GAME_SYNC=0`: a full GPU barrier after every render pass, instead of only where the game's command stream flushes or waits
 - `D1_NO_HUGEPAGES=1`: don't ask for 2 MiB pages for GPU memory (each GPU submission then costs
   the graphics driver several milliseconds of page checks)

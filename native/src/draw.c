@@ -211,7 +211,13 @@ static struct {
     int bar_tail;                       // the last command recorded is a full memory barrier
     int pass_pend;                      // a pass ended without its full barrier: the next reader outside a pass adds it
     u64 bar_sync, sync_skips;  // g_sync at the last full barrier; barriers left out
-    u64 dma_bar_saved, ds_new, ds_reuse, ds_full, tex_row_copies, dump_snaps, dump_copies, depth_bounds_draws, partial_clears, depth_grown;
+    struct { const Target* t; u64 sync; } pend[32];  // targets of the passes pass_pend is about, and g_sync when their writes began
+    int npend;
+    struct { VkBuffer buf; u64 off, a; u32 len; u8 v[8]; } lab[64];  // fence labels waiting for the open pass to end
+    int nlab;
+    u64 labels_waited;
+    u64 pass_sync;                      // g_sync when the open pass began
+    u64 dma_bar_saved, ds_new, ds_reuse, ds_cached, ds_full, tex_row_copies, dump_snaps, dump_copies, depth_bounds_draws, partial_clears, depth_grown;
     VkDescriptorSet last_set; u64 last_set_batch; int last_nw; u32 last_bind[64]; VkDescriptorImageInfo last_ii[64];
     u64 snap_reuse, snap_fail, ce_fail, ce_flat, flat_fills, flat_dwords_total, flat_bad;
     struct { u64 base, nb, batch, gen; u32 bytes; } snapc[4096];  // buffers copied in this batch (gen: the table dump copied from)
@@ -297,8 +303,26 @@ static int game_sync(void) {
     if (on < 0) { const char* e = getenv("D1_GAME_SYNC"); on = !e || strcmp(e, "0"); }
     return on;
 }
+// A flush in the command stream then costs a full barrier only when a draw samples a target whose writes it covers,
+// not a restart of whatever pass is open. D1_LAZY_BARRIER=0: restart the pass at the flush.
+static int lazy_barrier(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("D1_LAZY_BARRIER"); on = !e || strcmp(e, "0"); }
+    return on;
+}
+// Why passes were ended (the function that did it), for [gpupass].
+static struct { const char* by; u64 n; } g_ends[24];
+static void count_end(const char* by) {
+    for (int i = 0; i < 24; i++) {
+        if (g_ends[i].by && g_ends[i].by != by) continue;
+        g_ends[i].by = by;
+        g_ends[i].n++;
+        return;
+    }
+}
 static void memory_barrier(void) {
     D.pass_pend = 0;
+    D.npend = 0;
     D.bar_sync = g_sync;
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
     vkCmdPipelineBarrier(D.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
@@ -311,6 +335,31 @@ static int same_images(const VkDescriptorImageInfo* a, const VkDescriptorImageIn
         if (a[i].sampler != b[i].sampler || a[i].imageView != b[i].imageView || a[i].imageLayout != b[i].imageLayout) return 0;
     return 1;
 }
+// Descriptor sets already written this batch, found by what they hold, so draws that go back and forth between
+// materials share them (the idea is Excellence308's). One entry per hash bucket: a newer set takes the place.
+// Views and samplers are not destroyed while a batch that names them is being recorded, so a handle means one object.
+// D1_DESC_CACHE=0: only the draw before's set is reused.
+#define DS_CACHE 2048
+typedef struct { VkDescriptorSet set; u64 batch, hash; int n; u32 bind[BIND_COUNT]; VkDescriptorImageInfo ii[BIND_COUNT]; } DsEnt;
+static u64 ds_hash(const u32* bind, const VkDescriptorImageInfo* ii, int n) {
+    u64 h = 0xcbf29ce484222325ull ^ (u64)n;
+    for (int i = 0; i < n; i++) {
+        h = (h ^ (u64)ii[i].imageView ^ ((u64)bind[i] << 56)) * 0x100000001b3ull;
+        h = (h ^ (u64)ii[i].sampler) * 0x100000001b3ull;
+    }
+    return h ^ (h >> 29);
+}
+// The entry hash h falls in; NULL when the cache is off.
+static DsEnt* ds_entry(u64 h) {
+    static DsEnt* t;
+    static int on = -1;
+    if (on < 0) {
+        const char* e = getenv("D1_DESC_CACHE");
+        on = (!e || strcmp(e, "0")) && (t = calloc(DS_CACHE, sizeof *t));
+    }
+    return on ? &t[h & (DS_CACHE - 1)] : NULL;
+}
+
 // The thread recording a draw (it holds D.m), 0 none: not a __thread flag, which is a function call
 // per access with MinGW. Only that thread's own id can compare equal.
 static u64 g_holder;
@@ -447,6 +496,10 @@ static void gp_report(double secs) {
         memset(k->st, 0, sizeof k->st);
     }
     g_gp.lost = 0;
+    for (int i = 0; i < 24 && g_ends[i].by; i++) {
+        if (g_ends[i].n) d1_log("[gpupass] %7.1f/s passes ended: %s", g_ends[i].n / secs, g_ends[i].by);
+        g_ends[i].n = 0;
+    }
 }
 static int g_gp_pass;  // the key of the open pass
 
@@ -498,6 +551,15 @@ static void wait_idle_locked(void) {
 }
 
 static int g_dyn_ok;  // the dynamic-state cache below is valid for the command buffer
+// What the command buffer has bound, so a draw binds only what differs from the draw before (bindings outlast render
+// passes). D1_BIND_CACHE=0: every draw binds.
+static struct { VkPipeline pipe; VkDescriptorSet set; VkBuffer ib; u64 ioff; VkIndexType itype; } g_bound;
+static u64 g_binds_skipped;
+static int bind_cache(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("D1_BIND_CACHE"); on = !e || strcmp(e, "0"); }
+    return on;
+}
 static void begin_batch(void) {
     if (D.recording) return;
     u64 tb0 = now_ns();
@@ -518,6 +580,7 @@ static void begin_batch(void) {
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vkBeginCommandBuffer(D.cb, &bi);
     g_dyn_ok = 0;
+    memset(&g_bound, 0, sizeof g_bound);
     D.recording = 1;
     D.rendering = 0;
     memset(D.pass_color, 0, sizeof D.pass_color);
@@ -761,18 +824,75 @@ static void write_snapshots(const char* dir, Dump* dumps, int ndump) {
     d1_log("[capture] %d render-target snapshots saved in %s/targets", ndump, dir);
 }
 
-static void end_rendering(void) {
+// A fence label says the work before it is done, and only the CPU reads it. So one that arrives inside a pass is
+// written when the pass ends by itself (a batch always ends it), a little later than on the console, instead of
+// ending the pass and idling the GPU for it. D1_LABEL_DEFER=0: end the pass for each label.
+static int label_defer(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("D1_LABEL_DEFER"); on = !e || strcmp(e, "0"); }
+    return on && lazy_barrier() && game_sync();
+}
+// Outside a render pass. The first barrier only orders: what came before has finished when the labels are written.
+static void labels_emit(void) {
+    if (!D.nlab) return;
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT};
+    vkCmdPipelineBarrier(D.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 0, NULL);
+    int from = 0;  // the first write since the last barrier between writes
+    for (int i = 0; i < D.nlab; i++) {
+        for (int j = from; j < i; j++)
+            if (D.lab[i].a < D.lab[j].a + D.lab[j].len && D.lab[j].a < D.lab[i].a + D.lab[i].len) {  // in the game's order
+                vkCmdPipelineBarrier(D.cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+                from = i;
+                break;
+            }
+        vkCmdUpdateBuffer(D.cb, D.lab[i].buf, D.lab[i].off, D.lab[i].len, D.lab[i].v);
+    }
+    vkCmdPipelineBarrier(D.cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    D.nlab = 0;
+    D.bar_tail = 0;
+}
+static void end_rendering_from(const char* by) {
     if (!D.rendering) { if (D.pass_pend) memory_barrier(); return; }
+    count_end(by);
     vkCmdEndRendering(D.cb);
     D.rendering = 0;
     gp_stats_end();
+    labels_emit();
     memory_barrier();
     gp_mark(0);
     dump_pass_targets();
 }
+#define end_rendering() end_rendering_from(__func__)
+static void pend_add(const Target* t) {
+    if (!t) return;
+    for (int i = 0; i < D.npend; i++) if (D.pend[i].t == t) return;  // keeps the oldest writes' sync
+    D.pend[D.npend].t = t;
+    D.pend[D.npend++].sync = D.pass_sync;
+}
+// A draw is about to sample target t: does it need the full barrier that was left out?
+static void sample_sync(const Target* t) {
+    if (!lazy_barrier()) return;
+    int bound = t == D.pass_depth;
+    for (int i = 0; i < 8; i++) bound |= t == D.pass_color[i];
+    // the open pass's own target, flushed since the pass began
+    if (D.rendering && bound && label_defer() && D.pass_sync != g_sync) { end_rendering(); return; }
+    if (!D.pass_pend) return;
+    for (int i = 0; i < D.npend; i++)
+        if (D.pend[i].t == t) {
+            if (D.pend[i].sync != g_sync) end_rendering();
+            return;
+        }
+    if (bound && D.bar_sync != g_sync) end_rendering();
+}
 // The same when only another pass follows: without a game flush since the last full barrier, order the attachments only.
 static void end_pass(void) {
-    if (!D.rendering || !game_sync() || D.bar_sync != g_sync || g_cap_on) { end_rendering(); return; }
+    if (!D.rendering || !game_sync() || (!lazy_barrier() && D.bar_sync != g_sync) || D.npend + 9 > 32 || g_cap_on) {
+        end_rendering();
+        return;
+    }
+    count_end("another target, attachments ordered only");
+    for (int i = 0; i < 8; i++) pend_add(D.pass_color[i]);
+    pend_add(D.pass_depth);
     vkCmdEndRendering(D.cb);
     D.rendering = 0;
     gp_stats_end();
@@ -781,6 +901,7 @@ static void end_pass(void) {
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, wr, wr | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT};
     // The shader stages: a target this pass samples may be the next one's to draw to.
     vkCmdPipelineBarrier(D.cb, st | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, st, 0, 1, &mb, 0, NULL, 0, NULL);
+    labels_emit();
     gp_mark(0);
     D.bar_tail = 0;
     D.pass_pend = 1;
@@ -1271,7 +1392,16 @@ int d1_draw_cp_write(u64 addr, const void* src, u64 len, int label) {
         for (int i = 0; i < D.nwr && !clash; i++)
             if (addr < D.wr[i].b && addr + len > D.wr[i].a) clash = 1;
         VkBuffer buf; u64 off;
-        if (clash && !(addr & 3) && !(len & 3) && len <= 65536 && d1_vk_guest_buffer(addr, len, &buf, &off) == 0) {
+        // a label inside a pass waits for its end; linear targets waiting to be copied back must land before it
+        if (label && D.rendering && !g_nwb && D.nlab < 64 && len <= 8 && !(addr & 3) && !(len & 3) && label_defer() && !dma_overlap(addr, len) &&
+            d1_vk_guest_buffer(addr, len, &buf, &off) == 0) {
+            D.lab[D.nlab].buf = buf; D.lab[D.nlab].off = off; D.lab[D.nlab].a = addr; D.lab[D.nlab].len = (u32)len;
+            memcpy(D.lab[D.nlab++].v, src, len);
+            D.deferring = 1;
+            D.labels++;
+            D.labels_waited++;
+            taken = 1;
+        } else if (clash && !(addr & 3) && !(len & 3) && len <= 65536 && d1_vk_guest_buffer(addr, len, &buf, &off) == 0) {
             writeback_flush();
             end_rendering();
             if (!label && (D.ndma & 511) == 511) dma_prune();
@@ -1559,7 +1689,6 @@ static void retire_swz(Target* t) {
 
 // The game reuses the same memory for differently shaped targets within a frame (transient
 // buffers). Each shape keeps its own image, so they aren't reallocated every frame.
-static void end_rendering(void);
 static void begin_batch(void);
 static void flush_locked(void);
 static u32 fmt_bytes(VkFormat f) {
@@ -3077,6 +3206,7 @@ static VkImageView texture_view(const GcnResource* r, const u32 t[8]) {
     if (ph == 1) {
         u64 base = ((u64)t[0] | (u64)(t[1] & 0xff) << 32) << 8;
         Target* tg = find_target(base);
+        if (tg && !tg->fresh) sample_sync(tg);
         if (tg && !tg->fresh) return target_swizzled(tg, target_region_view(tg, (t[2] & 0x3fff) + 1, ((t[2] >> 14) & 0x3fff) + 1), t[3]);
     }
     if (ph == 0 || ph == 4) {  // 1D (array) over a render target's memory
@@ -3104,6 +3234,7 @@ static VkImageView texture_view(const GcnResource* r, const u32 t[8]) {
             if (D.tg[i].depth && D.tg[i].saddr == base && D.tg[i].sview && !D.tg[i].fresh && r->is_int && (!best || D.tg[i].stamp > best->stamp))
                 best = &D.tg[i];
         if (best) {
+            sample_sync(best);
             VkImageView v = stencil_copy_view(best);
             return v ? v : best->sview;
         }
@@ -3124,7 +3255,7 @@ static int res_raised(void) {
 }
 static void ensure_pass(Target* const* col, const u32* slice, Target* dep) {
     if (D.rendering && !memcmp(D.pass_color, col, sizeof D.pass_color) && !memcmp(D.pass_slice, slice, sizeof D.pass_slice) && D.pass_depth == dep &&
-        !(D.pass_pend && D.bar_sync != g_sync)) return;  // the game flushed: what earlier passes drew must be visible now
+        !(!lazy_barrier() && D.pass_pend && D.bar_sync != g_sync)) return;  // the game flushed: what earlier passes drew must be visible now
     end_pass();
     if (dep && res_raised()) {
         // With a raised render resolution, a depth buffer the game still sizes for 1080p would cut
@@ -3186,6 +3317,7 @@ static void ensure_pass(Target* const* col, const u32* slice, Target* dep) {
     memcpy(D.pass_color, col, sizeof D.pass_color);
     memcpy(D.pass_slice, slice, sizeof D.pass_slice);
     D.pass_depth = dep;
+    D.pass_sync = g_sync;
     D.pass_extent = (VkExtent2D){rw, rh};
 }
 
@@ -3532,26 +3664,41 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
             return;
         }
     }
+    u64 dh = 0;
+    DsEnt* de = NULL;
     if (D.last_set && D.last_set_batch == D.flushes && D.last_nw == nw && !memcmp(D.last_bind, bind, nw * sizeof bind[0]) &&
         same_images(D.last_ii, ii, nw)) {
         set = D.last_set;
         D.ds_reuse++;
     } else {
-        VkDescriptorSetAllocateInfo dai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, D.dpool, 1, &D.dsl};
-        if (vkAllocateDescriptorSets(D.dev, &dai, &set)) {
-            // this batch's sets are used up: submit it (without waiting for the GPU) and redo the
-            // draw in the next one
-            D.ds_full++;
-            flush_locked_mode(0);
-            __atomic_store_n(&g_holder, 0, __ATOMIC_RELAXED); pthread_mutex_unlock(&D.m);
-            d1_draw_execute(ctx, sh, uc, vs, ps, di);
-            return;
+        dh = ds_hash(bind, ii, nw);
+        de = ds_entry(dh);
+        if (de && de->set && de->batch == D.flushes && de->hash == dh && de->n == nw && !memcmp(de->bind, bind, nw * sizeof bind[0]) &&
+            same_images(de->ii, ii, nw)) {
+            set = de->set;
+            D.ds_cached++;
+        } else {
+            VkDescriptorSetAllocateInfo dai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, D.dpool, 1, &D.dsl};
+            if (vkAllocateDescriptorSets(D.dev, &dai, &set)) {
+                // this batch's sets are used up: submit it (without waiting for the GPU) and redo the
+                // draw in the next one
+                D.ds_full++;
+                flush_locked_mode(0);
+                __atomic_store_n(&g_holder, 0, __ATOMIC_RELAXED); pthread_mutex_unlock(&D.m);
+                d1_draw_execute(ctx, sh, uc, vs, ps, di);
+                return;
+            }
+            D.ds_new++;
+            VkWriteDescriptorSet wr[BIND_COUNT];
+            for (int i = 0; i < nw; i++)
+                wr[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, bind[i], 0, 1, dtype[i], &ii[i], NULL, NULL};
+            if (nw) vkUpdateDescriptorSets(D.dev, (u32)nw, wr, 0, NULL);
+            if (de) {
+                de->set = set; de->batch = D.flushes; de->hash = dh; de->n = nw;
+                memcpy(de->bind, bind, nw * sizeof bind[0]);
+                memcpy(de->ii, ii, nw * sizeof ii[0]);
+            }
         }
-        D.ds_new++;
-        VkWriteDescriptorSet wr[BIND_COUNT];
-        for (int i = 0; i < nw; i++)
-            wr[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, bind[i], 0, 1, dtype[i], &ii[i], NULL, NULL};
-        if (nw) vkUpdateDescriptorSets(D.dev, (u32)nw, wr, 0, NULL);
         D.last_set = set; D.last_set_batch = D.flushes; D.last_nw = nw;
         memcpy(D.last_bind, bind, nw * sizeof bind[0]);
         memcpy(D.last_ii, ii, nw * sizeof ii[0]);
@@ -3597,6 +3744,10 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
         indexed = 1;
     } else if (indexed) {
         if (d1_vk_guest_buffer(di->index_addr, (u64)count * di->index_size, &ibuf, &ioff)) { skip("index buffer not GPU-visible"); goto out; }
+        // the GPU memory copy, when there is one
+        u64 ilen = (u64)count * di->index_size;
+        if (!d1vk_geo_index_again(di->index_addr, ilen, &ibuf, &ioff) && !in_stream(di->index_addr))
+            d1vk_geo_index(di->index_addr, ilen, &ibuf, &ioff);
     }
     // Strips (and fans) restart at a marker index when VGT_MULTI_PRIM_IB_RESET_EN is set; the game
     // uses 0xFFFF. Vulkan's marker is always all ones, so any other marker is rewritten.
@@ -3629,8 +3780,12 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
     ensure_pass(col, slice, dep);  // again: copying a texture region above may have ended it
 
     // fixed-function state
-    vkCmdBindPipeline(D.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-    vkCmdBindDescriptorSets(D.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, D.pl, 0, 1, &set, 0, NULL);
+    if (pipe != g_bound.pipe || !bind_cache()) { vkCmdBindPipeline(D.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); g_bound.pipe = pipe; }
+    else g_binds_skipped++;
+    if (set != g_bound.set || !bind_cache()) {
+        vkCmdBindDescriptorSets(D.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, D.pl, 0, 1, &set, 0, NULL);
+        g_bound.set = set;
+    } else g_binds_skipped++;
     u8 push[GCN_PUSH_SIZE];
     u64 table = d1vk_mem_table();
     memcpy(push, &table, 8);
@@ -3775,8 +3930,14 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
         gp_mark(k);
     } else if (g_gp.mode) { g_gp.k[g_gp_pass].draws++; g_gp.k[g_gp_pass].idx += (u64)count * inst; }
     if (indexed) {
-        vkCmdBindIndexBuffer(D.cb, ibuf, ioff, itype);
-        vkCmdDrawIndexed(D.cb, count, inst, 0, 0, 0);
+        // bound from its start and reached by the first index, so meshes in one buffer need no bind each
+        u32 isize = itype == VK_INDEX_TYPE_UINT32 ? 4 : 2, first = 0;
+        if (bind_cache() && !(ioff % isize) && ioff / isize <= 0xffffffffu - count) { first = (u32)(ioff / isize); ioff = 0; }
+        if (ibuf != g_bound.ib || ioff != g_bound.ioff || itype != g_bound.itype || !bind_cache()) {
+            vkCmdBindIndexBuffer(D.cb, ibuf, ioff, itype);
+            g_bound.ib = ibuf; g_bound.ioff = ioff; g_bound.itype = itype;
+        } else g_binds_skipped++;
+        vkCmdDrawIndexed(D.cb, count, inst, first, 0, 0);
     } else {
         vkCmdDraw(D.cb, count, inst, 0, 0);
     }
@@ -4125,10 +4286,12 @@ void d1_draw_stats(void) {
     d1_log("[draw] command-processor writes put in order through the upload ring: %lu", D.cp_staged);
     d1_log("[draw] pipelines: %lu built on worker threads, %lu taken from the driver's cache at once, %lu built on the GPU thread; %lu draws skipped while theirs was being built",
            D.pipe_async, D.pipe_cached, D.pipe_sync, D.pipe_skips);
-    d1_log("[draw] texture bindings: %lu new descriptor sets, %lu reused from the draw before, %lu batches ended early (sets used up), %lu (texture staging full); %lu barriers saved between DMA copies; %lu target rows copied for 1D reads; %lu draws with the depth bounds test; %lu depth/stencil clears limited to a scissor rectangle; %lu depth buffers grown to their colour targets",
-           D.ds_new, D.ds_reuse, D.ds_full, D.tex_short_flushes, D.dma_bar_saved, D.tex_row_copies, D.depth_bounds_draws, D.partial_clears, D.depth_grown);
+    d1_log("[draw] texture bindings: %lu new descriptor sets, %lu reused from the draw before, %lu found by content, %lu batches ended early (sets used up), %lu (texture staging full); %lu barriers saved between DMA copies; %lu target rows copied for 1D reads; %lu draws with the depth bounds test; %lu depth/stencil clears limited to a scissor rectangle; %lu depth buffers grown to their colour targets",
+           D.ds_new, D.ds_reuse, D.ds_cached, D.ds_full, D.tex_short_flushes, D.dma_bar_saved, D.tex_row_copies, D.depth_bounds_draws, D.partial_clears, D.depth_grown);
     d1_log("[draw] fixed-function state: %lu driver calls, %lu draws needed none; table-dump lookups: %lu found by index, %lu needed the full search",
            (unsigned long)g_dyn_sets, (unsigned long)g_dyn_skips, (unsigned long)g_didx_hits, (unsigned long)g_didx_walks);
+    d1_log("[draw] fence labels written at their pass's end: %lu", D.labels_waited);
+    d1_log("[draw] pipeline, descriptor set and index buffer binds left out: %lu", g_binds_skipped);
     d1_log("[draw] stream buffers reused %lu times, %lu not copied (no room); %lu table copies without room",
            D.snap_reuse, D.snap_fail, D.ce_fail);
     if (d1_draw_flatten())
