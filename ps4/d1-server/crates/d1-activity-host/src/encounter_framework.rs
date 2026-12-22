@@ -259,7 +259,8 @@ pub struct EncounterDef {
     #[serde(default)]
     pub begins_on: Trigger,
     /// What ends it before the next one begins: a stretch no encounter names (the walk down after
-    /// a boss). It is completed, and pays, there and not at the next encounter's own beginning.
+    /// a boss). It is completed, and pays, there and not at the next encounter's own beginning, and
+    /// a wipe on that stretch goes back to the next encounter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ends_on: Option<Trigger>,
     /// A wipe restarts here once the encounter has begun.
@@ -1003,10 +1004,7 @@ impl ActivityRun {
     /// Where a run stands whose scripts begin at `phase`: the encounter that phase opens (and `true`), or the first one that a later
     /// phase opens ([`ScriptRef::phases`] is their order), one past the last when none does. `None`: the definition does not know it.
     fn begins_at(&self, phase: &str) -> Option<(usize, bool)> {
-        let opens = |p: &str| {
-            let hit = |t: &Trigger| matches!(t, Trigger::ScriptPhase(q) if q == p);
-            self.def.encounters.iter().position(|e| e.begins_on.members().iter().any(hit))
-        };
+        let opens = |p: &str| self.def.encounters.iter().position(|e| hit(&e.begins_on, &Event::ScriptPhase(p.into())));
         if let Some(j) = opens(phase) {
             return Some((j, true));
         }
@@ -1044,14 +1042,6 @@ impl ActivityRun {
         let mut fx = Vec::new();
         if matches!(self.state, RunState::Completed | RunState::Ended(_)) {
             return fx;
-        }
-        // The scripts begin between two encounters: the one before is behind the run, and was not played in it.
-        if let (Event::ScriptsBeginAt(phase), RunState::Running { encounter, .. }) = (&ev, &self.state) {
-            let phase = Event::ScriptPhase(phase.clone());
-            if let (None, Some(j)) = (self.opened_by(*encounter, &phase), self.ended_by(*encounter, &phase)) {
-                self.state = RunState::Running { encounter: j, cleared: true };
-                return fx;
-            }
         }
         match ev {
             Event::Tick(now) => {
@@ -1166,6 +1156,8 @@ impl ActivityRun {
                     } else if !cleared && self.ended_by(encounter, &ev) == Some(encounter) {
                         self.complete(encounter, &mut fx);
                         self.state = RunState::Running { encounter, cleared: true };
+                        // It is behind the run: a wipe before the next one begins does not bring it back.
+                        self.restart_point = (encounter + 1).min(self.def.encounters.len() - 1);
                     }
                 }
             }
@@ -1437,7 +1429,7 @@ mod tests {
     }
 
     /// The Templar pays when he is dead (the walk down begins), not when the Labyrinth does; a run
-    /// that starts on that walk pays nothing for him.
+    /// that starts on that walk pays nothing for him; and a wipe on the walk brings him back in neither.
     #[test]
     fn an_encounter_ends_on_a_phase_no_encounter_names() {
         let mut def = (*raid()).clone();
@@ -1445,24 +1437,44 @@ mod tests {
             e.begins_on = Trigger::ScriptPhase(p.into());
         }
         def.encounters[1].ends_on = Some(Trigger::ScriptPhase("walk".into()));
+        def.script = Some(ScriptRef {
+            activity: "a".into(),
+            bundle: "b".into(),
+            phases: ["one", "two", "walk", "three", "four"].map(String::from).to_vec(),
+            start_only_stub: false,
+        });
         let def = Arc::new(def);
         let done = |fx: &[Effect]| fx.iter().filter_map(|f| if let Effect::EncounterCompleted { index, .. } = f { Some(*index) } else { None }).collect::<Vec<_>>();
+        let pays = |fx: &[Effect]| fx.iter().any(|f| matches!(f, Effect::Rewards { .. } | Effect::RewardsLocked { .. }));
         let start = || ActivityRun::start(def.clone(), 42, &[1], Modifiers::default(), Arc::new(MemoryCheckpointStore::new()), NOW).0;
-        let mut run = start();
-        assert_eq!(done(&run.handle(Event::ScriptPhase("two".into()))), [0]);
-        let fx = run.handle(Event::ScriptPhase("walk".into()));
-        assert_eq!((done(&fx), begun(&fx)), (vec![1], vec![]));
-        assert!(fx.iter().any(|f| matches!(f, Effect::Rewards { .. })), "{fx:?}");
-        assert!(done(&run.handle(Event::ScriptPhase("walk".into()))).is_empty(), "once");
-        let fx = run.handle(Event::ScriptPhase("three".into()));
-        assert_eq!((done(&fx), begun(&fx)), (vec![], vec!["corridor".to_string()]));
-        // A phase the definition says nothing about changes nothing.
-        assert!(run.handle(Event::ScriptPhase("elsewhere".into())).is_empty());
-        // A run that starts on the walk has nothing to pay for.
-        let mut run = start();
-        assert!(run.handle(Event::ScriptsBeginAt("walk".into())).is_empty());
-        let fx = run.handle(Event::ScriptPhase("three".into()));
-        assert_eq!((done(&fx), begun(&fx)), (vec![], vec!["corridor".to_string()]));
+        // From the walk to the phase that opens the Labyrinth, with and without everybody dying on the way: it begins once, and
+        // nothing is completed or paid.
+        let on_from_the_walk = |run: &mut ActivityRun, wiped: bool| {
+            assert_eq!((run.state(), run.restart_point()), (&RunState::Running { encounter: 1, cleared: true }, 2));
+            let mut fx = Vec::new();
+            if wiped {
+                fx.extend(run.handle(Event::AllPlayersDead));
+                assert_eq!(run.state(), &RunState::Wiping { restart: 2 });
+                fx.extend(run.handle(Event::WipeFinished));
+            }
+            fx.extend(run.handle(Event::ScriptPhase("three".into())));
+            assert_eq!((done(&fx), begun(&fx), pays(&fx)), (vec![], vec!["corridor".to_string()], false), "wiped {wiped}: {fx:?}");
+            assert_eq!(done(&run.handle(Event::ScriptPhase("four".into()))), [2]);
+        };
+        for wiped in [false, true] {
+            let mut run = start();
+            assert_eq!(done(&run.handle(Event::ScriptPhase("two".into()))), [0]);
+            let fx = run.handle(Event::ScriptPhase("walk".into()));
+            assert_eq!((done(&fx), begun(&fx), pays(&fx)), (vec![1], vec![], true), "{fx:?}");
+            assert!(run.handle(Event::ScriptPhase("walk".into())).is_empty(), "once");
+            // A phase the definition says nothing about changes nothing.
+            assert!(run.handle(Event::ScriptPhase("elsewhere".into())).is_empty());
+            on_from_the_walk(&mut run, wiped);
+            // A run that starts on the walk has nothing to pay for.
+            let mut run = start();
+            assert!(run.handle(Event::ScriptsBeginAt("walk".into())).is_empty());
+            on_from_the_walk(&mut run, wiped);
+        }
     }
 
     #[test]
