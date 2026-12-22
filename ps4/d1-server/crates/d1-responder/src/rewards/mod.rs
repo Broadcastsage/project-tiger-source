@@ -62,7 +62,7 @@ pub fn mission1_ship_grant_enabled() -> bool {
     std::env::var("D1_MISSION1_SHIP_GRANT").is_ok_and(|v| v == "1")
 }
 
-/// `D1_RAID_LOOT_DRAWS=N`: how many pieces of a raid's loot list one Guardian gets. 0 (the default)
+/// `D1_RAID_LOOT_DRAWS=N`: how many pieces of gear one Guardian gets of a raid encounter's loot list. 0 (the default)
 /// is the whole list. The number retail drew is not known: N is ours.
 pub(crate) fn raid_loot_draws() -> usize {
     std::env::var("D1_RAID_LOOT_DRAWS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
