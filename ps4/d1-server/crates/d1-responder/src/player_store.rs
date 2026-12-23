@@ -1786,7 +1786,14 @@ impl PlayerStore for Store {
     fn keep_objects(&mut self, profile: Option<(&[u8], Vec<u8>)>, account: Option<&[u8]>) -> anyhow::Result<()> {
         if let Some((payload, object)) = profile {
             self.set_profile(payload, "control");
+            let (before, current) = (self.chr().summary.as_ref().map(|s| s.xp), self.chr().current);
             self.adopt_object(payload, object)?.iter().for_each(|e| tracing::warn!("      💾 profile kept: {e}"));
+            let after = self.chr().summary.as_ref().map(|s| s.xp);
+            if let (Some(before), Some(after), Some(a)) = (before, after, &mut self.chr_mut().current) {
+                if current == Some(*a) {
+                    a.xp_at_start += after.saturating_sub(before); // a Mote or a turn-in: as in add_xp
+                }
+            }
         }
         if let Some(a) = account {
             self.record.account.payload = Some(a.to_vec());
@@ -1883,6 +1890,9 @@ impl PlayerStore for Store {
         c.profile_object = Some(obj);
         c.profile_stale = true;
         c.summary = Some(summary);
+        if let Some(a) = &mut c.current {
+            a.xp_at_start += u64::from(amount); // kills and bounties are no part of the activity's own XP (complete_activity)
+        }
         Ok(g)
     }
 
@@ -9645,6 +9655,23 @@ mod tests {
         assert!(s.chr().profile_stale, "the push re-encodes it");
         assert_eq!(els.len(), 1, "an item with no grid gets nothing and is not pushed");
         assert_eq!((els[0].0, el::u32_at(&els[0].1, el::XP)), (1, 2100), "the full XP, at grid.xp_share");
+    }
+
+    #[test]
+    fn kill_xp_does_not_shorten_the_activitys_own() {
+        let d = tempdir("kill-xp-own");
+        let mut s = open(&d.0, &lab_sources());
+        s.chr_mut().profile_object = Some(profile_object());
+        s.chr_mut().current = Some(Current { activity: 164, xp_at_start: 0 });
+        apply_kill_xp(&mut s, &mut Vec::new(), 1140).unwrap();
+        let (mut o, start) = (s.chr().profile_object.clone().unwrap(), s.chr().current.unwrap().xp_at_start);
+        progression::complete_activity(&mut o, &s.curves, 164, s.rewards.0.get(&164), Some(start)).unwrap();
+        assert_eq!(progression::total_xp(&o, &s.curves), 1140 + 900);
+        // A Mote of Light or a turned-in bounty: its XP is in the profile investment::store_io::commit keeps.
+        let mut mote = s.chr().profile_object.clone().unwrap();
+        progression::add_xp(&mut mote, &s.curves, 1000).unwrap();
+        s.keep_objects(Some((b"mote", mote)), None).unwrap();
+        assert_eq!(s.chr().current.unwrap().xp_at_start, 1140 + 1000);
     }
 
     #[test]
