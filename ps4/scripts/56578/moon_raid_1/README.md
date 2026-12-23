@@ -9,7 +9,8 @@ description of the raid. They are not Bungie's scripts and nothing here is copie
 
 **What has been seen.** The replay below runs the scripts from the bridge on, on the content export and with a made-up client: no emulator, no game, no player. In the
 game (56578) the bridge, the hall and Ir Yut's part have each been played to their end once. What Ir Yut does when her song is over killed nobody there: open. Crota has
-been fought and not beaten: he rises, goes from place to place, his Swordbearer comes, and the Oversoul is called and kills when nobody shoots it down.
+been fought and not beaten: he rises, goes from place to place, his Swordbearer comes, and the Oversoul is called when somebody falls. The three times it came down one
+Guardian fell two or three seconds later, not the party: open.
 
 ## Layout
 
