@@ -7,8 +7,9 @@ the content export and what the content says of the characters and objects behin
 description of the raid. They are not Bungie's scripts and nothing here is copied from one. It is the raid's own folder: load it with
 `D1_SCRIPTS_DIR_FOR=moon_raid_1=<this folder>`.
 
-**Offline results, but for the bridge.** The replay below runs the scripts from the bridge on, on the content export and with a made-up client: no emulator, no game,
-no player. The bridge has been played to its end in the game once (56578); nothing here says that anything else of the raid works there.
+**What has been seen.** The replay below runs the scripts from the bridge on, on the content export and with a made-up client: no emulator, no game, no player. In the
+game (56578) the bridge, the hall and Ir Yut's part have each been played to their end once. What Ir Yut does when her song is over killed nobody there: open. Crota has
+been fought and not beaten: he rises, goes from place to place, his Swordbearer comes, and the Oversoul is called and kills when nobody shoots it down.
 
 ## Layout
 
