@@ -11,6 +11,7 @@
 moon_raid_1_objective raid1_lens_hall_obj
 trigger_volume tv_raid1_lens_hall_complete
 player_trigger pt_raid1_lens_hall_complete bind(tv_raid1_lens_hall_complete)
+encounter_handle raid1_lens_bridge
 encounter_handle raid1_lens_hall
 
 script init(): pass
@@ -20,6 +21,7 @@ script complete(): pass
 script main():
     c_lifetime_script_utilities.get_lifetime_sensor().set_respawn_point(32, "0x0C76999D")
     pt_raid1_lens_hall_complete.reset()
+    raid1_lens_bridge.behind()
     raid1_lens_hall.furnish()
     raid1_lens_hall_obj.announce()
     raid1_lens_hall.begin()

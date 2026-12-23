@@ -128,6 +128,12 @@ def furnish():
     specops_bridge_sentinel_3.raise()
     specops_bridge_sentinel_4.raise()
 
+# Whoever leaves the far side without a sword dies of it (to_far_side_hop_on), unless this
+# is off; it is on by itself. The parts behind the bridge say so again: a run that begins
+# at one of them has not been here.
+def behind():
+    to_far_side_hop_on.deactivate()
+
 def begin():
     sc_bridge.wake()
     sc_totems.wake()
