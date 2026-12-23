@@ -796,6 +796,7 @@ pub fn adopt_store_state(items: Vec<u64>, what: &str) -> bool {
     if soids.is_empty() {
         soids.push(None);
     }
+    let mut worn = Vec::new();
     for (i, soid) in soids.into_iter().enumerate() {
         if i > 0 {
             save_turn_over(); // a publish that failed kept it
@@ -812,9 +813,17 @@ pub fn adopt_store_state(items: Vec<u64>, what: &str) -> bool {
         });
         let soid = sidecar.as_ref().map(|s| s.0);
         match publish(st, sidecar, what, None) {
-            Ok(()) => tracing::warn!("      ⭐ {what}: account and profile pushed{}", soid.map(|s| format!(" with item {s:#x}")).unwrap_or_default()),
+            Ok(()) => {
+                tracing::warn!("      ⭐ {what}: account and profile pushed{}", soid.map(|s| format!(" with item {s:#x}")).unwrap_or_default());
+                worn.extend(soid.and_then(|s| worn_entry(&st.profile, s)));
+            }
             Err(e) => tracing::warn!("      ⛔ {what}: the push failed: {e:#}"),
         }
+    }
+    // A first weapon arrives equipped: without this it is in the menu but not in the hands. All in
+    // one write, so two weapons of one grant do not overwrite each other.
+    if !worn.is_empty() {
+        follow(worn);
     }
     true
 }
@@ -1075,15 +1084,26 @@ pub fn on_equip(req: Vec<u8>) {
                 // profile: with the store on, they follow the equip too (pushed on the next echo).
                 if crate::player_store::enabled() && !superseded() {
                     if let Some((content, index)) = equipped_entry(&st.profile, instance) {
-                        spawn_as_player(move || match crate::player_store::follow_equip(instance, content, index) {
-                            Ok(w) => tracing::warn!("      ⭐⭐ EQUIP LOADOUT: {w}"),
-                            Err(e) => tracing::warn!("      ⛔ equip: the in-world loadout did not follow ({e:#}); it follows at the next sign-on"),
-                        });
+                        follow(vec![(instance, content, index)]);
                     }
                 }
             }
             Err(e) => tracing::warn!("      ⛔ equip NOT applied: {e}"),
         }
+    });
+}
+
+/// `instance` as `(instance, content, equipped entry)` when a decoded profile has it equipped, not only carried.
+fn worn_entry(profile: &[u8], instance: u64) -> Option<(u64, u16, usize)> {
+    let (content, index) = equipped_entry(profile, instance)?;
+    (crate::player_store::equipped_at(profile, index) == instance).then_some((instance, content, index))
+}
+
+/// The in-world loadout follows the just equipped items, on its own thread.
+fn follow(items: Vec<(u64, u16, usize)>) {
+    spawn_as_player(move || match crate::player_store::follow_equips(&items, None) {
+        Ok(w) => tracing::warn!("      ⭐⭐ EQUIP LOADOUT: {w}"),
+        Err(e) => tracing::warn!("      ⛔ equip: the in-world loadout did not follow ({e:#}); it follows at the next sign-on"),
     });
 }
 
@@ -1741,6 +1761,24 @@ pub(crate) fn on_social(id: u16, req: Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_equipped_item_counts_as_worn() {
+        let mut profile = vec![0u8; crate::progression::layout::OBJECT_BYTES];
+        // The first slot of a bucket with an equipped entry.
+        let (slot, index) = (0..340usize)
+            .find_map(|s| {
+                let mut p = profile.clone();
+                p[super::PROFILE_SLOTS + 32 * s + 8] = 0xAA;
+                super::equipped_entry(&p, 0xAA).map(|(_, i)| (s, i))
+            })
+            .expect("a slot with an equipped entry");
+        profile[super::PROFILE_SLOTS + 32 * slot + 8] = 0xAA;
+        assert_eq!(super::worn_entry(&profile, 0xAA), None, "carried only");
+        profile[crate::progression::layout::EQUIPPED + 8 * index] = 0xAA;
+        assert_eq!(super::worn_entry(&profile, 0xAA), Some((0xAA, 0, index)));
+        assert_eq!(super::worn_entry(&profile, 0), None, "no item");
+    }
+
     #[test]
     fn an_account_push_is_skipped_only_for_the_same_account() {
         let dir = std::env::temp_dir().join(format!("d1-account-dedup-{}", std::process::id()));
