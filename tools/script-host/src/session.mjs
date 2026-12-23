@@ -16,7 +16,7 @@ import { ArenaAssist } from "./arena_assist.mjs";
 import { namedCommandAtoms } from "./command_atoms.mjs";
 import { keepEarlyTriggers } from "./early_triggers.mjs";
 import { loadSandboxApi, runSandbox } from "./sandbox.mjs";
-import { bindSquadReports, installNatives56578, missingNativeOf } from "./natives56578.mjs";
+import { bindDeviceReset, bindSquadReports, installNatives56578, missingNativeOf } from "./natives56578.mjs";
 import { NamedMembers } from "./named_members.mjs";
 import { Carriers, carriersOn, dropsRunOn } from "./carriers.mjs";
 import { RowReports, installRowReportVerbs, rowsOn } from "./row_reports.mjs";
@@ -306,6 +306,7 @@ export class ActivitySession {
     bindSquadReports(this.runtime, this.squadReports, this.api.itemKey, this.assistReports, {
       down: this.squadDown, entered: this.entered, flow: this.reportFlow, stateOnly: this.stateOnly,
     });
+    bindDeviceReset(this.runtime);
     // Only in the activities of D1_AH_SCRIPTS_ROWS_ACTIVITIES: what the client reports of a row beyond what BullShcript keeps,
     // a killed thread that runs no more, and a player who lives again (lives()).
     if (rowsOn()) {
