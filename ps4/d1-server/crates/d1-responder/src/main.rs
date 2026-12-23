@@ -1270,17 +1270,18 @@ async fn deliver_pushes(
             }
         }
     }
-    // Another player's gear changed: the games that follow its peer card get the new one.
-    while let Some((account, version)) = players::take_due_card() {
-        let Some(owner) = players::of_account(account) else { continue };
-        let Some(b) = peer_card_delta(account, owner, version) else { continue };
+    // Another player's gear or activity changed: the games that follow its card get the new one.
+    while let Some((family, account, version)) = players::take_due_card() {
+        // A player who signed off still has a roster card to send, without an activity.
+        let Some(owner) = players::of_account(account).or_else(|| players::signed_off(account).filter(|_| family == 2)) else { continue };
+        let Some(b) = card_delta(family, account, owner, version) else { continue };
         match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, *server_seq, &b) {
             Ok(push) => {
                 let sn = nonces.peek(d1_bap::Direction::ServerToClient);
                 if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
                     nonces.advance(d1_bap::Direction::ServerToClient);
                     if sock.write_all(&f).await.is_ok() {
-                        warn!("      ⭐⭐ PEER CARD PUSH: {account:#018x}'s gear, family 0 delta version {version} ({}B), seq {server_seq}", b.len());
+                        warn!("      ⭐⭐ CARD PUSH: {account:#018x}'s, family {family} delta version {version} ({}B), seq {server_seq}", b.len());
                         *server_seq += 1;
                     }
                 }
@@ -1290,14 +1291,15 @@ async fn deliver_pushes(
     }
 }
 
-/// `owner`'s stored peer card (0/1) as a family-0 delta for a game that follows it.
-fn peer_card_delta(account: u64, owner: player_store::Identity, version: u32) -> Option<Vec<u8>> {
-    let &(_, instance) = ROSTER_INSTANCE_TYPES.iter().find(|&&(k, _)| k == (0, 1))?;
+/// `owner`'s stored card (peer 0/1 or roster 2/1) as a delta for a game that follows it.
+fn card_delta(family: u8, account: u64, owner: player_store::Identity, version: u32) -> Option<Vec<u8>> {
+    let &(_, instance) = ROSTER_INSTANCE_TYPES.iter().find(|&&(k, _)| k == (family.into(), 1))?;
     let (key, card) = players::run_as(Some(owner), player_store::roster_cards)?.into_iter().find_map(|(name, card)| {
-        let key = name.strip_prefix("f0t1-")?.strip_suffix(".bin")?;
+        let key = name.strip_prefix(&format!("f{family}t1-"))?.strip_suffix(".bin")?;
         Some((u64::from_str_radix(key, 16).ok()?, card))
     })?;
-    let mut b = d1_bap::queuez_family_header_versioned(0, account, 1, version, d1_bap::QUEUEZ_FLAG_DELTA);
+    let card = if family == 2 { mp::with_fireteam_state(account, card) } else { card };
+    let mut b = d1_bap::queuez_family_header_versioned(family.into(), account, 1, version, d1_bap::QUEUEZ_FLAG_DELTA);
     b.extend_from_slice(&instance.to_be_bytes());
     b.extend_from_slice(&key.to_be_bytes());
     b.extend_from_slice(&(card.len() as u32).to_be_bytes());
@@ -2826,10 +2828,7 @@ fn build_roster_family_body(family: u32, root_soid: u64) -> Option<Vec<u8>> {
     // ⭐ D1_STORE=1: the player store's cards (seeded from this directory, then the loot grants'), else
     // the directory itself, sorted by name.
     // With D1_MP=1 a client also subscribes to its friends' rosters: each gets that account's own cards.
-    let cards = match players::of_account(root_soid) {
-        Some(owner) => players::run_as(Some(owner), player_store::roster_cards)?,
-        None => player_store::roster_cards()?,
-    };
+    let cards = roster_cards_of(root_soid)?;
     let mut items: Vec<(u32, u64, Vec<u8>)> = Vec::new();
     for (name, raw) in cards {
         let name = name.as_str();
@@ -2870,6 +2869,14 @@ fn build_roster_family_body(family: u32, root_soid: u64) -> Option<Vec<u8>> {
     }
     warn!("      ⭐ FAMILY {family} ROSTER BODY: {} object(s), root {root_soid:#018x}", items.len());
     Some(family_body(family, root_soid, &items))
+}
+
+/// The cards served for `root_soid`'s roster: its own while it is on, else the viewer's.
+fn roster_cards_of(root_soid: u64) -> Option<Vec<(String, Vec<u8>)>> {
+    match players::of_account(root_soid) {
+        Some(owner) => players::run_as(Some(owner), player_store::roster_cards),
+        None => player_store::roster_cards(),
+    }
 }
 
 /// The family the client subscribes to when it opens Inspect on another player.
@@ -3053,6 +3060,35 @@ fn signon_silo() -> u64 {
 
 /// The party family: which fireteam an account is in ([`mp::party_family`]).
 const PARTY_FAMILY: u32 = 7;
+
+/// What the roster's Player Details page subscribes to, with the player as its root. The page finds the player's roster
+/// card by the key this object names (56578 `0x9EB52D`), and the activity on that card (`0x9EB801`); unanswered, it says
+/// "In Orbit" whatever the card holds.
+const DETAILS_FAMILY: u32 = 6;
+/// Its root object: `{account, card key}`, tag and instance type.
+const DETAILS_ROOT: (&str, u32) = ("0x808018DC", 0x7C57_0C6C);
+
+fn details_enabled() -> bool {
+    mp::enabled() && env_flag("D1_ROSTER_ACTIVITY", false)
+}
+
+/// Only for a player who is on: an offline friend's cards are the viewer's own ([`roster_cards_of`]).
+fn details_family_body(root: u64) -> Option<Vec<u8>> {
+    let own = root == env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
+    if !own && players::of_account(root).is_none() {
+        return None;
+    }
+    let object = [root.to_le_bytes(), card_key(&roster_cards_of(root)?)?.to_le_bytes()].concat();
+    let (payload, _) = vendor::encode(&vendor::oracle_path(), DETAILS_ROOT.0, &object, &vendor::unique_name("details"))
+        .map_err(|e| warn!("      ⚠ the details object of {root:#018x}: {e}"))
+        .ok()?;
+    Some(family_body(DETAILS_FAMILY, root, &[(DETAILS_ROOT.1, root, payload)]))
+}
+
+/// The key the roster card goes out under, from its name (`f2t1-<key>.bin`).
+fn card_key(cards: &[(String, Vec<u8>)]) -> Option<u64> {
+    cards.iter().find_map(|(name, _)| u64::from_str_radix(name.strip_prefix("f2t1-")?.strip_suffix(".bin")?, 16).ok())
+}
 
 /// A family's first update: its objects as `(instance type, key, payload)`, the root first.
 fn family_body(family: u32, root_soid: u64, items: &[(u32, u64, Vec<u8>)]) -> Vec<u8> {
@@ -3360,6 +3396,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_MP_ACCOUNTS", "<unset>", "MP(H): explicit online id -> account SOID bindings, <online id>=<soid>,..."),
     ("D1_MP_ONE_PLAYER", "0", "MP(H): 1 = this server has one player: whatever online id signs on is the store's own player (private hosted sets)"),
     ("D1_MP_FIRETEAM_CAP", "3", "MP(H): the fireteam cap with no activity selected"),
+    ("D1_ROSTER_ACTIVITY", "0", "MP(H): 1 = a player's roster card names the activity it is in, and the server answers its friends' Player Details page, which shows it"),
     ("D1_MP_FRIENDS", "<unset>", "MP(H): TSV of accepted friend pairs (name<TAB>name) the in-game roster lists; unset = every player of the set"),
     ("D1_MP_RECONNECT_GRACE_MS", "120000", "MP(H): how long a disconnected member keeps their fireteam slot"),
     ("D1_AH_ACTIVITY_FRAMEWORK", "<unset>", "stream O2 (with D1_MP=1): the activity framework folder (or 1); its matchmaking-playlists.tsv feeds the matchmaker's playlists"),
@@ -4445,8 +4482,8 @@ async fn main() -> Result<()> {
                                                                 Ok(i) if i.msg_type == d1_bap::TYPE_UNSUBSCRIBE_REQUEST => {
                                                                     info!("      -> unsubscribe rsp (0x000f), seq {}", i.sequence);
                                                                     // the 9-byte body of a subscription: family, root
-                                                                    if let Some([0, root @ ..]) = plain.get(6..15) {
-                                                                        players::unfollow_card(root.try_into().map_or(0, u64::from_be_bytes));
+                                                                    if let Some([family @ (0 | 2), root @ ..]) = plain.get(6..15) {
+                                                                        players::unfollow_card(*family, root.try_into().map_or(0, u64::from_be_bytes));
                                                                     }
                                                                     Some(d1_bap::reply_header(d1_bap::TYPE_UNSUBSCRIBE_RESPONSE, i.sequence))
                                                                 }
@@ -4690,6 +4727,7 @@ async fn main() -> Result<()> {
                                                                         .filter_map(|v| v.trim().parse::<u32>().ok())
                                                                         .any(|f| f == class)
                                                                         || (class == PARTY_FAMILY && mp::enabled())
+                                                                        || (class == DETAILS_FAMILY && details_enabled())
                                                                         || (class == INSPECT_FAMILY && inspect_enabled())
                                                                     {
                                                                         // Ordering is NOT free: the ACK dequeues the in-flight
@@ -4961,6 +4999,8 @@ async fn main() -> Result<()> {
                                                                               b.iter().map(|x| format!("{x:02x}")).collect::<String>());
                                                                         Some(b)
                                                                     } else if id == 205 {
+                                                                        // Asked for on arrival in Orbit, at sign-on and after each activity.
+                                                                        players::note_activity(None);
                                                                         // 205 appears only once the
                                                                         // PSN session exists, and it
                                                                         // was the last message before
@@ -5816,6 +5856,8 @@ async fn main() -> Result<()> {
                                                                     PARTY_FAMILY => mp::party_family(root)
                                                                         .map(|o| family_body(class, root, &o))
                                                                         .unwrap_or_else(|| d1_bap::queuez_empty_family_body_for(class, root)),
+                                                                    DETAILS_FAMILY if details_enabled() => details_family_body(root)
+                                                                        .unwrap_or_else(|| d1_bap::queuez_empty_family_body_for(class, root)),
                                                                     // Unknown player: no body, the ACK stands alone as before.
                                                                     INSPECT_FAMILY => match inspect_character_body(root) {
                                                                         Some(b) => b,
@@ -5839,8 +5881,8 @@ async fn main() -> Result<()> {
                                                                 if !players::of_account(root).is_some_and(|o| o.account != acct) {
                                                                     reset_loadout_version(class as u32);
                                                                 }
-                                                                if class == 0 {
-                                                                    players::follow_card(root);
+                                                                if matches!(class, 0 | 2) {
+                                                                    players::follow_card(class as u8, root);
                                                                 }
                                                                 warn!("      ⭐ FAMILY {class} ANSWER seq {server_seq} root {root:#018x} \
                                                                        ({}B body) - answering the SUBSCRIPTION, not pushing",
@@ -7670,5 +7712,18 @@ mod character_lifecycle_dispatch_tests {
         assert_eq!(back[0x828..0x830 + 20 * 32], chr[0x828..0x830 + 20 * 32], "slot list");
         assert_eq!(back[INSPECT_SOIDS..INSPECT_SOIDS + 160], chr[INSPECT_SOIDS..INSPECT_SOIDS + 160], "soid list");
         assert!(inspect_summary(&chr, 1).contains("items sent 1"));
+    }
+}
+
+#[cfg(test)]
+mod details_page_tests {
+    use super::*;
+
+    #[test]
+    fn the_details_page_is_given_the_key_of_the_card() {
+        let cards = |names: &[&str]| names.iter().map(|n| (n.to_string(), Vec::new())).collect::<Vec<_>>();
+        assert_eq!(card_key(&cards(&["f2t0-d101000000002001.bin", "f2t1-d101000000002201.bin"])), Some(0xD101_0000_0000_2201));
+        assert_eq!(card_key(&cards(&["f2t0-d101000000002001.bin"])), None);
+        assert_eq!(details_family_body(0xD101_0000_0006_3001), None, "nobody who is on");
     }
 }

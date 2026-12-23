@@ -3322,7 +3322,7 @@ fn queue_loadout_push(peer: Vec<u8>, key: u64, character: Vec<u8>) -> anyhow::Re
         .lock()
         .map_err(|_| anyhow::anyhow!("poisoned"))?
         .insert(pk, (peer, key, character));
-    crate::players::card_changed();
+    crate::players::card_changed(0);
     Ok(())
 }
 
@@ -6956,6 +6956,7 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
             let (m, who) = target_store(target)?;
             let index = activity_index_of(*hash).ok_or_else(|| anyhow::anyhow!("activity {hash:#010x} is not in the activity table"))?;
             return crate::players::run_as(who, || {
+                crate::players::note_activity(Some(index));
                 let shown = m.lock().ok().and_then(|s| s.chr().summary.as_ref().and_then(|x| x.activity));
                 if shown == Some((index, false)) {
                     return Ok(format!("activity {index} ({hash:#010x}): the profile already shows it started"));

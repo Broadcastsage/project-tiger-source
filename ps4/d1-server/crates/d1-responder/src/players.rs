@@ -69,66 +69,110 @@ pub fn register(conn: u64, identity: Identity) {
 
 /// `conn` closed (`mp::ConnGuard`).
 pub fn forget(conn: u64) {
-    if let Ok(mut r) = registry().lock() {
-        r.remove(&conn);
-    }
+    let gone = registry().lock().ok().and_then(|mut r| r.remove(&conn));
     if let Ok(mut r) = registered().lock() {
         r.retain(|c| *c != conn);
     }
     if let Ok(mut f) = followed().lock() {
-        f.retain(|(viewer, _), _| *viewer != conn);
+        f.retain(|(viewer, ..), _| *viewer != conn);
+    }
+    // Its player's last connection: the cards that follow it drop the activity.
+    if let Some(i) = gone.filter(|i| of_account(i.account).is_none()) {
+        if let Ok(mut s) = signed_off_players().lock() {
+            s.insert(i.account, i);
+        }
+        run_as(Some(i), || note_activity(None));
     }
 }
 
-/// The peer cards (family 0) each connection's game follows for other players, by (connection,
-/// account): the version of the last update it was sent, and whether the card has changed since.
-fn followed() -> &'static Mutex<BTreeMap<(u64, u64), (u32, bool)>> {
-    static F: OnceLock<Mutex<BTreeMap<(u64, u64), (u32, bool)>>> = OnceLock::new();
+fn signed_off_players() -> &'static Mutex<HashMap<u64, Identity>> {
+    static S: OnceLock<Mutex<HashMap<u64, Identity>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// The identity a player who has since signed off had.
+pub fn signed_off(account: u64) -> Option<Identity> {
+    signed_off_players().lock().ok()?.get(&account).copied()
+}
+
+/// The cards each connection's game follows for other players (family 0 the peer card, 2 the roster
+/// card), by (connection, family, account): the version of the last update it was sent, and whether
+/// the card has changed since.
+fn followed() -> &'static Mutex<BTreeMap<(u64, u8, u64), (u32, bool)>> {
+    static F: OnceLock<Mutex<BTreeMap<(u64, u8, u64), (u32, bool)>>> = OnceLock::new();
     F.get_or_init(Default::default)
 }
 
-/// This connection was sent `account`'s peer card (the answer to its subscription): updates to it
+/// This connection was sent `account`'s card (the answer to its subscription): updates to it
 /// count from here. The player's own card is pushed with its loadout, not here.
-pub fn follow_card(account: u64) {
+pub fn follow_card(family: u8, account: u64) {
     let Ok(conn) = CONNECTION.try_with(|c| *c) else { return };
     if of_account(account).is_some() && of_connection(conn).is_some_and(|i| i.account != account) {
         if let Ok(mut f) = followed().lock() {
-            f.insert((conn, account), (0, false));
+            f.insert((conn, family, account), (0, false));
         }
     }
 }
 
-/// This connection's game unsubscribed from `account`'s peer card.
-pub fn unfollow_card(account: u64) {
+/// This connection's game unsubscribed from `account`'s card.
+pub fn unfollow_card(family: u8, account: u64) {
     if let (Ok(conn), Ok(mut f)) = (CONNECTION.try_with(|c| *c), followed().lock()) {
-        f.remove(&(conn, account));
+        f.remove(&(conn, family, account));
     }
 }
 
-/// The current player's peer card changed: every game that follows it is due the new one. Without
-/// it the others keep the gear it signed on with, and a gun equipped since does 1 damage to them.
-pub fn card_changed() {
+/// The current player's card changed: every game that follows it is due the new one. Without the
+/// peer card's the others keep the gear it signed on with, and a gun equipped since does 1 damage to them.
+pub fn card_changed(family: u8) {
     let account = current().unwrap_or_else(primary).account;
     if let Ok(mut f) = followed().lock() {
-        f.iter_mut().filter(|((_, a), _)| *a == account).for_each(|(_, (_, due))| *due = true);
+        f.iter_mut().filter(|((_, c, a), _)| (*c, *a) == (family, account)).for_each(|(_, (_, due))| *due = true);
     }
+}
+
+/// The activity each signed-on player is in: from the activity host's word that it joined one
+/// (`Command::Started`) until its game arrives in Orbit (message 205) or it signs off.
+fn activities() -> &'static Mutex<BTreeMap<u64, u16>> {
+    static A: Mutex<BTreeMap<u64, u16>> = Mutex::new(BTreeMap::new());
+    &A
+}
+
+/// The current player is in `activity`, or in none: its roster card changes with it (`D1_ROSTER_ACTIVITY`).
+pub fn note_activity(activity: Option<u16>) {
+    if !crate::env_flag("D1_ROSTER_ACTIVITY", false) {
+        return;
+    }
+    let account = current().unwrap_or_else(primary).account;
+    let changed = activities().lock().is_ok_and(|mut l| match activity {
+        Some(a) => l.insert(account, a) != Some(a),
+        None => l.remove(&account).is_some(),
+    });
+    if changed {
+        card_changed(2);
+    }
+}
+
+/// Of a player who is on only: an offline friend's card is the viewer's own.
+pub fn activity_of(account: u64) -> Option<u16> {
+    of_account(account)?;
+    activities().lock().ok()?.get(&account).copied()
 }
 
 /// Whether this connection's game is due another player's card.
 pub fn card_due() -> bool {
     CONNECTION.try_with(|c| *c).is_ok_and(|conn| {
-        followed().lock().is_ok_and(|f| f.iter().any(|((v, _), (_, due))| *v == conn && *due))
+        followed().lock().is_ok_and(|f| f.iter().any(|((v, ..), (_, due))| *v == conn && *due))
     })
 }
 
-/// The next card this connection's game is due: the account and the update's version.
-pub fn take_due_card() -> Option<(u64, u32)> {
+/// The next card this connection's game is due: its family, the account and the update's version.
+pub fn take_due_card() -> Option<(u8, u64, u32)> {
     let conn = CONNECTION.try_with(|c| *c).ok()?;
     let mut f = followed().lock().ok()?;
-    let ((_, account), (version, due)) = f.iter_mut().find(|((v, _), (_, due))| *v == conn && *due)?;
+    let ((_, family, account), (version, due)) = f.iter_mut().find(|((v, ..), (_, due))| *v == conn && *due)?;
     *due = false;
     *version += 1;
-    Some((*account, *version))
+    Some((*family, *account, *version))
 }
 
 /// The identity `conn` signed on as, if it did.
@@ -287,42 +331,77 @@ mod tests {
         assert!(is_primary(7, 7), "an unknown connection: the single-player primary");
     }
 
+    /// Needs the owned eboot (`D1_EBOOT`) for the native codec's schemas.
+    #[test]
+    fn the_details_page_object_names_the_player_and_the_card() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| std::path::Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let object: Vec<u8> = (1..=16).collect();
+        let (payload, _) = crate::vendor::encode("unused: the native codec takes it", crate::DETAILS_ROOT.0, &object, "details-test").unwrap();
+        assert_eq!(d1_rsat::decode(0x8080_18DC, &payload).unwrap().object, object);
+    }
+
     /// Two players in a fireteam: a gear change of one is due to the other, once, in version order.
     #[test]
     fn a_changed_card_is_due_to_the_games_that_follow_it() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (a, b) = (Identity::allocated(51), Identity::allocated(52));
         register(9101, a);
         register(9102, b);
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let on_b = |f: &dyn Fn() -> Option<(u64, u32)>| rt.block_on(CONNECTION.scope(9102, async { f() }));
-        let changed = || run_as(Some(a), card_changed);
+        let on_b = |f: &dyn Fn() -> Option<(u8, u64, u32)>| rt.block_on(CONNECTION.scope(9102, async { f() }));
+        let changed = || run_as(Some(a), || card_changed(0));
         changed();
         on_b(&|| {
-            follow_card(b.account); // its own card: pushed with its loadout
-            follow_card(a.account); // the answer carries the card as it is
+            follow_card(0, b.account); // its own card: pushed with its loadout
+            follow_card(0, a.account); // the answer carries the card as it is
             assert!(!card_due());
             None
         });
-        run_as(Some(b), card_changed);
+        run_as(Some(b), || card_changed(0));
         assert!(on_b(&|| { assert!(!card_due()); take_due_card() }).is_none());
         changed();
         changed();
-        assert_eq!(on_b(&|| { assert!(card_due()); take_due_card() }), Some((a.account, 1)));
+        assert_eq!(on_b(&|| { assert!(card_due()); take_due_card() }), Some((0, a.account, 1)));
         assert_eq!(on_b(&take_due_card), None);
         changed();
-        assert_eq!(on_b(&take_due_card), Some((a.account, 2)));
+        assert_eq!(on_b(&take_due_card), Some((0, a.account, 2)));
         changed();
-        on_b(&|| { follow_card(a.account); None }); // subscribed again: counts from its new answer
+        on_b(&|| { follow_card(0, a.account); None }); // subscribed again: counts from its new answer
         assert_eq!(on_b(&take_due_card), None);
         changed();
-        assert_eq!(on_b(&take_due_card), Some((a.account, 1)));
-        on_b(&|| { unfollow_card(a.account); None });
+        assert_eq!(on_b(&take_due_card), Some((0, a.account, 1)));
+        on_b(&|| { unfollow_card(0, a.account); None });
         changed();
         assert_eq!(on_b(&take_due_card), None);
-        on_b(&|| { follow_card(a.account); None });
+        on_b(&|| { follow_card(0, a.account); None });
         forget(9102);
         changed();
         assert_eq!(on_b(&take_due_card), None, "a closed connection follows nothing");
+        register(9102, b);
+        on_b(&|| { follow_card(0, a.account); follow_card(2, a.account); None });
+        run_as(Some(a), || note_activity(Some(166)));
+        assert_eq!(on_b(&take_due_card), None, "off");
+        std::env::set_var("D1_ROSTER_ACTIVITY", "1");
+        run_as(Some(a), || note_activity(Some(166)));
+        run_as(Some(a), || note_activity(Some(166)));
+        assert_eq!((activity_of(a.account), activity_of(b.account)), (Some(166), None));
+        assert_eq!(on_b(&take_due_card), Some((2, a.account, 1)), "only the roster card, once per change");
+        assert_eq!(on_b(&take_due_card), None);
+        run_as(Some(a), || note_activity(None));
+        assert_eq!(on_b(&take_due_card), Some((2, a.account, 2)));
+        // Signing off drops the activity, once, when the player's last connection closes.
+        register(9103, a);
+        run_as(Some(a), || note_activity(Some(166)));
+        assert_eq!(on_b(&take_due_card), Some((2, a.account, 3)));
+        forget(9103);
+        assert_eq!(on_b(&take_due_card), None, "still connected");
         forget(9101);
+        assert_eq!(on_b(&take_due_card), Some((2, a.account, 4)));
+        assert_eq!((signed_off(a.account), activity_of(a.account)), (Some(a), None));
+        std::env::remove_var("D1_ROSTER_ACTIVITY");
+        forget(9102);
     }
 }
