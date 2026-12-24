@@ -81,11 +81,16 @@ u8* d1_near_alloc(u64 near, u32 n);
 void d1_code_poke(u64 addr, const void* bytes, u32 n);
 int d1_render_height(void);      // loader.c: what the game renders at: 1080, or the raised height it started with
 int d1_detour(u64 va, const u8* span, u32 len, void (*cb)(u64* regs, float* xmm));
-enum D1GuardReg { D1_GUARD_RDI, D1_GUARD_RCX, D1_GUARD_RAX };
+enum D1GuardReg { D1_GUARD_RDI, D1_GUARD_RCX, D1_GUARD_RAX, D1_GUARD_RSI };
 int d1_pointer_guard(u64 va, const u8* span, u32 site_len, enum D1GuardReg reg,
                      const u8* compare, u32 clen, const u8* normal, u32 nlen, u64 normal_va,
                      const u8* skip_code, u32 slen, u64 skip_va, u64* counter);
+void d1_error_box(const char* text);   // input.c: an error box on both systems (SDL's on Linux)
+void d1_gpu_gone(const char* what, int vk_result) __attribute__((noreturn));   // vk.c: says so in a box and ends the game
 void d1_guards_install(void);       // d1guard.c
+void d1_ammo_install(void);         // d1ammo.c: using an Ammo Synthesis fills that ammunition
+int d1_local_entity(u32* entity);   // d1tele.c: the local Guardian's entity handle
+int d1_guard_fault(u64 rip, u64* rax);  // from the crash handlers: 1 when the fault is handled and the game goes on
 void d1_prompts_install(void);      // d1prompts.c: keys and mouse buttons in the game's prompts
 void d1_prompts_input(int pad);     // which was used last: 0 keyboard or mouse, 1 the controller
 int d1_prompts_available(void);
@@ -100,6 +105,7 @@ void d1_rate_boot(void);            // d1rate.c: fixed sim rate + decoupled rend
 int d1_rate_sim(void);              // d1rate.c: fixed simulation tick rate (Hz)
 int d1_interp_boot(void);           // d1interp.c: decoupled fixed-sim + interpolated render
 int d1_interp_enabled(void);
+void d1_cloth_tick_boot(void);      // d1interp.c: the cloth step without interpolation
 void d1_mouse_latch_tick(float* in_flight_yaw, float* in_flight_pitch, int reset_only); // d1mouse.c: Phase 4 late-latch
 #include "input_timing.h"
 #define D1_LATE_INPUT_TIMING 1
@@ -171,6 +177,8 @@ u64 d1_gpu_work_current(void);  // the number of the one it is executing
 // ---- input / status ----
 typedef struct { u32 buttons; u8 lx, ly, rx, ry, l2, r2; } PadState;
 void d1_input_get(PadState* out);
+void d1_input_rumble(u8 large, u8 small);   // scePadSetVibration
+void d1_input_rumble_stop(void);
 
 // Canonical Destiny 1 gameplay action slots (build 56578 s_game_input_state action[0..16]).
 // Keyboard + Mouse writes directly into these slots via c_input_abstraction, completely separate

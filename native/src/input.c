@@ -19,6 +19,7 @@
 #include <sys/time.h>
 
 #include "d1.h"
+#include "d1rules.h"
 #include "pad_select.h"
 #include "settings.h"
 #include "ui.h"
@@ -69,6 +70,7 @@ static bool (*pSDL_GetGamepadButton)(void*, int);
 static s16 (*pSDL_GetGamepadAxis)(void*, int);
 static bool (*pSDL_GamepadConnected)(void*);
 static void (*pSDL_CloseGamepad)(void*);
+static bool (*pSDL_RumbleGamepad)(void*, u16, u16, u32);
 static void (*pSDL_free)(void*);
 static const char* (*pSDL_GetError)(void);
 static const char* (*pSDL_GetGamepadName)(void*);
@@ -150,6 +152,7 @@ static int load_sdl(void) {
     pSDL_GetDefaultCursor = dlsym(sdl, "SDL_GetDefaultCursor");
     pSDL_OpenURL = dlsym(sdl, "SDL_OpenURL");
     pSDL_WaitEventTimeout = dlsym(sdl, "SDL_WaitEventTimeout");
+    pSDL_RumbleGamepad = dlsym(sdl, "SDL_RumbleGamepad");
     {
         const char* iu = getenv("D1_ITEMS_URL");
         if (local_url_port(iu)) d1_log("[ui] item manager: Our servers' relay on 127.0.0.1:%d (F10 > Tester)", local_url_port(iu));
@@ -169,11 +172,28 @@ static int g_pad_want_switch;
 static int g_kbm_held;
 static u64 g_last_mouse_move_ms;
 
+// Vibration: the game's thread only notes what it asked for; the pad belongs to the main loop, which passes it on.
+static atomic_uint g_rumble;  // large motor << 8 | small motor
+static u32 g_rumble_sent;
+void d1_input_rumble(u8 large, u8 small) { atomic_store(&g_rumble, (u32)large << 8 | small); }
+static void send_rumble(void) {
+    u32 v = atomic_load(&g_rumble);
+    if (!pad || !pSDL_RumbleGamepad || v == g_rumble_sent) return;
+    g_rumble_sent = v;
+    // SDL's low-frequency motor is the pad's large one; it lasts until the next call (SDL caps a run at 65 s)
+    pSDL_RumbleGamepad(pad, d1_rumble_scale((u8)(v >> 8)), d1_rumble_scale((u8)v), 0xFFFFFFFFu);
+}
+// On the way out: a motor left running keeps going after the program has gone.
+void d1_input_rumble_stop(void) {
+    if (pad && pSDL_RumbleGamepad) pSDL_RumbleGamepad(pad, 0, 0, 0);
+}
+
 static void poll_pad(PadState* s) {
     if (pad && !pSDL_GamepadConnected(pad)) {
         d1_log("[input] gamepad disconnected");
         pSDL_CloseGamepad(pad);
         pad = NULL;
+        g_rumble_sent = 0;
         g_pad_prev_btn = 0;
         g_pad_want_switch = 0;
         memset(g_pad_prev_stick, 0, sizeof g_pad_prev_stick);
@@ -905,7 +925,7 @@ static void handle_event(const u8* ev) {
         } else if (d1_ui_open()) {
             d1_ui_key((u16)sc);
             if (!d1_ui_open()) g_blocked = 1;
-        } else if (sc == 66) {  // F9: teleport forward (testing; F10 > Tester sets the distance; F1 is Menu)
+        } else if (sc == 66 && d1_teleport_on()) {  // F9: teleport forward (Test servers; F10 > Tester sets the distance; F1 is Menu)
             char st[128];
             d1_teleport(d1_ui_teleport_distance(), st, sizeof st);
             d1_ui_teleport_status(st);
@@ -1101,6 +1121,16 @@ int d1_window_vk_surface(void* instance, void* surface_out) {
     return 0;
 }
 
+void d1_error_box(const char* text) {
+#ifdef _WIN32
+    d1w_error_box(text);
+#else
+    bool (*box)(u32, const char*, const char*, void*) = sdl ? dlsym(sdl, "SDL_ShowSimpleMessageBox") : NULL;
+    const char* quiet = getenv("D1_NO_ERROR_BOX");  // unattended runs: nobody to close it
+    if ((quiet && !strcmp(quiet, "1")) || !box || !box(0x10 /* SDL_MESSAGEBOX_ERROR */, "Destiny", text, NULL)) d1_log("[input] no error box: %s", text);
+#endif
+}
+
 // Before the game starts: without SDL3 it would run on with no window and no input, and a launcher would wait for that window forever.
 void d1_input_check(void) {
     if (getenv("D1_NO_WINDOW") || load_sdl()) return;
@@ -1127,14 +1157,8 @@ int d1_input_loop(volatile int* game_running) {
     int use_vk = d1_vk_enabled() && pSDL_Vulkan_CreateSurface;
     // 0x20 resizable, 0x10000000 Vulkan, 0x1 fullscreen (asked for at creation: Wayland ignores a
     // switch before the window is first shown)
-    // D1_FULLSCREEN (or D1N_FULLSCREEN, in case a launcher uses the first for itself): 1/true/yes/on
-    const char* fse = getenv("D1N_FULLSCREEN");
-    if (!fse || !*fse) fse = getenv("D1_FULLSCREEN");
-    // anything but 0/false/no/off/windowed means fullscreen (the Project Tiger launcher sets "borderless")
-    int want_fs = fse && *fse && strcmp(fse, "0") && strcasecmp(fse, "false") && strcasecmp(fse, "no") && strcasecmp(fse, "off") &&
-                  strcasecmp(fse, "windowed");
-    if (g_set.fullscreen >= 0) want_fs = g_set.fullscreen;
-    d1_log("[input] fullscreen setting: %d (%s)", want_fs, g_set.fullscreen >= 0 ? "settings.ini" : "launcher default");
+    int want_fs = g_set.fullscreen > 0;  // settings.ini, or the launcher's D1_FULLSCREEN / D1N_FULLSCREEN (settings.c)
+    d1_log("[input] fullscreen setting: %d", want_fs);
     window = pSDL_CreateWindow(use_vk ? "Destiny (d1native)" : "Destiny (d1native) - no renderer", 1280, 720,
                                0x20 | 0x2000ull /* high pixel density: the real pixels with display scaling */ | (use_vk ? 0x10000000ull : 0) | (want_fs ? 0x1ull : 0));
     if (window && want_fs) { fullscreen = 1; d1_log("[input] starting in fullscreen (F11 for a window)"); }
@@ -1195,6 +1219,7 @@ shown:
         poll_kbm(&kbm, &s);
         u32 kb = s.buttons;
         poll_pad(&s);
+        send_rumble();
         static int seen_kb, seen_pad;
         if ((kb || kbm.actions || kbm.move_fb != 0.0f || kbm.move_lr != 0.0f) && !seen_kb++)
             d1_log("[input] first keyboard/mouse input reached the game (ui %06x, gp %05x)", kb, kbm.actions);

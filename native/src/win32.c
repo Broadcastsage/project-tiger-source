@@ -186,7 +186,11 @@ long d1w_sysconf(int name) {
     return name == _SC_NPROCESSORS_ONLN ? (long)si.dwNumberOfProcessors : 100;
 }
 unsigned long long d1w_ram(void) { MEMORYSTATUSEX m = {.dwLength = sizeof m}; return GlobalMemoryStatusEx(&m) ? m.ullTotalPhys : ~0ull; }
-void d1w_error_box(const char* text) { MessageBoxA(NULL, text, "Destiny", MB_ICONERROR | MB_SETFOREGROUND); }
+void d1w_error_box(const char* text) {
+    const char* quiet = getenv("D1_NO_ERROR_BOX");  // unattended runs: nobody to close it
+    if (quiet && !strcmp(quiet, "1")) return;
+    MessageBoxA(NULL, text, "Destiny", MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);  // over fullscreen
+}
 
 // ------------------------------------------------------------------------------------------
 // dlopen: "libSDL3.so.0" -> SDL3.dll, "libvulkan.so.1" -> vulkan-1.dll, "libssl.so.3" -> libssl-3.dll or libssl-3-x64.dll
@@ -729,6 +733,7 @@ static LONG CALLBACK crash_veh(EXCEPTION_POINTERS* ep) {
         code = 5;
     }
     }
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && d1_guard_fault(c->Rip, (u64*)&c->Rax)) return EXCEPTION_CONTINUE_EXECUTION;
     u64 fault = (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || er->ExceptionCode == EXCEPTION_IN_PAGE_ERROR) &&
                         er->NumberParameters >= 2 ? (u64)er->ExceptionInformation[1] : 0;
     if (c->Rip < 0x10000) wild_jump_report(c);

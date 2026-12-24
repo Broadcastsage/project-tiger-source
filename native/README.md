@@ -119,7 +119,7 @@ A build without the switch is a plain `-O3` build with link-time optimisation (`
 4. Start as usual: `linux/d1-linux.sh hosted orbit` (Our servers) or `linux/d1-linux.sh run`
    (This PC). The log is the run folder's `emulator.log`.
 5. In game: F10 settings (frame rate, FSR, mouse, keys, overlay, tester tools), F11 fullscreen,
-   F1 test teleport, F12 frame capture.
+   F9 test teleport (Test servers only), F12 frame capture.
 
 Or use the launcher: `./Play-Native.sh` (next section) does all of this from a window.
 
@@ -260,7 +260,9 @@ game's own tap / hold rules and the super's two-button chord work as on the cons
   at the set rate). `D1_OVERLAY=1` turns the full box on: the Windows launcher and the emulator's Linux
   launcher set it with "Show the frame rate".
 - **Tester**: the Guardian's position; **Teleport forward** (1 to 30 m along the facing, also on
-  **F1**; for testing, it moves the physics body and both transform positions together); **Open
+  **F9**; for testing, it moves the physics body and both transform positions together; there only
+  with `D1_TELEPORT=1`, which the Windows launcher and `linux/d1-linux.sh` pass on the Test servers alone; `Play-Native.sh`
+  has no Test server, so it has no teleport); **Open
   item manager** opens this session's item manager in the browser, once something answers there:
   - Our servers: the server runs the session's item manager and the relay client carries it to
     `127.0.0.1:<D1_LAUNCHER_ITEMS_PORT>`. The launcher picks that port; from a terminal
@@ -278,9 +280,11 @@ F10 saves general choices in `<user dir>/settings.ini` and KBM keybindings in De
 `<user dir>/cvars.xml` (`~/.local/share/d1native`, mirrored to `settings.ini` as a fallback; note
 that 0.1.37 and earlier builds do not read `key.26`/`key.27` or mouse bind codes from `settings.ini`). Sliders save on
 release or panel close. F11 changes window mode for the current session only.
-The Linux adapter drops the shared shadPS4 profile's `D1_FPS` so the saved rate survives relaunch.
-When running d1native directly, environment variables (`D1_FPS`, `D1_FSR`, `D1_FSR_SHARPNESS`, `D1_FPS_GUARD`, `D1_MOUSE_LOOK_SENS`,
-`D1_MOUSE_ADS_SENS`, `D1_MOUSE_INVERT_Y`, `D1_MOUSE=0`) still win over the file when set. Text uses
+What a launcher or the environment sets (`D1_FPS`, `D1_FPS_GUARD`, `D1_NATIVE_INTERP`, `D1_FSR`, `D1_FSR_SHARPNESS`,
+`D1_MOUSE_LOOK_SENS`, `D1_MOUSE_ADS_SENS`, `D1_MOUSE_INVERT_Y`, `D1_MOUSE`, `D1_OVERLAY`, `D1_KBM_PROMPTS`, `D1_FULLSCREEN`)
+and F10 changes too: a new value from the environment wins, and F10's choice stays while the environment says the same as at
+the last start (noted in `settings.ini` as `env.<name>`). A fresh `settings.ini` takes the environment's values; one from an
+earlier version keeps its own. Text uses
 the system's sans-serif font (fontconfig; Segoe UI on Windows).
 
 The mouse reaches the game where its own code reads it (Project Tiger's findings): the menu cursor
@@ -454,6 +458,10 @@ What else runs:
 Settings (environment variables):
 
     D1_GPU=null        no Vulkan: the old info screen
+    D1_NO_ERROR_BOX=1  no error boxes, for unattended runs: the log line and the exit status stay. Without it the game
+                       says in a box when it has to stop, for example when the graphics card stops responding
+    D1_LAUNCHER_LANGUAGE=id  the game's language, a PS4 id (0 Japanese, 1 English, 2 French, 3 Spanish, 4 German,
+                       5 Italian, 17 Portuguese); the launchers' Settings write it, default 1
     D1_VK_DEVICE=name  pick a GPU by part of its name
     D1_NO_XLATE=1      skip live shader translation (and drawing)
 - `D1_LOADS_ONE_LOOKUP=0`: shaders read the page table twice and pick an address per word for every load of
@@ -514,13 +522,15 @@ to capture frame N. Captures go to `~/.local/share/d1native/captures/<time>-f<fr
   size (both found and first fixed in that fork).
   4K needs more GPU memory and is the less tested of the two.
 - `D1_CRASH_GUARDS=0`: leave out the null-pointer guards in the entity-bucket update loop (eboot+0x4cd7ea, a mid-mission crash with fault address 0x8) and the two handle-slot lookups that share its pattern (eboot+0x336b67, eboot+0xd2348). With them on, a null entry is skipped the way the game skips an empty one; the log says `[guard] ... caught a null pointer` when one fires.
+- The same setting covers the render guards (the fork's): a stale node in the per-frame cull loop (eboot+0x935322), a stale id array when a world is left (eboot+0x7d6aa6), an unregistered slice set on loading (eboot+0x3458d3) and the game's call-stack capture following a bad link (eboot+0x5d2ef..0x6494e). A guard whose bytes do not match is left out and the `[guard] render guards` line says NOT FOUND.
+- Ammo Synthesis (the fork's): using one fills that ammunition on your own Guardian; `[ammo]` in the log. `D1_AMMO_SYNTHESIS=0` turns it off.
 - Ground probes: by default every character ground probe casts at once instead of spawning a background job (a job that finished late wrote into a recycled record: crashes at eboot+0xc5a2a9, +0x4d2ebf, +0x20f30c). `D1_GROUND_CAST_INLINE=0` keeps the jobs; a guard on the late store (eboot+0x20f34f) stays on with `D1_CRASH_GUARDS`.
 - GPU memory from the graphics driver: the Vulkan device is made before the game's first direct-memory map, and every direct map is allocated by the driver (CPU-cached system memory, exported as a dma-buf and mapped at the game's address). The game's own memory imported into Vulkan (the old way) made the amdgpu kernel driver re-walk all ~3.4 GB of it on every GPU submission. The log says `[vk] the game's GPU memory comes from the graphics driver` and `[vk] guest GPU memory: N maps (X MiB, Y MiB of it driver memory)`. `D1_DMEM=host` goes back to the old way; so does a driver that can't export dma-bufs, or a failed check of the first map (each logged).
 - GPU memory in 2 MiB pages (only with `D1_DMEM=host`): the graphics driver re-checks every page of the game's GPU memory on each submission, so every minute the log reports how much of it sits in 2 MiB pages (`[mem] GPU memory: ...`). Below 80%, d1native gathers it into 2 MiB pages in the background (MADV_COLLAPSE, Linux 6.1+; at most every 5 minutes). `D1_NO_COLLAPSE=1` leaves it alone.
 - `D1_FPS=N` (30..240): the game's frame rate, set at boot. Without it the patch file decides (60 with the lab-orbit 60 Hz patch, 30 without). Above 60 the 60 Hz patch's 60 fps cap on the present deadline is undone. The log shows `[rate] frame rate N` at start and, every 10 s, `[rate] last 10 s: ... frames/s, the engine at N ticks/s took X a second, game time Y x real`: game time below 1.00x means the engine can't simulate that many ticks a second there and the game runs in slow motion.
 - `D1_TEST_PUSH=1` (lab): 40 s after the game registers its web API push callbacks, hands it a friend push and then a presence push from a made-up friend, to exercise those callbacks when nobody else is online.
 - `D1_FPS_GUARD=1` / `0`: when game time falls below real time, lower the rate to what the engine achieves, and try higher again after 10 s at real time. On by default above 60, off at 60 and below.
-- Rules the game counts in 30 Hz ticks are scaled to the rate (on by default; `D1_RATE_RULES=0` leaves them alone): the jump's hold boost and its 10-tick press buffer (at 60 a normal press jumped 15-19% higher than on PS4), the ground window after leaving a ledge, and weapon shot intervals at rates that aren't multiples of 30. `D1_RECOIL_FIX=0` keeps the recoil the 60 Hz patch gives (about double the PS4's).
+- Rules the game counts in 30 Hz ticks are scaled to the rate (on by default; `D1_RATE_RULES=0` leaves them alone): the jump's hold boost and its 10-tick press buffer (at 60 a normal press jumped 15-19% higher than on PS4), the ground window after leaving a ledge, and weapon shot intervals at rates that aren't multiples of 30. The loading spinner and the menu cursor's smoothing follow real time too, with or without interpolation, and so does the cloth step (`D1_CLOTH_FIX=0` alone leaves that one). `D1_RECOIL_FIX=0` keeps the recoil the 60 Hz patch gives (about double the PS4's).
 - `D1_CLOCK_CONTINUITY=1`: keep the game's elapsed time (time of day) continuous when the frame rate is changed while it runs.
 - `D1_FLIP_IMMEDIATE=0`: present on a fixed 60 Hz timer as before. By default each frame is presented as it arrives, so the game's own pacing reaches the screen (the timer was 60.00 Hz against the game's 59.94, which dropped a frame every ~17 s, and capped every rate at 60).
 - `D1_FSR=0`: turn off FSR 1 upscaling. By default, when the window (fullscreen on a 1440p monitor, say) is larger than the game's 1080p picture, the picture is upscaled with AMD FidelityFX Super Resolution 1 (EASU edge-aware upscale, then RCAS sharpening) instead of a plain smooth stretch. `D1_FSR_SHARPNESS` sets the sharpening in stops: 0 is sharpest, 0.25 the default, 1-2 softer. The log shows `[vk] swapchain WxH` and `[vk] FSR output WxH` when it is in use.
