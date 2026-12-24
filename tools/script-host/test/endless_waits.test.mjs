@@ -40,7 +40,9 @@ const OWN_WAITS = {
   "raid1_lens_finale:sc_boomer_left": "raid mechanic: the boomers come back",
   "raid1_lens_finale:sc_boomer_right": "raid mechanic: the boomers come back",
   "raid1_lens_hall:sc_hall": "raid mechanic: the turrets that hold the walls",
-  "raid_epiphany_oryx_boss:cycle": "raid mechanic: the bomb ogres",
+  "raid_epiphany_oryx_boss:first_of_the_taken": "raid mechanic: the two Knights that hold the plates before Oryx goes on",
+  "raid_epiphany_ogre_pool:sc_hang": "an object (the sack), not a squad",
+  "raid_epiphany_statue_lock:bring": "an object (the Relic), not a squad",
   "enc_raid_bridge_oracle:sc_minotaurs": "raid mechanic: one Minotaur at a time; it holds only its own next one",
   "enc_raid_throne_relic:sc_future": "a gate keeper and his guards",
 };
@@ -212,7 +214,8 @@ describe("a door a step opens stands shut before it", () => {
   const waits = (line) => SLEEP.test(line) && !line.includes("all_players_are_ready");
 
   // made and then moved to 1, but no door: a device that unfolds into view, and one block that rises
-  const NOT_DOORS = /ghost_cage|holo_control|terminal_cage|console_scan|spec_ops|sigil|chalice|^o_block$/;
+  // (King's Fall: the ferry that comes to its dock, the light the Warpriest stands in, a barrier that rises)
+  const NOT_DOORS = /ghost_cage|holo_control|terminal_cage|console_scan|spec_ops|sigil|chalice|^o_block$|^no_canal_cutter_|^boss_spawner_object$|^barrier$/;
 
   // made and opened together at the step: the recording has these first at 1, so none of them stood shut before
   const FIRST_AT_1 = new Set(["cosmo_portal_2:o_device_control_invisible", "mars_portal_3_com01:d_door_hypogeum",
