@@ -228,6 +228,9 @@ pub enum HostMsg {
         heartbeat: Option<i32>,
         failed: bool,
     },
+    /// `D1_AH_SCRIPTS_MEMBER_STATES`: how much health a named member's unit has left, 0 to 1 (`+0x3C` of the same report); only
+    /// of the unit that stands.
+    ActorHealth { bundle: u32, type_index: i16, fraction: f32 },
     /// `D1_AH_SCRIPTS_MEMBER_STATES`: the drop a named member's unit took from its row (`+0x30` of the same report) and whether
     /// it is still at it (`+0x34`); only of the unit that stands.
     ActorDropAck { bundle: u32, type_index: i16, drop_id: i32, in_progress: bool },
@@ -272,6 +275,19 @@ pub type ReadyQueue = Arc<Mutex<VecDeque<(String, u64)>>>;
 /// kind 0x1C) go to the sidecar as `player_monitor` (needs `D1_AH_SENSE_SCHEMAS` for kind 0x1C).
 pub fn player_monitor_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_PLAYER_MONITOR").is_ok_and(|v| v.trim() == "1")
+}
+
+/// The health (0 to 1, in steps of 1/14) in the report of a member that was made; nothing when it says the same as `last`,
+/// the incarnation and health read before. Seen on Skolas: 1 (left out) while he stood unhurt, 0.964 after the first hits.
+/// A new incarnation that reads exactly as the old one did left its health out: the value is the old one's, and it is unhurt.
+fn member_health(image: &[u8], last: &mut Option<(i32, f32)>) -> Option<f32> {
+    let applied = i32::from_le_bytes(image.get(0..4)?.try_into().ok()?);
+    let health = f32::from_le_bytes(image.get(0x3C..0x40)?.try_into().ok()?);
+    if applied <= 0 || !(0.0..=1.0).contains(&health) || *last == Some((applied, health)) {
+        return None;
+    }
+    let left_out = last.replace((applied, health)).is_some_and(|l| l.1 == health);
+    Some(if left_out { 1.0 } else { health })
 }
 
 /// `D1_AH_SCRIPTS_MEMBER_STATES` (only `1` is on): the client's named-member reports (udt 6 kind 2) and
@@ -2598,6 +2614,9 @@ struct RowReports {
     held: HashMap<RowKey, Option<[u8; 8]>>,
     /// What a safe zone or a player monitor last said: the objects inside, or 1 for everybody.
     zones: HashMap<RowKey, i32>,
+    /// A named member's incarnation and health as last read. Stays when a phase is started over (`forget`): the decoder keeps
+    /// the old image too, and the next incarnation is told from the old one by this.
+    health: HashMap<RowKey, Option<(i32, f32)>>,
 }
 
 impl RowReports {
@@ -3579,7 +3598,7 @@ impl ScriptBridge {
         if !member_states_knob() {
             return;
         }
-        let Some(run) = self.run.as_ref() else { return };
+        let Some(run) = self.run.as_mut() else { return };
         let mut out = Vec::new();
         for r in rows {
             let bundle = run.activity.bundle_of(r.group);
@@ -3595,6 +3614,10 @@ impl ScriptBridge {
                     if let Some(generation) = self.encoders.actor_incarnation(&key, generation) {
                         let heartbeat = self.encoders.rows().then_some(heartbeat);
                         out.push(HostMsg::ActorState { bundle, type_index: r.index, generation, cookie, pc, heartbeat, failed });
+                        if let Some(fraction) = member_health(&r.image, run.reports.health.entry(key).or_default()) {
+                            tracing::info!("⭐ member {:#010x}/0x2/{} health {fraction:.3}", r.group, r.index);
+                            out.push(HostMsg::ActorHealth { bundle, type_index: r.index, fraction });
+                        }
                         let drop = (i32_at(0x30), r.image[0x34] != 0);
                         if self.encoders.squad_generation() && drop.0 > 0 {
                             tracing::info!("⭐ member {:#010x}/0x2/{} drop {} {}", r.group, r.index, drop.0, if drop.1 { "taken" } else { "done" });
@@ -9334,6 +9357,33 @@ pub(crate) mod tests {
         assert_eq!(report(&mut b, 1), sent(true));
         assert!(report(&mut b, 1).is_empty());
         assert_eq!(report(&mut b, 0), sent(false));
+    }
+
+    /// A member's health goes out once it stands, and again when it changes.
+    #[test]
+    fn a_members_health_goes_out_when_it_changes() {
+        let image = |applied: i32, health: f32| {
+            let mut i = vec![0u8; 72];
+            i[0..4].copy_from_slice(&applied.to_le_bytes());
+            i[0x3C..0x40].copy_from_slice(&health.to_le_bytes());
+            i
+        };
+        let mut last = None;
+        assert_eq!(member_health(&image(0, 0.0), &mut last), None, "not made yet");
+        assert_eq!(member_health(&image(1, 1.0), &mut last), Some(1.0), "unhurt");
+        assert_eq!(member_health(&image(1, 0.964), &mut last), Some(0.964));
+        assert_eq!(member_health(&image(1, 0.964), &mut last), None, "said already");
+        assert_eq!(member_health(&image(1, f32::NAN), &mut last), None);
+        assert_eq!(member_health(&image(1, 0.5)[..60], &mut last), None);
+        assert_eq!(member_health(&image(1, 0.036), &mut last), Some(0.036));
+        assert_eq!(member_health(&image(2, 0.036), &mut last), Some(1.0), "a new one that left it out");
+        assert_eq!(member_health(&image(2, 0.036), &mut last), None);
+        assert_eq!(member_health(&image(2, 0.0), &mut last), Some(0.0), "dead");
+        let key = RowKey { group: 1, kind: 2, index: 0 };
+        let mut reports = RowReports::default();
+        reports.health.insert(key, last);
+        reports.forget(&key);
+        assert_eq!(member_health(&image(3, 0.0), reports.health.entry(key).or_default()), Some(1.0), "a phase started over");
     }
 
     /// An object's report: it stands, it is carried, it falls. A report of an older incarnation says nothing.
