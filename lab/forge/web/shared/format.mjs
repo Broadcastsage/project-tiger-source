@@ -152,7 +152,7 @@ export function wordsOf(c, area) {
 }
 // ---- is it ready?
 
-export const LIMITS = { squad: 16, alive: 28, kindsInSquad: 6, props: 240, text: 180, mapRelics: 7, relics: 4, script: 20000 };
+export const LIMITS = { squad: 16, alive: 28, kindsInSquad: 6, props: 240, text: 180, mapRelics: 7, relics: 4, script: 20000, names: 200, name: 120 };
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 // What stands in the way ("stop") and what to know about ("note"): [{ level, text, thing?, step?, rule? }]. `place` is what
@@ -161,6 +161,13 @@ export function check(c, places = {}) {
     const out = [], stop = (text, at = {}) => out.push({ level: "stop", text, ...at }), note = (text, at = {}) => out.push({ level: "note", text, ...at });
     const named = t => t.name || THINGS[t.type]?.one || "thing", byArea = new Map(c.areas.map(a => [a.slice, c.things.filter(t => t.area === a.slice)]));
     if (!c.title?.trim()) stop("Give it a title.");
+    const renamed = c.names ?? [];
+    if (renamed.length > LIMITS.names) stop(`${renamed.length} names of the game are changed. Up to ${LIMITS.names} can be.`);
+    for (const n of renamed) {
+        if (!n.to?.trim()) stop(`Say what "${n.from.trim()}" is called now, or take that line away.`);
+        else if (n.to.length > LIMITS.name) stop(`The new name for "${n.from.trim()}" is longer than ${LIMITS.name} letters.`);
+        else if (/[^\x20-\x7e\xa1-\xff]/.test(n.to)) stop(`"${n.to.trim()}" has a letter the game may not have. Use plain Latin letters.`);
+    }
     for (const a of c.areas) {
         const place = places[a.slice], here = byArea.get(a.slice), squads = here.filter(t => t.type === "squad");
         if (!place) continue;

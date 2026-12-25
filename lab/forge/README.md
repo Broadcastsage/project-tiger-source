@@ -82,6 +82,15 @@ match host runs those from settings alone.
 *One Is Crota*: Crota is a Guardian with Crota's sword. His body, his size and his health are not something a player can
 have as far as the game's files show, so the mode makes him strong by what lies in front of him and by who is alone.
 
+## Other names for what the game has
+
+With nothing picked, the right side ends in **Names of the game**. *Change a name* looks through the game's own English texts: weapons, enemies, bosses,
+places, modes, whatever the game writes. Pick one and say what it is called in this creation. A name that stands in several places changes in all of them.
+
+- It is the name only. The gun, the enemy or the place stays what it is.
+- Only a start from Forge has the new names. The game's files stay as they are, and a normal start shows the old names.
+- Plain Latin letters, up to 120. Texts with a number or a button in the middle, and the game's first loading screens, are left alone.
+
 ## Play
 
 **Play** builds the creation and starts Project Tiger with it, on this PC's own servers. Your game's files, your saves and the
@@ -108,11 +117,13 @@ Forge, Project Tiger and their own copy of the game opens it with **Open a file 
 - Everything, strictly speaking: the first start in the running game is still to come. The likeliest surprises:
   enemies and relics from other places (they load their models and sounds along), vehicles on maps that never had any, and
   how much the sword does to other players.
+- New names for the game's own things. They were read back out of the changed files; the game has not shown one yet.
 - Raid bosses bring their body and attacks, not the rest of their fight. Some have shields that only their own raid takes down.
 - Zones of Control and ammo crates work as far as the project has them working.
 
 ## What it cannot do
 
+- New weapons, armor, models or perks. Forge puts together what the game has.
 - One area for each creation. Sending Guardians to another area in the middle of a story is not built yet.
 - Trigger zones and spots to use notice the player of this PC, not the others in the fireteam.
 - Objectives on the game's own screen take plain Latin letters; anything else is shown by the overlay.

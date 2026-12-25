@@ -45,6 +45,7 @@ const routes = {
     "GET /api/place": async q => askOnce("place", { world: q.get("world"), slice: number(q, "slice") }),
     "GET /api/level": async q => askOnce("level", { world: q.get("world"), slice: number(q, "slice"), detail: q.has("detail") ? number(q, "detail") : 2 }),
     "GET /api/model": async q => askOnce("model", { template: number(q, "template") }),
+    "GET /api/texts": async q => askOnce("texts", { find: q.get("find") }),
     "GET /api/creations": async () => creations.all(),
     "GET /api/creation": async q => creations.read(q.get("id"), q.get("sample") === "1"),
     "POST /api/creation": async (q, b) => creations.write(b),

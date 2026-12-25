@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The right side: everything about what is picked, or about the step or rule that is open, or what still stands in the way.
-import { add, fill, h, icon, listed, menu, plural } from "./dom.js";
+import { add, dialog, fill, get, h, icon, listed, menu, plural } from "./dom.js";
 import { ACTIONS, BEHAVIOURS, EVENTS, LEVELS, LIMITS, MODES, POINTS, STEPS, TEAMS, THINGS, newMatch, sidesOf, versus, bodies, check, formation, newId, thing, thingsOf, usesOf } from "../shared/format.mjs";
 import { ITEMS } from "../shared/items.mjs";
 import { propWord, sizeText } from "./palette.js";
@@ -49,14 +49,43 @@ export class Inspector {
         if (this.editor.store.sample) return [h("h2", {}, "A sample"), h("p", {}, d.about), h("button.button", { onclick: () => this.editor.adopt() }, icon("copy"), "Make a copy to change"), h("hr"), this.whole(d)];
         return this.whole(d);
     }
-    whole(d) {
-        if (versus(d)) return this.match(d);
-        if (d.kind === "mode") return this.rules(d);
+    whole(d) { return [versus(d) ? this.match(d) : d.kind === "mode" ? this.rules(d) : this.tale(d), this.names(d)]; }
+    tale(d) {
         const n = type => thingsOf(d, type).length, squads = thingsOf(d, "squad");
         return [h("h2", {}, "Nothing is picked"), h("p.dim", {}, "Click something in the level, open a step below, or place something from the left."),
             h("dl.count", {}, [["Enemies", squads.reduce((k, t) => k + bodies(t), 0)], ["Squads", squads.length], ["Props", n("prop")], ["Zones", n("zone")], ["Steps", d.steps.length], ["Rules", d.rules.length]].map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b)))), this.strength(d)];
     }
     strength(d) { return [this.choice("How strong the enemies are", d.level ?? "normal", Object.entries(LEVELS), v => this.set(x => { if (v === "normal") delete x.level; else x.level = v; })), h("p.dim", {}, "The game has most places at several strengths. Forge plays yours at the one you pick.")]; }
+    // Names and other texts the game has, called something else in this creation.
+    names(d) {
+        const own = d.names ?? [];
+        return h("div.uses", {}, h("h3", {}, "Names of the game"), own.length ? null : h("p.dim", {}, "Call a weapon, an enemy or a place something else, in this creation only."),
+            own.map((n, i) => h("div.line", {}, this.text(n.from.trim(), n.to, v => this.set(x => { x.names[i].to = v; }, `names:${n.from}`), { most: LIMITS.name, hint: "The new name" }),
+                h("button.quiet", { "aria-label": `Give ${n.from.trim()} its own name back`, title: "Give it its own name back", onclick: () => this.set(x => { x.names.splice(i, 1); if (!x.names.length) delete x.names; }) }, icon("trash")))),
+            h("button.button", { disabled: own.length >= LIMITS.names, onclick: () => this.rename() }, icon("plus"), "Change a name"));
+    }
+    rename() {
+        const found = h("ul.problems", {}), say = h("p.dim", { role: "status" }, "Type a name as the game writes it, or a part of it.");
+        let later, last = 0;
+        const pick = text => {
+            box.close();
+            if (!(this.doc.names ?? []).some(n => n.from === text)) this.set(x => { (x.names ??= []).push({ from: text, to: "" }); });
+            this.el.querySelector(`[data-key="${CSS.escape(text.trim())}"]`)?.focus();
+        };
+        const look = async q => {
+            const mine = ++last;
+            if (q.trim().length < 2) { fill(found); return; }
+            say.textContent = "Looking through the game's texts";
+            try {
+                const hits = await get("texts", { find: q });
+                if (mine !== last) return;
+                say.textContent = hits.length ? "Which one? A name that stands in several places changes in all of them." : "The game has no such text.";
+                fill(found, hits.map(t => h("li", {}, h("button.link", { onclick: () => pick(t.text) }, t.text.length > 140 ? `${t.text.slice(0, 140)}...` : t.text), t.places > 1 ? h("span.dim", {}, ` in ${t.places} places`) : null)));
+            } catch (e) { if (mine === last) say.textContent = e.message; }
+        };
+        const box = dialog("Change a name", [h("label.field", {}, "What is it called now?", h("input", { type: "search", oninput: e => { clearTimeout(later); later = setTimeout(() => look(e.target.value), 250); } })), say, found], [{ text: "Close" }]);
+        box.querySelector("input")?.focus();
+    }
     // The rules of a match, and of a game mode against the game.
     match(d) {
         const m = d.match, mode = MODES[m.mode] ?? MODES.clash, put = (fn, merge) => this.set(x => fn(x.match), merge && `match:${merge}`);

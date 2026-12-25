@@ -63,7 +63,8 @@ function result(w, editor, s) {
         r.trouble.length ? h("ul.problems.stop", {}, r.trouble.map(t => h("li", {}, t))) : null,
         h("ol.way", {}, doc.steps.map((x, i) => { const t = times.get(x.id); return h("li", { class: t?.[1] !== undefined ? "done" : "" }, h("span.step-no", {}, i + 1), icon(x.kind, 16), h("span", {}, go({ step: x.id }, x.title || STEPS[x.kind].name)), h("small", {}, t ? (t[1] === undefined ? "never ended" : clock(t[0])) : "never began")); })),
         quiet.length ? [h("h3", {}, "Good to know"), h("ul.problems", {}, quiet.map(q => h("li", {}, q)))] : null,
-        h("p.dim", {}, `In the level: ${plural(s.report.squads, "squad")}, ${plural(s.report.props, "prop")}.`));
+        h("p.dim", {}, `In the level: ${plural(s.report.squads, "squad")}, ${plural(s.report.props, "prop")}.`),
+        s.report.names === undefined ? null : h("p.dim", {}, `New names in ${plural(s.report.names, "place")} of the game.${s.report.unknown?.length ? ` This game does not have: ${s.report.unknown.join(", ")}.` : ""}`));
     buttons(w, { text: "Close", main: !r.ok }, r.ok && { text: "Play", icon: "play", main: true, do: async () => { w.close(); await playWindow(editor); return false; } });
 }
 

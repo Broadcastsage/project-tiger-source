@@ -17,6 +17,7 @@ import { staticBubbles } from "./static.mjs";
 import { Changes } from "./changes.mjs";
 import { content } from "./content.mjs";
 import { story } from "./story.mjs";
+import { putNames } from "./names.mjs";
 import { mapPlan, mapTable, matchRules, putMap } from "./crucible.mjs";
 import { sidesOf, versus } from "../web/shared/format.mjs";
 
@@ -114,7 +115,7 @@ const modsOf = link => `${link}-mods`;
 
 // ---- all of it
 
-// tools: { set, find(world, slice) -> { w, s }, facts(world, slice), list(root), enemies }. Returns what the session needs.
+// tools: { set, find(world, slice) -> { w, s }, facts(world, slice), list(root), enemies, texts() }. Returns what the session needs.
 export const build = (c, tools, tell = () => {}) => (versus(c) ? buildMap : buildStory)(c, tools, tell);
 
 function buildStory(c, tools, tell) {
@@ -135,7 +136,7 @@ function buildStory(c, tools, tell) {
     clientPatch(join(dir, "patch.xml"));
 
     tell("Putting it into the level");
-    const { link, report, files } = intoGame(dir, tools, ch => content(ch, c, facts, told, tools.enemies, { start: startNames(c.world, area.slice, told.plan.phases), loads: loadsOf(tools) }));
+    const { link, report, files } = intoGame(dir, c, tools, ch => content(ch, c, facts, told, tools.enemies, { start: startNames(c.world, area.slice, told.plan.phases), loads: loadsOf(tools) }));
     const out = { id: c.id, kind: "story", title: c.title, dir, game: link, world: c.world, slice: area.slice, activity: act.index, level: act.level, scripts: join(dir, "scripts"), can: { respawn: can.respawn, wipe: can.wipe }, report, files };
     write(join(dir, "build.json"), out);
     return out;
@@ -152,17 +153,18 @@ function buildMap(c, tools, tell) {
     write(join(dir, "creation.json"), c);
     clientPatch(join(dir, "patch.xml"));
     tell("Putting it into the map");
-    const { link, report: { begin, ...report }, files } = intoGame(dir, tools, ch => putMap(ch, c, facts, plan, { loads: loadsOf(tools) }));
+    const { link, report: { begin, ...report }, files } = intoGame(dir, c, tools, ch => putMap(ch, c, facts, plan, { loads: loadsOf(tools) }));
     const out = { id: c.id, kind: "match", alone, sides: sidesOf(c).filter(s => s.own && (!alone || s.team === c.alone)).map(s => ({ ...s, at: begin[s.team] })), title: c.title, map: w.title, mode: rules.mode, dir, game: link, world: c.world, slice: area.slice, activity: map.index, table: map.table, rules: join(dir, "rules"), can: {}, report, files };
     write(join(dir, "build.json"), out);
     return out;
 }
 
 // The folder the emulator is started with: the game, and in front of it the packages `put` changed.
-function intoGame(dir, tools, put) {
+function intoGame(dir, c, tools, put) {
     const link = linkGame(join(dir, "game")), ch = new Changes(tools.set);
     rmSync(modsOf(link), { recursive: true, force: true });
     const report = put(ch);
+    if (c.names?.length) { const named = putNames(ch, c.names, tools.texts()); report.names = named.places; report.unknown = named.missing; }
     return { link, report, files: ch.write(join(modsOf(link), "packages")) };
 }
 

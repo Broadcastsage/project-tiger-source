@@ -16,6 +16,7 @@ import { place, squadDefinition } from "./place.mjs";
 import { facts } from "./facts.mjs";
 import { writeLevel } from "./levelfile.mjs";
 import { build } from "./build.mjs";
+import { search, texts } from "./names.mjs";
 import { BOSSES } from "./words.mjs";
 
 const VERSION = { place: 11, facts: 3, level: 11, model: 11 };
@@ -143,11 +144,11 @@ export function getModel(template) {
 // Makes a creation playable (build.mjs).
 export function buildCreation(creation, tell = () => {}) {
     const set = game();
-    return build(creation, { set, find: findSlice, facts: (w, s) => JSON.parse(getFacts(w, s)), list: root => loadList(set, root), enemies: getCatalog().enemies }, tell);
+    return build(creation, { set, find: findSlice, facts: (w, s) => JSON.parse(getFacts(w, s)), list: root => loadList(set, root), enemies: getCatalog().enemies, texts: () => texts(set, CACHE) }, tell);
 }
 
 const jobs = { build: (a, tell) => { let n = 0; return buildCreation(a.creation, what => tell(++n, 3, what)); },
-    catalog: (a, tell) => getCatalog(tell), place: a => getPlace(a.world, a.slice), facts: a => getFacts(a.world, a.slice), level: a => getLevel(a.world, a.slice, a.detail), model: a => getModel(a.template) };
+    catalog: (a, tell) => getCatalog(tell), place: a => getPlace(a.world, a.slice), facts: a => getFacts(a.world, a.slice), level: a => getLevel(a.world, a.slice, a.detail), model: a => getModel(a.template), texts: a => search(texts(game(), CACHE), String(a.find ?? "")) };
 if (!isMainThread && parentPort) parentPort.on("message", ({ id, job, args }) => {
     try {
         const result = jobs[job](args ?? {}, (done, of, what) => parentPort.postMessage({ id, progress: { done, of, what } }));
