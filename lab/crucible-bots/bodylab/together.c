@@ -41,7 +41,7 @@ typedef int i32;
 enum { E_ID = 0, E_CONSOLE = 8, E_FLAG = 0x14, E_CONTROLLER = 0x18, E_PROPERTIES = 0x1C, E_NAMES = 0x44, E_BITS = 0x74, E_ACCOUNT = 0x84, E_CHARACTER = 0x8C,
        E_LAST = 0xD4, E_UPDATE = -4 };
 #define MOST 20
-#define CONTROLLERS 6
+#define BOTS 11                    /* of one console */
 #define BOT_ID 0x0B070000ull       /* the player ids of bots (d1_mp::identity::bot_ids): this and the bot's number << 16, + 1 */
 
 #define AT(t, a) (*(volatile t *)(u64)(a))
@@ -154,7 +154,7 @@ u32 together(u32 unused, struct order *o)
     me = entry(list, o->me);
     for (i32 n = 0; n < MOST; n++) {
         i32 i = find(list, o->id[n].player);
-        int want = o->what == ADD && (u32)n < o->count && n < CONTROLLERS;
+        int want = o->what == ADD && (u32)n < o->count && n < BOTS;
         if (o->what == LOOK || !o->id[n].player || want == (i >= 0)) {
             o->at[n] = i;
             continue;
@@ -188,10 +188,10 @@ u32 together(u32 unused, struct order *o)
             o->why = FULL;
             break;
         }
-        /* A controller of its own: the watcher makes nobody of a player without one, or with one that another player of the same
-         * console has (0xBA6E80, 0xBA6EF3). The message has three bits for it (-1 to 6), so six bots for a console. */
+        /* The watcher makes nobody of a player without a controller (0xBA6E80), and the word that goes through the games about a
+         * new player has room for 0 to 3. So several bots have the same one, which let_in (together.py) makes the games take. */
         ((void (*)(u64, i32, i32, i32, u32, u8 *, u64, u64, u64 *))(base + SET_PROPERTIES))(
-            list, i, AT(i32, me + E_UPDATE), n + 1, 0x1FF, properties, 0, 0xFFFFFFFF, last);
+            list, i, AT(i32, me + E_UPDATE), 1 + n % 3, 0x1FF, properties, 0, 0xFFFFFFFF, last);
         o->at[n] = i;
     }
     AT(i32, list + SEAT + (u64)o->console * 0x168) = mine(list, o->console);

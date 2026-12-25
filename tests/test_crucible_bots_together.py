@@ -232,8 +232,8 @@ class GamesOwnCode(unittest.TestCase):
         self.assertEqual(r.stdout.split('\n')[:-1], [
             'friend joins True',
             'order 1 2 0 2 friend True late True me 0 players 4 controllers [0, 1, 2]',
-            'order 1 5 0 5 friend True late True me 0 players 7 controllers [0, 1, 2, 3, 4, 5]',
-            'order 1 9 0 6 friend True late True me 0 players 8 controllers [0, 1, 2, 3, 4, 5, 6]',
+            'order 1 5 0 5 friend True late True me 0 players 7 controllers [0, 1, 1, 2, 2, 3]',
+            'order 1 9 0 9 friend True late True me 0 players 11 controllers [0, 1, 1, 1, 2, 2, 2, 3, 3, 3]',
             'order 1 1 0 1 friend True late True me 0 players 3 controllers [0, 1]',
             'order 1 3 0 3 friend True late True me 0 players 5 controllers [0, 1, 2, 3]',
             'order 2 0 0 0 friend True late True me 0 players 2 controllers [0]',
