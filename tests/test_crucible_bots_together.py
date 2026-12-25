@@ -182,7 +182,7 @@ def play():
         call(code + together.ENTRY, 0, page, absolute=True)
         return together.answer(C.string_at(page, len(blank)))
 
-    for what, count in ((together.ADD, 2), (together.ADD, 5), (together.ADD, 1), (together.ADD, 3), (together.OUT, 0)):
+    for what, count in ((together.ADD, 2), (together.ADD, 5), (together.ADD, 9), (together.ADD, 1), (together.ADD, 3), (together.OUT, 0)):
         known = alloc(0x3000)
         C.memmove(known, host + 8, 0x2E78)
         put(host + 0x5D24 + 0x40, '<i', 1)
@@ -191,7 +191,8 @@ def play():
         if whole:
             friend, known = session(FRIEND, 5), 0
         print('order', what, count, got['why'], len(got['bots']), 'friend', sent(host, known, friend, not whole), 'late', sent(host, 0, session(FRIEND, 5), False),
-              'me', get(host + 0x18C + 0x168 * HOST), 'players', bin(get(friend + 0x1C54)).count('1'))
+              'me', get(host + 0x18C + 0x168 * HOST), 'players', bin(get(friend + 0x1C54)).count('1'),
+              'controllers', sorted(get(friend + 0x1C5C + 0xE8 * i + 0x18) for i in range(20) if get(friend + 0x1C54) >> i & 1 and get(friend + 0x1C64 + 0xE8 * i) == HOST))
     put(host - 0x620 + 0x8C48, '<i', 5)
     print('not the host', ask(together.ADD, 2)['why'])
 
@@ -208,11 +209,12 @@ class GamesOwnCode(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         self.assertEqual(r.stdout.split('\n')[:-1], [
             'friend joins True',
-            'order 1 2 0 2 friend True late True me 0 players 4',
-            'order 1 5 0 5 friend True late True me 0 players 7',
-            'order 1 1 0 1 friend True late True me 0 players 3',
-            'order 1 3 0 3 friend True late True me 0 players 5',
-            'order 2 0 0 0 friend True late True me 0 players 2',
+            'order 1 2 0 2 friend True late True me 0 players 4 controllers [0, 1, 2]',
+            'order 1 5 0 5 friend True late True me 0 players 7 controllers [0, 1, 2, 3, 4, 5]',
+            'order 1 9 0 6 friend True late True me 0 players 8 controllers [0, 1, 2, 3, 4, 5, 6]',
+            'order 1 1 0 1 friend True late True me 0 players 3 controllers [0, 1]',
+            'order 1 3 0 3 friend True late True me 0 players 5 controllers [0, 1, 2, 3]',
+            'order 2 0 0 0 friend True late True me 0 players 2 controllers [0]',
             'not the host 2'])
 
 
