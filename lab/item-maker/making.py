@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""From what the player picked to what the server reads (`D1_CUSTOM_ITEMS`, custom_items.rs), and back.
+
+A made item is a real item of the Guardian; the file says by its instance id what is different about it. What was picked is
+kept beside the numbers under "maker", which the server passes over, so the page can open the item again and share it.
+"""
+import json
+import os
+
+from catalogue import ARMOUR_SLOTS, CLASSES, NO_MODEL, SHADER_SLOT, SHADER_TO_GUN, WEAPON_SLOTS
+
+FILE = 'custom-items.json'
+GUN_PERKS, WORN_PERKS, OPTIONS = 16, 32, 16  # the places the server's file format has (custom_items.rs)
+SHARE = 'tiger-item'
+
+
+class Wrong(Exception):
+    """Something was picked that can't be. The text goes to the page."""
+
+
+def looks(gear, base, cls):
+    """The items whose model `base` can wear: guns of the same type, armour of the same place that fits the class."""
+    b = gear[base]
+    for g in gear.values():
+        if g['slot'] == b['slot'] and (g['slot'] in ARMOUR_SLOTS or g['type'] == b['type']) and g['models'][cls] != NO_MODEL:
+            yield g
+
+
+def colours_from(gear, base, giver):
+    """The colours of item `giver` (a gun, an armour piece or a shader) on the channels of `base`."""
+    b, g = gear[base], gear[giver]
+    if g['slot'] == SHADER_SLOT:
+        locked = {ch for ch, _ in b['locked']}
+        dyes = {(SHADER_TO_GUN.get(ch) if b['slot'] in WEAPON_SLOTS else ch): dye for ch, dye in g['dyes']}
+        return [(ch, dyes[ch]) for ch, _ in b['dyes'] if ch in dyes and ch not in locked]
+    return list(g['dyes'])
+
+
+def compile_item(gear, perks, most, pick, cls):
+    """The server's entry for a pick {base, look, colours, colour2, perks: [id], stats: {number: value}, name}."""
+    base = pick.get('base')
+    if base not in gear or gear[base]['slot'] == SHADER_SLOT:
+        raise Wrong('this item cannot be changed here')
+    b, out = gear[base], {}
+    look = pick.get('look')
+    if look is not None and look != base:
+        if look not in {g['content'] for g in looks(gear, base, cls)}:
+            raise Wrong('that look does not fit this item')
+        out['model'] = gear[look]['models'][cls]
+    # With another model go its own colours, unless others were picked.
+    giver = pick.get('colours') if pick.get('colours') is not None else (look if 'model' in out else None)
+    dyes = []
+    if giver is not None:
+        if giver not in gear or (gear[giver]['slot'] != SHADER_SLOT and (gear[giver]['slot'] in WEAPON_SLOTS) != (b['slot'] in WEAPON_SLOTS)):
+            raise Wrong('those colours do not fit this item')
+        dyes = colours_from(gear, base, giver)
+    if pick.get('swap') and dyes:  # the same colours, on each other's parts
+        dyes = [(ch, dye) for (ch, _), (_, dye) in zip(dyes, dyes[1:] + dyes[:1])]
+    if dyes:
+        out['dyes'] = [list(d) for d in dyes]
+    gun, worn, options = [], [], []
+    for key in pick.get('perks') or []:
+        p = perks.get(key)
+        if p is None:
+            raise Wrong('one of the perks is not in your game')
+        if p['where'] == 'gun' and b['slot'] not in WEAPON_SLOTS:
+            raise Wrong(f"{p['name']} works on the gun that has it, so it can't go on armour")
+        (gun if p['where'] == 'gun' else worn).extend(p['perks'])
+        options += [list(o) for o in p['options']]
+    for what, have, room in (('gun perks', gun, GUN_PERKS), ('worn perks', worn, WORN_PERKS), ('ability changes', options, OPTIONS)):
+        if len(have) > room:
+            raise Wrong(f'too many {what}: {len(have)} of at most {room}')
+    out.update({k: v for k, v in (('perks', gun), ('character_perks', worn), ('options', options)) if v})
+    stats = {}
+    for number, value in (pick.get('stats') or {}).items():
+        number = int(number)
+        if b['slot'] not in WEAPON_SLOTS or number not in dict(b['stats']) or number not in most:
+            raise Wrong('this item does not have that stat')
+        if type(value) is not int or not 0 <= value <= most[number]:
+            raise Wrong(f'that stat goes from 0 to {most[number]}')
+        if value != dict(b['stats'])[number]:
+            stats[str(number)] = value
+    if stats:
+        out['stats'] = stats
+    kept = {k: pick[k] for k in ('base', 'look', 'colours', 'swap', 'perks', 'stats', 'name') if pick.get(k) not in (None, '', [], {}, False)}
+    kept['name'] = str(kept.get('name') or b['name'])[:60]
+    out['maker'] = kept
+    return out
+
+
+def path(store_dir):
+    return os.path.join(store_dir, FILE)
+
+
+def load(store_dir):
+    try:
+        with open(path(store_dir), encoding='utf-8') as f:
+            return json.load(f)['items']
+    except FileNotFoundError:
+        return {}
+    except (ValueError, KeyError, TypeError):
+        raise Wrong(f'{FILE} in the player store does not read; nothing was changed')
+
+
+def put(store_dir, instance, item):
+    """Write or (item None) take out one item. The server never sees half a file."""
+    items = load(store_dir)
+    items.pop(instance, None)
+    if item is not None:
+        items[instance] = item
+    target = path(store_dir)
+    with open(target + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump({'items': items}, f, indent=1)
+    os.replace(target + '.tmp', target)
+
+
+def share(gear, perks, item):
+    """A made item as text for somebody else: hashes and perk ids, which mean the same on every PC with this build."""
+    m = item['maker']
+    out = {SHARE: 1, 'name': m['name'], 'base': gear[m['base']]['hash']}
+    out.update({k: gear[m[k]]['hash'] for k in ('look', 'colours') if k in m})
+    out.update({k: m[k] for k in ('swap', 'stats') if k in m})
+    if m.get('perks'):
+        out['perks'] = [{'id': k, 'name': perks[k]['name']} for k in m['perks'] if k in perks]
+    return out
+
+
+def unshare(gear, text):
+    """The pick a shared text describes; what is in it is checked when the item is made."""
+    try:
+        got = json.loads(text)
+        by_hash = {g['hash']: g['content'] for g in gear.values()}
+        if got.get(SHARE) != 1:
+            raise KeyError(SHARE)
+        pick = {'name': str(got.get('name', ''))[:60], 'base': by_hash[got['base']], 'perks': [str(p['id']) for p in got.get('perks', [])],
+                'stats': {str(int(k)): int(v) for k, v in (got.get('stats') or {}).items()}, 'swap': bool(got.get('swap'))}
+        pick.update({k: by_hash[got[k]] for k in ('look', 'colours') if k in got})
+        return pick
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Wrong('that is not a shared item, or your game does not have what it is made of')
+
+
+def class_number(name):
+    return CLASSES.index(name) if name in CLASSES else 0

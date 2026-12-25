@@ -3645,6 +3645,7 @@ pub fn follow_equips(items: &[(u64, u16, usize)], look: Option<[u8; d1_bap::char
     let subclass = ready.iter().find(|r| r.2 == 0).map(|r| &r.3);
     let mut table_note = String::new();
     let mut rebuild_later = false;
+    let mut fresh_perks = false;
     // Rebuild subclass ability rows (+0x40..+0x194), all 4 sandbox perk tables (+0x798..+0x838),
     // and derived armor stats (+0x838..+0x8B8) natively in Rust when opted in via `D1_LIVE_PERK_REBUILD=1`.
     if live_perk_rebuild_enabled() && ready.iter().any(|r| matches!(r.2, 0..=8 | 11 | 16)) {
@@ -3659,7 +3660,10 @@ pub fn follow_equips(items: &[(u64, u16, usize)], look: Option<[u8; d1_bap::char
             });
         let applied = rebuilt.and_then(|(sp, derived)| apply_derived_perks(&derived, &sp, &mut peer_obj, Some(&mut char_obj)));
         match applied {
-            Ok(n) => table_note.push_str(&format!(", {n} active perks")),
+            Ok(n) => {
+                fresh_perks = true;
+                table_note.push_str(&format!(", {n} active perks"));
+            }
             Err(e) => {
                 tracing::warn!("      ⛔ equip: native perk rebuild skipped ({e:#})");
                 rebuild_later = true;
@@ -3710,6 +3714,7 @@ pub fn follow_equips(items: &[(u64, u16, usize)], look: Option<[u8; d1_bap::char
             Err(e) => tracing::warn!("      ⛔ equip: weapon stat table not filled ({e:#}); the old one stays"),
         }
     }
+    notes.extend(customize(&mut peer_obj, &mut char_obj, fresh_perks));
     let (peer, character) = std::thread::scope(|t| {
         let p = t.spawn(|| crate::vendor::encode(&oracle, PEER_TAG, &peer_obj, &crate::vendor::unique_name("equip")));
         let c = t.spawn(|| crate::vendor::encode(&oracle, CARD_TAG, &char_obj, &crate::vendor::unique_name("equip")));
@@ -3740,6 +3745,28 @@ pub fn follow_equips(items: &[(u64, u16, usize)], look: Option<[u8; d1_bap::char
         request_perk_rebuild(std::time::Duration::ZERO);
     }
     Ok(format!("{}{table_note}; peer card and character queued", notes.join("; ")))
+}
+
+/// What the player's own items say (`D1_CUSTOM_ITEMS`), written into both loadout objects last, over everything their
+/// definitions give. `fresh`: the perk tables were just rebuilt.
+fn customize(peer_obj: &mut [u8], char_obj: &mut [u8], fresh: bool) -> Vec<String> {
+    use crate::custom_items::{apply, current, Places};
+    let items = current();
+    let shift = CHARACTER_EQUIPMENT_AT - PEER_EQUIPMENT_AT;
+    let peer = Places { equipment: PEER_EQUIPMENT_AT, weapon_stats: PEER_WEAPON_TABLES, shift: 0 };
+    let character = Places { equipment: CHARACTER_EQUIPMENT_AT, weapon_stats: PEER_WEAPON_TABLES.map(|t| t + shift), shift };
+    apply(&items, char_obj, character, fresh);
+    apply(&items, peer_obj, peer, fresh)
+}
+
+/// `refit INSTANCE`: a worn item's part of the loadout is written again and pushed, after its entry in `D1_CUSTOM_ITEMS`
+/// changed or went away. An item that is not worn needs nothing: its next equip does the same.
+fn refit(instance: u64) -> anyhow::Result<String> {
+    let profile = view(|s| store_profile_object(s).map(|p| p.into_owned())).flatten().ok_or_else(|| anyhow::anyhow!("no stored profile"))?;
+    match crate::vendor::equipped_entry(&profile, instance) {
+        Some((content, index)) => follow_equip(instance, content, index),
+        None => Ok(format!("item {instance:#x} is not worn: nothing to do")),
+    }
 }
 
 /// Equipment entries that feed the character perks and the derived stats.
@@ -3994,6 +4021,7 @@ pub fn rebuild_equipped_perks_and_queue_push() -> anyhow::Result<String> {
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer_bytes)?;
     let mut char_obj = decoded(&oracle, CARD_TAG, &char_bytes)?;
     let count = apply_derived_perks(&derived, &specs, &mut peer_obj, Some(&mut char_obj))?;
+    let custom = customize(&mut peer_obj, &mut char_obj, true);
     let peer_enc = crate::vendor::encode(&oracle, PEER_TAG, &peer_obj, &crate::vendor::unique_name("perks"))?.0;
     let char_enc = crate::vendor::encode(&oracle, CARD_TAG, &char_obj, &crate::vendor::unique_name("perks"))?.0;
     remember_decoded(PEER_TAG, &peer_enc, &peer_obj);
@@ -4001,7 +4029,7 @@ pub fn rebuild_equipped_perks_and_queue_push() -> anyhow::Result<String> {
     if !commit_perk_rebuild(m, orig_char, orig_gen, peer_at, key, peer_enc, char_enc, stored)? {
         return Ok("discarded stale perk rebuild (newer equip or character switch)".into());
     }
-    Ok(format!("{count} active sandbox perks pushed to peer view"))
+    Ok(format!("{count} active sandbox perks pushed to peer view{}", custom.iter().map(|c| format!("; {c}")).collect::<String>()))
 }
 
 /// Stand-in delay before the activity-join rebuild: unverified, chosen so the rebuilt peer view is
@@ -6877,6 +6905,8 @@ pub enum Command {
     /// D1 `talent SOID NODE`: choose a talent node (a weapon's sight, scope or perk; a subclass's
     /// ability) on a held item, exactly as the game's 802 does ([`apply_talent_node`]).
     Talent(u64, u8),
+    /// `refit INSTANCE`: a worn item's look, perks and stats are written and pushed again ([`refit`]; `D1_CUSTOM_ITEMS`).
+    Refit(u64),
     /// `as CHARACTER COMMAND...`: the command runs on that character's store, as `completed` does
     /// (`target_store`); a character no player of this responder has is refused, never the host's store.
     As(crate::rewards::remote::GrantTarget, Box<Command>),
@@ -6904,6 +6934,10 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             let node = num(2)?;
             anyhow::ensure!(node < 36, "{line:?}: NODE is 0 to 35");
             Command::Talent(soid, node as u8)
+        }
+        Some("refit") => {
+            anyhow::ensure!(f.len() == 2, "{line:?}: refit takes INSTANCE");
+            Command::Refit(u64::from_str_radix(f[1].trim_start_matches("0x"), 16).map_err(|e| anyhow::anyhow!("{line:?}: INSTANCE: {e}"))?)
         }
         Some("activity") if f.get(1..) == Some(&["-"][..]) => Command::ClearActivity,
         Some("activity") => Command::Activity(num(1)? as u16),
@@ -7203,6 +7237,7 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
         Command::Transfer { instance, content, dir, quantity } => return crate::vendor::transfer_item(*instance, *content, *dir, *quantity),
         Command::Objective(hash, slot, value) => return run_objective(m, *hash, *slot, *value),
         Command::SubclassXp(n) => return set_subclass_xp(*n),
+        Command::Refit(soid) => return refit(*soid),
         Command::Talent(soid, node) => {
             let what = apply_talent_node(*soid, *node as i8)?;
             tracing::warn!("      ⭐ talent (item manager): {what}");
@@ -10194,6 +10229,8 @@ mod tests {
         assert_eq!(parse_command("give 482 3").unwrap(), Command::Give(482, 3));
         assert_eq!(parse_command("talent 0xd10000000001003a 7").unwrap(), Command::Talent(0xd100_0000_0001_003a, 7));
         assert!(parse_command("talent 0xd10000000001003a 36").is_err());
+        assert_eq!(parse_command("refit 0xd10000000001003a").unwrap(), Command::Refit(0xd100_0000_0001_003a));
+        assert!(parse_command("refit").is_err() && parse_command("refit 0x1 2").is_err());
         assert!(parse_command("give").is_err());
         assert_eq!(parse_command("set-xp 120000").unwrap(), Command::SetXp(120_000));
         assert_eq!(parse_command("subclass-xp 5000").unwrap(), Command::SubclassXp(5000));

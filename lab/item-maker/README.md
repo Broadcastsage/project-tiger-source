@@ -1,0 +1,60 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+
+# Item maker
+
+Put your own guns and armor together from what the game already has: the look of another gun, other colors, any perks in any
+mix (exotic ones too, the same one twice if you like) and other stats.
+
+> **Early, and not part of a release.** What it writes is tested against the server's code. **No made item has been seen in the
+> running game yet.** What is open is listed under "Not seen in the game yet".
+
+## Start
+
+1. Start the game with **This PC** servers, or leave it off if you only want to change what you already have.
+2. Start **item-maker.bat** (Linux, macOS: `./item-maker.sh`). The page opens at http://127.0.0.1:8779.
+3. The first start reads the perks out of your own copy of the game, which took about ten
+   minutes with release 0.1.38. After that it takes seconds.
+4. Pick one of your items, or **New gun** / **New armor**. Choose a look, colors and perks, and press **Save**.
+
+If you wear the item, the change shows at once. **Back to the original** takes everything off again. **Share** gives a short text
+that somebody else can paste under **Open shared**; it holds numbers and names, no game files and nothing about you.
+
+It works with the project it lies in. For an installed release, set `D1_ITEM_MAKER_APP` to its folder, or write it into `mod.json` as `"app"`.
+
+## What it needs
+
+A server that knows `D1_CUSTOM_ITEMS` (`ps4/d1-server/crates/d1-responder/src/custom_items.rs`); the full-game profile turns it on. The
+page says so when the server is older. The client is not touched, so it does not matter which one is played with. On hosted servers there is no such
+file, so nothing is changed there.
+
+## How it works
+
+The Guardian in the world is built from two objects that the server fills: for every worn item its model, its colors, the perks that
+count and a gun's stats. The server normally takes all of that from the item's own definition. `custom-items.json`, in the player store's folder, says
+by instance id what is different, and the server writes it last, over what the definitions gave.
+
+- A **look** is an art arrangement of the game. Only guns of the same type and armor of the same place that fits the class are offered.
+- **Colors** are the game's own dyes. A gun has two; a shader's first two go there, which is our choice and not something the game does.
+- A **perk** is every named step of a talent grid, read out of the player's packages with `tools/item_manager/rebuild_perks.py`. Perks of guns count for
+  the gun in hand, perks of armor for the Guardian. A gun can carry both.
+- **Stats** go from 0 to the largest value any gun of the game has.
+
+| File | |
+|---|---|
+| `item_maker.py` | the page's server; gives items and tells the server through `tools/item_manager` |
+| `catalogue.py` | what there is to choose from |
+| `making.py` | checks a pick and turns it into the server's entry; sharing |
+| `web/` | the page |
+
+## Limits
+
+- The item's page in the menu still shows the original: name, perks and picture. Only what happens in the world changes.
+- There are 16 places for a gun's perks and 32 for the Guardian's, together with the ones the items already have. What does not fit is left out.
+- No new models or pictures.
+
+## Not seen in the game yet
+
+- Every perk was made for the items that have it. Whether, say, a rocket launcher's perk does something on a scout rifle is up to the game.
+- Whether the same perk or jump change twice counts twice.
+- Shader colors on a gun.
+- Linux, macOS and `native/`: nobody has tried them.
