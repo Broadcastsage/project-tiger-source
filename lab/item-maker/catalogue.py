@@ -3,7 +3,7 @@
 
 The perks come out of the player's own copy of the game: each named step of each talent grid, with the perk numbers and
 ability options that stand in it (read by tools/item_manager/rebuild_perks.py, the reader the servers' own code is checked
-against). Names and pictures are Bungie's public item data, which the item manager downloads. Nothing is written into the
+against). Names and pictures are the public item data, which the item manager downloads. Nothing is written into the
 repository; the finished list is kept in the item manager's data folder.
 """
 import functools
