@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,7 +64,8 @@ class Maker:
 
     def state(self):
         im = self.im
-        out = {'ready': self.ready, 'note': self.note, 'running': im.responder_running(), 'server': self.server_knows(), 'held': []}
+        out = {'ready': self.ready, 'note': self.note, 'running': im.responder_running(), 'server': self.server_knows(), 'held': [],
+               'on': making.is_on(im._store_dir())}
         if not self.ready:
             return out
         made = making.load(im._store_dir())
@@ -77,10 +79,23 @@ class Maker:
 
     def refit(self, instance):
         """Make a change count at once when the game is on; otherwise it does when the Guardian next puts the item on."""
+        if not making.is_on(self.im._store_dir()):
+            return 'Saved. It counts once you switch your items on.'
         if not self.im.responder_running():
             return 'Saved. It counts when you next play.'
         self.im.control(f'refit {instance}')
         return 'Saved. If you wear it, look at it now; otherwise put it on.'
+
+    def switch(self, on):
+        """Made items count in the game, or not. What is worn changes at once: every item of the file is fitted again."""
+        if type(on) is not bool:
+            raise ValueError('on is true or false')
+        store = self.im._store_dir()
+        making.switch(store, on)
+        items = making.load(store)
+        if items and self.im.responder_running():
+            self.im.control('\n'.join(f'refit {instance}' for instance in items))  # one write: the server takes it line by line
+        return {'ok': True, 'on': on, 'message': 'Your items are on.' if on else 'Your items are off: the game shows the originals.'}
 
     def compiled(self, pick):
         return making.compile_item(self.gear, self.perks, self.most, pick, self.cls())
@@ -105,7 +120,8 @@ class Maker:
 
     def reset(self, instance):
         making.put(self.im._store_dir(), instance, None)
-        return {'ok': True, 'message': self.refit(instance).replace('Saved', 'Back to the original')}
+        said = self.refit(instance) if making.is_on(self.im._store_dir()) else ''
+        return {'ok': True, 'message': said.replace('Saved', 'Back to the original') or 'Back to the original.'}
 
     def shared(self, instance):
         item = making.load(self.im._store_dir()).get(instance)
@@ -180,7 +196,7 @@ def handler(maker):
                 return self._send(403, {'error': 'refused'})
             body = self.rfile.read(size)
             routes = {'/api/save': lambda b: maker.save(b['instance'], b['pick']), '/api/make': lambda b: maker.make(b['pick']),
-                      '/api/reset': lambda b: maker.reset(b['instance']),
+                      '/api/reset': lambda b: maker.reset(b['instance']), '/api/switch': lambda b: maker.switch(b['on']),
                       '/api/unshare': lambda b: {'ok': True, 'pick': making.unshare(maker.gear, b['text'])}}
             if self.path not in routes:
                 return self._send(404, {'error': 'not found'})
@@ -188,8 +204,26 @@ def handler(maker):
     return Handler
 
 
+def end_with(pid, lock):
+    """Started by the item manager (--parent PID): end when it does, however it ended; never in the middle of a change."""
+    if os.name == 'nt':  # not by reading a pipe: a read that waits on stdin can hold up the helpers this program starts
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        parent = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if parent:
+            kernel.WaitForSingleObject(ctypes.c_void_p(parent), 0xFFFFFFFF)
+    else:
+        while os.getppid() == pid:
+            time.sleep(1)
+    with lock:
+        os._exit(0)
+
+
 def main():
     im = catalogue.item_manager()
+    if '--parent' in sys.argv:
+        threading.Thread(target=end_with, args=(int(sys.argv[sys.argv.index('--parent') + 1]), im.LOCK), daemon=True).start()
     maker = Maker(im)
     if '--check' in sys.argv:  # everything but the page, in this window
         maker.start()

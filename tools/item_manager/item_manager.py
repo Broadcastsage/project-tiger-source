@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -2277,6 +2278,38 @@ def audited(action, item, fn, *args):
     return out
 
 
+MAKER_SCRIPT = os.path.join(REPO, "lab", "item-maker", "item_maker.py")  # in a checkout and in every release zip
+MAKER = {"proc": None}
+
+
+def _answers(port):
+    try:
+        socket.create_connection(("127.0.0.1", port), 0.3).close()
+        return True
+    except OSError:
+        return False
+
+
+def open_item_maker():
+    """Start the item maker (lab/item-maker) unless its page is up already, and say where that is. It ends when this
+    program does. This PC only."""
+    if HOSTED:
+        raise Refused(NOT_AVAILABLE["error"])
+    port = int(os.environ.get("D1_ITEM_MAKER_PORT", "8779"))
+    if not _answers(port):
+        proc = MAKER["proc"]
+        if proc is None or proc.poll() is not None:
+            quiet = subprocess.DEVNULL if sys.stdout is None else None  # pythonw has no window to write to
+            proc = MAKER["proc"] = subprocess.Popen([sys.executable, "-I", MAKER_SCRIPT, "--no-browser", "--parent", str(os.getpid())],
+                                                    stdin=subprocess.DEVNULL, stdout=quiet, stderr=quiet)
+        until = time.monotonic() + 15
+        while not _answers(port):
+            if proc.poll() is not None or time.monotonic() > until:
+                raise Refused("the item maker did not start")
+            time.sleep(0.1)
+    return {"ok": True, "url": f"http://127.0.0.1:{port}"}
+
+
 # Required and optional JSON fields. Keep and name-fetch deliberately take an empty object.
 _POST_FIELDS = {
     "/api/give": ({"content": int}, {"quantity": int, "level": int}),
@@ -2288,6 +2321,7 @@ _POST_FIELDS = {
     "/api/player-name": ({"name": str}, {}),
     "/api/name": ({"name": str, "clan": str}, {}),
     "/api/xp": ({"kind": str, "value": int}, {}),
+    "/api/item-maker": ({}, {}),
 }
 
 
@@ -2433,6 +2467,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, out)
             if self.path == "/api/status":
                 return self._send(200, dict(NAMES_STATUS, items=len(ITEMS), hosted=HOSTED, tim=tim_file("/tim/") is not None,
+                                            maker=not HOSTED and os.path.isfile(MAKER_SCRIPT),
                                             disabled=list(HOSTED_DISABLED) if HOSTED else []))
             if self.path == "/api/guardians":
                 return self._send(200, saved_guardians())
@@ -2469,7 +2504,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self._send(413, {"ok": False, "error": "request too large"})
             raw = self.rfile.read(size)
-            if HOSTED and self.path in ("/api/names/fetch", "/api/player-name", "/api/name"):
+            if HOSTED and self.path in ("/api/names/fetch", "/api/player-name", "/api/name", "/api/item-maker"):
                 return self._send(403, NOT_AVAILABLE)
             try:
                 body = json.loads(raw)
@@ -2521,6 +2556,8 @@ class Handler(BaseHTTPRequestHandler):
             return set_name(body.get("name"), body.get("clan"))
         if self.path == "/api/xp":
             return set_xp(body.get("kind"), body.get("value", 0))
+        if self.path == "/api/item-maker":
+            return open_item_maker()
         return None
 
 

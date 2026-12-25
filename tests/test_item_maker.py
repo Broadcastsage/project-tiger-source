@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The item maker (lab/item-maker): what is picked on its page becomes what the server reads, and nothing else gets through."""
 import http.client
+import importlib.util
 import json
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -13,6 +15,7 @@ import types
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lab' / 'item-maker'))
@@ -80,6 +83,13 @@ class Making(unittest.TestCase):
             making.put(tmp, '0x2', made(base=2))
             making.put(tmp, '0x1', None)
             self.assertEqual(list(making.load(tmp)), ['0x2'])
+            self.assertIs(making.is_on(tmp), False, 'a new file is off')
+            self.assertIs(json.loads(Path(tmp, making.FILE).read_text(encoding='utf-8'))['on'], False)
+            making.switch(tmp, True)
+            making.put(tmp, '0x4', made(base=1))
+            self.assertEqual((making.is_on(tmp), list(making.load(tmp))), (True, ['0x2', '0x4']), 'items and switch keep each other')
+            making.switch(tmp, False)
+            self.assertEqual((making.is_on(tmp), list(making.load(tmp))), (False, ['0x2', '0x4']))
             self.assertEqual(os.listdir(tmp), [making.FILE])
             Path(tmp, making.FILE).write_text('{', encoding='utf-8')
             with self.assertRaises(making.Wrong):
@@ -136,6 +146,44 @@ class Catalogue(unittest.TestCase):
         self.assertEqual((p['name'], p['icon'], p['perks'], p['items'], p['exotic']), ('Wolfpack', 'b.png', [436], ['Rocket', 'Plain'], True))
 
 
+class OneClick(unittest.TestCase):
+    """The item manager's "Item maker" button."""
+
+    def test_it_is_started_once_and_not_on_our_servers(self):
+        spec = importlib.util.spec_from_file_location('item_manager', ROOT / 'tools' / 'item_manager' / 'item_manager.py')
+        im = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(im)
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp, 'maker.py')  # stands in for item_maker.py: notes each start and takes the port
+            script.write_text('import os, socket, sys, time\n'
+                              "open(__file__ + '.starts', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                              "s = socket.create_server(('127.0.0.1', int(os.environ['D1_ITEM_MAKER_PORT'])))\n"
+                              'time.sleep(60)\n', encoding='utf-8')
+            with mock.patch.object(im, 'MAKER_SCRIPT', str(script)), mock.patch.dict(os.environ, {'D1_ITEM_MAKER_PORT': str(port)}), \
+                    mock.patch.object(im, 'HOSTED', False):
+                try:
+                    for _ in range(2):
+                        self.assertEqual(im.open_item_maker(), {'ok': True, 'url': f'http://127.0.0.1:{port}'})
+                finally:
+                    if im.MAKER['proc']:
+                        im.MAKER['proc'].kill()
+                        im.MAKER['proc'].wait()
+            self.assertEqual(Path(str(script) + '.starts').read_text().splitlines(), [f'--no-browser --parent {os.getpid()}'])
+        with mock.patch.object(im, 'HOSTED', True), self.assertRaises(im.Refused):
+            im.open_item_maker()
+
+    def test_it_ends_when_the_item_manager_does(self):
+        waits = (f'import sys, threading; sys.path.insert(0, {str(ROOT / "lab" / "item-maker")!r}); import item_maker; '
+                 'item_maker.end_with(int(sys.argv[1]), threading.Lock())')
+        parent = ('import os, subprocess, sys, time; '
+                  f'subprocess.Popen([sys.executable, "-c", {waits!r}, str(os.getpid())]); time.sleep(2)')
+        # the waiting one holds the same output pipe, so this returns only once it has ended too
+        subprocess.run([sys.executable, '-c', parent], stdout=subprocess.PIPE, timeout=30, check=True)
+
+
 class Refused(Exception):
     pass
 
@@ -181,7 +229,24 @@ class Page(unittest.TestCase):
         c.close()
         return r.status, json.loads(data) if 'json' in r.headers['Content-Type'] else data
 
+    def test_the_switch_refits_every_item_both_ways(self):
+        making.put(self.tmp.name, '0x10', made(base=1))
+        making.put(self.tmp.name, '0x12', made(base=2))
+        self.assertIs(self.ask('/api/state')[1]['on'], False)
+        for on in (True, False):
+            self.sent.clear()
+            self.assertEqual(self.ask('/api/switch', {'on': on})[1]['on'], on)
+            self.assertIs(self.ask('/api/state')[1]['on'], on)
+            self.assertEqual('\n'.join(self.sent).split('\n'), ['refit 0x10', 'refit 0x12'])
+        self.assertEqual(self.ask('/api/switch', {'on': 1})[0], 400)
+        self.assertEqual(self.ask('/api/switch', {'on': True}, Origin='https://example.com')[0], 403)
+        self.assertIs(making.is_on(self.tmp.name), False)
+        self.running, self.sent[:] = False, []
+        self.assertTrue(self.ask('/api/switch', {'on': True})[1]['ok'])
+        self.assertEqual(self.sent, [], 'no game, nothing to tell')
+
     def test_save_make_share_and_back_to_the_original(self):
+        making.switch(self.tmp.name, True)
         code, out = self.ask('/api/save', {'instance': '0x10', 'pick': {'base': 2, 'perks': ['wolf']}})
         self.assertTrue(code == 200 and out['ok'], out)
         self.assertEqual(making.load(self.tmp.name)['0x10']['maker']['base'], 1, 'what the item is comes from the Guardian, not the page')

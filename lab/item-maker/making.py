@@ -92,26 +92,47 @@ def path(store_dir):
     return os.path.join(store_dir, FILE)
 
 
-def load(store_dir):
+def _read(store_dir):
+    """(the switch, the items). A file that is not there is off and empty."""
     try:
         with open(path(store_dir), encoding='utf-8') as f:
-            return json.load(f)['items']
+            got = json.load(f)
+        items = got['items']
+        return got.get('on') is True, items
     except FileNotFoundError:
-        return {}
+        return False, {}
     except (ValueError, KeyError, TypeError):
         raise Wrong(f'{FILE} in the player store does not read; nothing was changed')
 
 
+def _write(store_dir, on, items):
+    """The server never sees half a file."""
+    target = path(store_dir)
+    with open(target + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump({'on': on, 'items': items}, f, indent=1)
+    os.replace(target + '.tmp', target)
+
+
+def load(store_dir):
+    return _read(store_dir)[1]
+
+
+def is_on(store_dir):
+    """Whether the player switched made items on; the server applies none otherwise."""
+    return _read(store_dir)[0]
+
+
+def switch(store_dir, on):
+    _write(store_dir, on, load(store_dir))
+
+
 def put(store_dir, instance, item):
-    """Write or (item None) take out one item. The server never sees half a file."""
-    items = load(store_dir)
+    """Write or (item None) take out one item."""
+    on, items = _read(store_dir)
     items.pop(instance, None)
     if item is not None:
         items[instance] = item
-    target = path(store_dir)
-    with open(target + '.tmp', 'w', encoding='utf-8') as f:
-        json.dump({'items': items}, f, indent=1)
-    os.replace(target + '.tmp', target)
+    _write(store_dir, on, items)
 
 
 def share(gear, perks, item):

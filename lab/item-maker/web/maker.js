@@ -48,6 +48,27 @@ async function doing(what) {
   draw();
 }
 
+// ── the switch ──
+function drawSwitch() {
+  const b = $('switch'), known = typeof state.on === 'boolean';
+  b.disabled = !known;
+  b.setAttribute('aria-pressed', String(state.on === true));
+  b.textContent = 'Your items in the game: ' + (state.on ? 'On' : 'Off');
+  $('off-hint').hidden = state.on !== false;
+}
+
+$('switch').onclick = async () => {
+  if (busy) return;
+  busy = true;
+  try {
+    const out = await ask('/api/switch', { on: !state.on });
+    state.on = out.on;
+    drawSwitch();
+    say(out.message);
+  } catch (e) { say(e.message, true); }
+  busy = false;
+};
+
 // ── what the Guardian has ──
 async function refresh() {
   try {
@@ -56,6 +77,7 @@ async function refresh() {
     if (gear.size) say(e.message, true); else $('note').textContent = e.message;
     return;
   }
+  drawSwitch();
   if (!state.ready) { $('note').textContent = state.note; return; }
   if (!gear.size) {
     const parts = await ask('/api/parts');
@@ -65,7 +87,7 @@ async function refresh() {
   }
   if (Date.now() - said > 9000) {
     if (state.server === false) say('Your server is too old for made items: you can save them, but the game will show the originals.', true);
-    else say(state.running ? 'The game is on. Changes to what you wear show at once.' : 'The game is off. You can change what you have; new items need the game.');
+    else say(state.running ? (state.on ? 'The game is on. Changes to what you wear show at once.' : 'The game is on.') : 'The game is off. You can change what you have; new items need the game.');
   }
   drawHeld();
 }

@@ -5,21 +5,26 @@
 Put your own guns and armor together from what the game already has: the look of another gun, other colors, any perks in any
 mix (exotic ones too, the same one twice if you like) and other stats.
 
-> **Early, and not part of a release.** What it writes is tested against the server's code. **No made item has been seen in the
+It is a **mod**: your items count in the game only after you switch **Your items in the game** on at the top of its page. Off
+(the start) the game shows the originals, and you can still build. The switch works while you play. **This PC** only.
+
+> **Early.** What it writes is tested against the server's code. **No made item has been seen in the
 > running game yet.** What is open is listed under "Not seen in the game yet".
 
 ## Start
 
 1. Start the game with **This PC** servers, or leave it off if you only want to change what you already have.
-2. Start **item-maker.bat** (Linux, macOS: `./item-maker.sh`). The page opens at http://127.0.0.1:8779.
+2. In the item manager (the launcher's **Items** button) press **Item maker**, or start **item-maker.bat** here
+   (Linux, macOS: `./item-maker.sh`). The page is at http://127.0.0.1:8779.
 3. The first start reads the perks out of your own copy of the game, which took about ten
    minutes with release 0.1.38. After that it takes seconds.
 4. Pick one of your items, or **New gun** / **New armor**. Choose a look, colors and perks, and press **Save**.
 
-If you wear the item, the change shows at once. **Back to the original** takes everything off again. **Share** gives a short text
+With the switch on, a change to an item you wear shows at once. **Back to the original** takes everything off again. **Share** gives a short text
 that somebody else can paste under **Open shared**; it holds numbers and names, no game files and nothing about you.
 
-It works with the project it lies in. For an installed release, set `D1_ITEM_MAKER_APP` to its folder, or write it into `mod.json` as `"app"`.
+It works with the project it lies in, a checkout or an installed release. To use it with another one, set `D1_ITEM_MAKER_APP`
+to its folder, or write it into `mod.json` as `"app"`.
 
 ## What it needs
 
@@ -31,7 +36,7 @@ file, so nothing is changed there.
 
 The Guardian in the world is built from two objects that the server fills: for every worn item its model, its colors, the perks that
 count and a gun's stats. The server normally takes all of that from the item's own definition. `custom-items.json`, in the player store's folder, says
-by instance id what is different, and the server writes it last, over what the definitions gave.
+by instance id what is different, and the server writes it last, over what the definitions gave, while the file says `"on": true`.
 
 - A **look** is an art arrangement of the game. Only guns of the same type and armor of the same place that fits the class are offered.
 - **Colors** are the game's own dyes. A gun has two; a shader's first two go there, which is our choice and not something the game does.

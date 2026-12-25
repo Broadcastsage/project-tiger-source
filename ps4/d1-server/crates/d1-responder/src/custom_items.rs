@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 Project Tiger contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! `D1_CUSTOM_ITEMS`: items a player put together (`lab/item-maker`). `1`: `custom-items.json` in the player store's folder;
-//! anything else is the file. Unset, or without a file, nothing changes.
+//! anything else is the file. Unset, or without a file, nothing changes. The items are a mod the player switches on: they
+//! count only while the file says `"on": true`.
 //!
 //! The file says, for single items by their instance id, what the two loadout objects (the peer view `0x808017FD` and the
 //! character object) say differently from what the item's own definition gives: the model, the colours, more perks, other
@@ -10,7 +11,7 @@
 //! art arrangements. The item itself (its element, its talent grid, what its page shows) stays as it is.
 //!
 //! ```json
-//! {"items": {"0xd10000000001003a": {"model": 1229, "dyes": [[5, 310], [6, 311]], "perks": [436, 436], "stats": {"4": 100},
+//! {"on": true, "items": {"0xd10000000001003a": {"model": 1229, "dyes": [[5, 310], [6, 311]], "perks": [436, 436], "stats": {"4": 100},
 //!            "character_perks": [104], "options": [[1234567, 3]]}}}
 //! ```
 //!
@@ -109,18 +110,19 @@ fn parse_item(v: &Value) -> anyhow::Result<Custom> {
     })
 }
 
-/// The items of the file's text, by instance id.
+/// The items of the file's text, by instance id; none while it is not switched on (`"on": true`). A mistake is an error either way.
 pub fn parse(text: &str) -> anyhow::Result<BTreeMap<u64, Custom>> {
     let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
     let items = v["items"].as_object().ok_or_else(|| anyhow::anyhow!("no \"items\""))?;
-    items
+    let items: BTreeMap<u64, Custom> = items
         .iter()
         .map(|(id, item)| {
             let soid = id.strip_prefix("0x").and_then(|h| u64::from_str_radix(h, 16).ok()).filter(|s| *s != 0);
             let soid = soid.ok_or_else(|| anyhow::anyhow!("{id:?} is not an instance id (0x...)"))?;
             Ok((soid, parse_item(item).map_err(|e| anyhow::anyhow!("{id}: {e:#}"))?))
         })
-        .collect()
+        .collect::<anyhow::Result<_>>()?;
+    Ok(if v["on"] == true { items } else { BTreeMap::new() })
 }
 
 fn read(path: &Path) -> anyhow::Result<BTreeMap<u64, Custom>> {
@@ -288,7 +290,7 @@ mod tests {
         (0..n).map(|k| u16_at(o, at + 2 * k)).filter(|p| *p != NO_PERK).collect()
     }
 
-    const FILE: &str = r#"{"items": {
+    const FILE: &str = r#"{"on": true, "items": {
         "0x10": {"model": 1229, "dyes": [[6, 61], [7, 70]], "perks": [436, 436], "stats": {"4": 100, "9": 1}},
         "0x20": {"character_perks": [104], "options": [[11, 3], [11, 3], [12, 255], [13, 9]], "stats": {"4": 1}}}}"#;
 
@@ -327,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_full_table_takes_no_more() {
-        let items = parse(&format!(r#"{{"items": {{"0x10": {{"perks": {:?}}}}}}}"#, vec![5; 16])).unwrap();
+        let items = parse(&format!(r#"{{"on": true, "items": {{"0x10": {{"perks": {:?}}}}}}}"#, vec![5; 16])).unwrap();
         let mut o = object(PEER);
         apply(&items, &mut o, PEER, true);
         assert_eq!(perks(&o, WEAPON_PERKS_AT + 32, 16).len(), 16);
@@ -337,7 +339,7 @@ mod tests {
     #[test]
     fn no_items_and_other_items_change_nothing() {
         let o = object(PEER);
-        for items in [BTreeMap::new(), parse(r#"{"items": {"0x99": {"model": 1}}}"#).unwrap()] {
+        for items in [BTreeMap::new(), parse(r#"{"on": true, "items": {"0x99": {"model": 1}}}"#).unwrap()] {
             let mut n = o.clone();
             assert!(apply(&items, &mut n, PEER, true).is_empty());
             assert_eq!(n, o);
@@ -360,7 +362,16 @@ mod tests {
             let e = format!("{:#}", parse(text).unwrap_err());
             assert!(e.contains(says), "{text}: {e}");
         }
-        assert_eq!(parse(r#"{"items": {"0x1": {}}}"#).unwrap()[&1], Custom::default());
+        assert_eq!(parse(r#"{"on": true, "items": {"0x1": {}}}"#).unwrap()[&1], Custom::default());
+    }
+
+    #[test]
+    fn only_a_file_switched_on_counts() {
+        for switch in ["", r#""on": false,"#, r#""on": 1,"#, r#""on": "true","#, r#""on": null,"#] {
+            let text = format!(r#"{{{switch} "items": {{"0x1": {{"model": 9}}}}}}"#);
+            assert!(parse(&text).unwrap().is_empty(), "{text}");
+        }
+        assert_eq!(parse(r#"{"on": true, "items": {"0x1": {"model": 9}}}"#).unwrap()[&1].model, Some(9));
     }
 
     #[test]
@@ -382,7 +393,7 @@ mod tests {
         assert!(current().is_empty(), "no file yet");
         std::fs::write(&path, FILE).unwrap();
         assert_eq!(current().len(), 2);
-        std::fs::write(&path, r#"{"items": {"0x30": {"model": 9}}}"#).unwrap();
+        std::fs::write(&path, r#"{"on": true, "items": {"0x30": {"model": 9}}}"#).unwrap();
         assert_eq!(current()[&0x30].model, Some(9));
         std::fs::write(&path, "not json").unwrap();
         assert!(current().is_empty());

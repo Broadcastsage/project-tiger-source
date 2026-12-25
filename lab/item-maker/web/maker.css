@@ -15,6 +15,7 @@ button { cursor: pointer; }
 button:hover { border-color: var(--soft); }
 button.main { background: var(--main); border-color: var(--main); color: #17120a; font-weight: 600; }
 button:disabled { opacity: .45; cursor: default; }
+#switch[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: #17120a; font-weight: 600; }
 :focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .end { justify-content: flex-end; margin-top: 24px; }
