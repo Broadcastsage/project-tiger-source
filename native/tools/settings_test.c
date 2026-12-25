@@ -6,6 +6,7 @@
 
 const char* g_userdir;
 void d1_log(const char* fmt, ...) {}
+int d1_mods_on(void) { return 0; }
 
 // What the panel asks the game: everything on, so every optional row is drawn, and three invitations.
 int d1_fov_available(void) { return 1; }
