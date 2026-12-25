@@ -345,6 +345,12 @@ impl IdentityRegistry {
     }
 }
 
+/// The ids of bot `n` (0..) in an activity: `{player, account, character}`. Ours, and the same in every activity, so that the
+/// activity host (who lists it), the responder (who tells the games what it wears) and the console that plays it agree.
+pub fn bot_ids(n: usize) -> [u64; 3] {
+    [0x0B07_0001, 0xD1B0_7000_0000_1001, 0xD1B0_7000_0000_1501].map(|first| first + ((n as u64) << 16))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3405,6 +3405,15 @@ impl ActivityInstance {
                     }
                     continue;
                 }
+                // `fireteam-bots N`: N bots are members of this instance, played by the console that holds its simulation
+                // (`lab/crucible-bots/bodylab/together.py` writes it; 0 takes them out).
+                ["fireteam-bots", n] => {
+                    match (n.parse::<usize>().ok().filter(|n| *n < crate::group::MEMBER_CAPACITY), self.group.as_ref()) {
+                        (Some(n), Some(g)) => tracing::info!("⭐ control: {n} fireteam bots{}", if g.set_bots(n) { "" } else { " (no change)" }),
+                        _ => tracing::warn!("control: ignored line {line:?} (a number below 20, and D1_AH_SHARED_INSTANCES=1)"),
+                    }
+                    continue;
+                }
                 ["crucible-bot-join", id, ft] => {
                     // In a scripted mission: a player bundle of its own, so that the scripts can mark it like any player. Asked
                     // first, because a connection has its Crucible part whatever is being played.

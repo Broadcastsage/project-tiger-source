@@ -82,6 +82,7 @@ mod tables;
 mod vendors;
 mod social_hooks;
 mod age_of_triumph; // D1_AOT_STUB: logs the record-book progression rows (Age of Triumph is data only)
+mod bot_cards; // what the other games are told of a bot in the fireteam: its look, gear and name
 mod chat; // D1_CHAT: the chat mod's server side (needs D1_MP=1)
 mod mp; // MP(H): multiplayer services, D1_MP=1
 mod players; // stream O3: which player each connection and op is for (D1_MP=1)
@@ -2883,7 +2884,11 @@ fn build_roster_family_body(family: u32, root_soid: u64) -> Option<Vec<u8>> {
 fn roster_cards_of(root_soid: u64) -> Option<Vec<(String, Vec<u8>)>> {
     match players::of_account(root_soid) {
         Some(owner) => players::run_as(Some(owner), player_store::roster_cards),
-        None => player_store::roster_cards(),
+        // A bot that plays along wears what the server's own player wears, under its own keys and name.
+        None => match bot_cards::bot_of(root_soid) {
+            Some(n) => players::run_as(Some(players::primary()), player_store::roster_cards).and_then(|c| bot_cards::cards(n, &c)),
+            None => player_store::roster_cards(),
+        },
     }
 }
 

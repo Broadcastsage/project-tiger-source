@@ -99,6 +99,24 @@ and the `crucible-bot-join` / `crucible-bot-report` control lines only do someth
 This is a lab tool: every bot lives inside your one client, so a match simulates a 6v6 rather than exercising
 Crucible matchmaking. Bots that join through `d1-mp`/shadnet matchmaking would test that, later.
 
+## Bots every player sees (`together.py`)
+
+The bots above live inside one client: nobody else sees them. `together.py N` makes them players of the fireteam's session instead:
+
+1. The activity host lists them as members of the activity (`fireteam-bots N` in its control file). They have the machine id of the console that
+   holds the session, so that console plays them; if another one takes over, its machine id goes in.
+2. That console puts them on the session's own player list with the game's "find or add player" (`together.c`). The game sends the list to the
+   others, and to whoever joins later, and every game makes the players itself.
+3. The responder answers for their accounts with the cards of the server's own player, under the bots' keys and the names "Bot 1", "Bot 2"
+   (`bot_cards.rs`), so that the others see a Guardian with gear.
+
+Run it on the PC of whoever holds the session (the first one in), in an activity, before the brains: `together.py 3`, then `brainsrun.py` as above.
+`together.py 0` takes them out, `together.py look` says who is on the list.
+
+**Offline only so far.** `tests/test_crucible_bots_together.py` runs the game's own session code on made-up sessions: after adding, removing and
+joining late every console has the same list, checksum included. Whether the bodies come by themselves, and how a second player sees them move,
+has not been tried in the game.
+
 ## Running it
 
 You need Python 3 with numpy, a client of the project and the local servers, set up as in `tools/ps4_setup/README.md`
