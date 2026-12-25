@@ -1618,15 +1618,22 @@ def _proc_responder(proc="/proc"):
     return False
 
 
+def _pgrep_responder():
+    """The same on macOS, which has no /proc: pgrep ends with 0 when it finds one and 1 when it does not."""
+    try:
+        code = subprocess.run(["pgrep", "-x", "d1-responder"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    except OSError:
+        return None
+    return {0: True, 1: False}.get(code)
+
+
 def responder_running():
     if HOSTED:  # no /proc scan: the host's alive file says it, and without one the set runs as long as this does
         TASKLIST_FAILED[0] = False
         alive = os.environ.get("D1_RESPONDER_ALIVE_FILE")
         return True if not alive else os.path.exists(alive)
     if os.name != "nt":
-        if not sys.platform.startswith("linux"):
-            return False
-        found = _proc_responder()
+        found = _proc_responder() if sys.platform.startswith("linux") else _pgrep_responder()
         TASKLIST_FAILED[0] = found is None  # the same rule as a failed tasklist: not knowing counts as running
         return bool(found)
     try:
