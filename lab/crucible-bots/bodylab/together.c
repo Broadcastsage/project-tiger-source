@@ -8,8 +8,10 @@
  * the same player, and whoever joins later as well.
  *
  * All a console's players sit in seat 0: the message has no room for more (a second seat does not come through it). The
- * list's checksum covers which player the seat names last, so that has to stay what the game wrote. The one place where
- * the game asks its own seat for "me" (the player's properties, 0xB74C0F) is answered by `mine` instead.
+ * seat names one of them, and this game asks it for "me" in some forty places (0xB25A80 every frame: whoever sits there and
+ * is somebody else is put out). So here it always names the player who sits here. The others fill the seat from the message
+ * with the last of the console's players, and the list's checksum covers it: `tell` has the seat say that while the message
+ * is made (0xB82FB0), and only then.
  *
  * Build 56578. gcc -O2 -fPIC -ffreestanding -fno-stack-protector -mno-red-zone -fcf-protection=none -c together.c
  */
@@ -68,8 +70,21 @@ static inline __attribute__((always_inline)) i32 mine(u64 list, i32 console)
     return -1;
 }
 
-/* Called in place of the game's own look at the seat (0xB74C0F): (its list, its console). */
-i32 my_player(u64 list, i32 console) { return mine(list, console); }
+/* Called in place of the game's own making of the message (0xB82FB0; it is `make`), with what it is given. */
+void tell(u64 list, u64 told, u64 known, u64 message, void (*make)(u64, u64, u64, u64))
+{
+    i32 console = AT(i32, list + ME), seat = 0;
+    int ours = console >= 0 && console < MOST;
+    if (ours) {
+        seat = AT(i32, list + SEAT + (u64)console * 0x168);
+        for (i32 i = 0; i < MOST; i++)
+            if (AT(u32, list + PLAYERS) >> i & 1 && AT(i32, entry(list, i) + E_CONSOLE) == console)
+                AT(i32, list + SEAT + (u64)console * 0x168) = i;
+    }
+    make(list, told, known, message);
+    if (ours)
+        AT(i32, list + SEAT + (u64)console * 0x168) = seat;
+}
 
 static i32 find(u64 list, u64 id)
 {
@@ -160,10 +175,7 @@ u32 together(u32 unused, struct order *o)
             list, i, AT(i32, me + E_UPDATE), -1, 0x1FF, properties, 0, 0xFFFFFFFF, last);
         o->at[n] = i;
     }
-    /* The seat names the last of this console's players, as it does in every game that is told the list from the start. */
-    for (i32 i = 0; i < MOST; i++)
-        if (AT(u32, list + PLAYERS) >> i & 1 && AT(i32, entry(list, i) + E_CONSOLE) == o->console)
-            AT(i32, list + SEAT + (u64)o->console * 0x168) = i;
+    AT(i32, list + SEAT + (u64)o->console * 0x168) = mine(list, o->console);
     /* Told of one who left, a game empties the seat; told the whole list, it fills it with the last one. So that all agree,
      * everybody gets the whole list after that. */
     for (int c = 0; gone && c < MOST; c++)

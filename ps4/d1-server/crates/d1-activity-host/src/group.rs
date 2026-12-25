@@ -345,6 +345,8 @@ pub struct Joined {
 #[derive(Debug, Default)]
 pub struct InstanceGroups {
     groups: HashMap<u64, InstanceGroup>,
+    /// How many bots play along ([`Self::set_bots`]).
+    bots: usize,
 }
 
 pub type SharedGroups = Arc<Mutex<InstanceGroups>>;
@@ -367,7 +369,8 @@ impl InstanceGroups {
         let props = join_request_image
             .get(RM::JOIN_REQUEST_PROPERTIES..RM::JOIN_REQUEST_PROPERTIES + RM::PROPERTIES_PREFIX_SIZE)
             .ok_or(GroupError::ShortJoinRequest(join_request_image.len()))?;
-        let g = self.groups.entry(host).or_default();
+        let bots = self.bots;
+        let g = self.groups.entry(host).or_insert_with(|| InstanceGroup { bots, ..Default::default() });
         let slot = match g.members.values().find(|m| m.conn == conn).map(|m| m.slot) {
             Some(s) => s,
             None => g
@@ -395,7 +398,8 @@ impl InstanceGroups {
     /// Hold a place for each of `peers` that has none. `fresh` (a new startup of `host`) first drops
     /// the places an earlier startup held.
     pub fn reserve(&mut self, host: u64, peers: &[Identity], fresh: bool) {
-        let g = self.groups.entry(host).or_default();
+        let bots = self.bots;
+        let g = self.groups.entry(host).or_insert_with(|| InstanceGroup { bots, ..Default::default() });
         if fresh {
             g.reserved.clear();
         }
@@ -447,12 +451,17 @@ impl InstanceGroups {
         }
     }
 
-    /// How many bots play along in `host` from now on. Returns whether that changed something.
-    pub fn set_bots(&mut self, host: u64, bots: usize) -> bool {
-        let Some(g) = self.groups.get_mut(&host).filter(|g| g.bots != bots) else { return false };
-        g.bots = bots;
-        g.generation += 1;
-        true
+    /// How many bots play along from now on, in every instance there is and every one that comes: a fireteam in the open world
+    /// is in several at once, and goes from one to the next. Returns whether that changed something.
+    pub fn set_bots(&mut self, bots: usize) -> bool {
+        self.bots = bots;
+        let mut changed = false;
+        for g in self.groups.values_mut().filter(|g| g.bots != bots) {
+            g.bots = bots;
+            g.generation += 1;
+            changed = true;
+        }
+        changed
     }
 
     /// The activity host moves the role (a migration it decided, e.g. the host's link degraded).
@@ -585,9 +594,9 @@ impl GroupLink {
         self.slot
     }
 
-    /// How many bots play along in this member's instance from now on ([`InstanceGroups::set_bots`]).
+    /// How many bots play along from now on ([`InstanceGroups::set_bots`]).
     pub fn set_bots(&self, bots: usize) -> bool {
-        self.host.is_some_and(|h| self.lock().set_bots(h, bots))
+        self.lock().set_bots(bots)
     }
 
     /// Rewrite a membership image with the whole instance.
@@ -742,7 +751,6 @@ mod tests {
         let groups = InstanceGroups::shared();
         let (mut a, mut b) = (GroupLink::new(groups.clone(), 1), GroupLink::new(groups, 2));
         let (ra, rb) = (join_request(HOST, 0xA1, 0xF1), join_request(HOST, 0xB2, 0xF1));
-        assert!(!a.set_bots(2), "not in an instance yet");
         a.join(1, &ra).unwrap();
         b.join(1, &rb).unwrap();
         let mut image = solo_image(&ra);
@@ -777,11 +785,12 @@ mod tests {
         for n in 0..19 {
             g.join(HOST, n, &join_request(HOST, 0x100 + n, 0xF1)).unwrap();
         }
-        assert!(g.set_bots(HOST, 6));
+        assert!(g.set_bots(6));
         assert_eq!(g.get(HOST).unwrap().bot_seats(), [(19, 0)]);
         g.join(HOST, 50, &join_request(HOST, 0x500, 0xF1)).unwrap();
         assert!(g.get(HOST).unwrap().bot_seats().is_empty());
-        assert!(!g.set_bots(HOST + 1, 1), "no such instance");
+        g.join(HOST + 1, 60, &join_request(HOST + 1, 0x600, 0xF2)).unwrap();
+        assert_eq!(g.get(HOST + 1).unwrap().bot_seats().len(), 6, "an instance that comes later has them too");
     }
 
     #[test]

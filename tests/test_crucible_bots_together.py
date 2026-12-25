@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'lab' / 'crucible-bots' / 'bodylab'))
@@ -50,28 +51,27 @@ class Pieces(unittest.TestCase):
             subprocess.run(['objcopy', '-O', 'binary', '-j', '.text', obj, out], check=True)
             self.assertEqual(Path(out).read_bytes(), together.CODE)
 
-    @unittest.skipUnless(NATIVE, 'needs Linux x86-64')
-    def test_the_seat_is_asked_for_the_player_who_sits_there(self):
-        """The cave, run: esi is the first of the console's players that is no bot, and the other registers keep their values."""
-        libc = C.CDLL(None)
-        libc.mmap.restype, libc.mmap.argtypes = C.c_void_p, [C.c_void_p, C.c_size_t, C.c_int, C.c_int, C.c_int, C.c_long]
-        code = libc.mmap(None, 0x2000, 7, 0x22, -1, 0)
-        session = C.create_string_buffer(0xA000)
-        at = C.addressof(session)
-        entry = lambda i: 0x620 + 0x1C5C + 0xE8 * i  # noqa: E731
-        struct.pack_into('<i', session, 0x632C, 1)
-        struct.pack_into('<I', session, 0x620 + 0x1C54, 0b1111)
-        for i, (who, console) in enumerate(((0x111, 0), (together.bot_ids(0)[0], 1), (0x222, 1), (together.bot_ids(1)[0], 1))):
-            struct.pack_into('<Qi', session, entry(i), who, console)
-        C.memmove(code, together.CODE, len(together.CODE))
-        cave = together.seat_cave(code)
-        C.memmove(code + 0x800, cave, len(cave))
-        # push rbx; mov rbx, rdi; eax, ecx, edx, edi, r8 = marks; call the cave; add them all up into rax with esi on top
-        marks = b'\x53\x48\x89\xfb' + b'\xb8\x01\0\0\0' + b'\xb9\x02\0\0\0' + b'\xba\x04\0\0\0' + b'\xbf\x08\0\0\0' + b'\x41\xb8\x10\0\0\0'
-        call = b'\x49\xbb' + struct.pack('<Q', code + 0x800) + b'\x41\xff\xd3'
-        add = b'\x48\x01\xc8\x48\x01\xd0\x48\x01\xf8\x4c\x01\xc0\xc1\xe6\x08\x01\xf0\x5b\xc3'
-        C.memmove(code + 0x1000, marks + call + add, len(marks + call + add))
-        self.assertEqual(C.CFUNCTYPE(C.c_uint32, C.c_uint64)(code + 0x1000)(at), 2 << 8 | 0x1F)
+    def test_the_calls_go_through_the_padding_to_our_code(self):
+        way = together.way(0x400000, 0x7000)
+        self.assertEqual((way[:2], way[10:12], way[20:]), (b'\x49\xb8', b'\x48\xb8', b'\xff\xe0'))
+        self.assertEqual((struct.unpack_from('<Q', way, 2)[0], struct.unpack_from('<Q', way, 12)[0]), (0x400000 + together.MAKE, 0x7000))
+        for site in together.SITES:
+            self.assertEqual(site + 5 + struct.unpack('<i', together.call_to(site, together.TRAMP)[1:])[0], together.TRAMP)
+
+    def test_the_server_has_the_order_before_the_game(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            control, naps = os.path.join(tmp, 'control'), []
+
+            def nap(seconds):
+                naps.append(seconds)
+                if len(naps) == 3:
+                    self.assertEqual(Path(control).read_text(encoding='utf-8'), 'fireteam-bots 2\n')
+                    os.remove(control)
+            with mock.patch.object(together.time, 'sleep', nap):
+                together.tell_host(control, 2)
+            self.assertEqual(len(naps), 4)
+            with mock.patch.object(together.time, 'sleep', lambda s: None), self.assertRaises(OSError):
+                together.tell_host(control, 2, wait=0)
 
 
 def play():
@@ -123,6 +123,10 @@ def play():
     for f in (0x34E3C0, 0x68570):
         gives(f, alloc(0x1000))
 
+    # Where the game says that the checksum is not the message's (0xB849E2: is that logged?), it says so to us.
+    wrong = alloc(64)
+    C.memmove(base + 0xB849E2, b'\x48\xb8' + struct.pack('<Q', wrong) + b'\xc6\x00\x01' + b'\x30\xc0', 15)
+
     def session(local, state):
         s = alloc(0xA000)
         m = s + 0x620
@@ -143,21 +147,33 @@ def play():
     def sent(host, known, to, wire):
         """The list goes to `to`, which has `known` of it (0: nothing); over the wire it is packed and unpacked. Do both have the same then?"""
         msg = alloc(0x4000)
-        call(0xB82FB0, host, host + 8, known, msg)
+        if code:
+            call(code + 0x800, host, host + 8, known, msg, absolute=True)
+        else:
+            call(0xB82FB0, host, host + 8, known, msg)
         if wire:
             stream, buf, out = alloc(0x100), alloc(0x4000), alloc(0x4000)
             call(0x72240, stream, buf, 0x3000), call(0x723B0, stream, 1), call(0xB368C0, stream, 0x3430, msg), call(0x72560, stream, 0)
             stream = alloc(0x100)
             put(stream + 0x14, '<i', 1), call(0x72240, stream, buf, 0x3000), call(0x72400, stream), call(0xB373B0, stream, 0x3430, out)
             msg = out
+        put(wrong, '<i', 0)
         call(0xB83C20, to, msg, 0)
-        return C.string_at(host + 8, 0x2E78) == C.string_at(to + 8, 0x2E78)
+        if get(wrong):
+            return 'checksum'
+        lists = [bytearray(C.string_at(m + 8, 0x2E78)) for m in (host, to)]
+        for one in lists:                           # whom the host's seat names is each game's own matter
+            one[SEAT:SEAT + 4] = bytes(4)
+        return lists[0] == lists[1]
 
+    SEAT, code = 0x18C - 8 + 0x168 * HOST, 0
     host, friend = session(HOST, 7), session(FRIEND, 5)
     add(host, HOST, 0x111), add(host, FRIEND, 0x222)
     print('friend joins', sent(host, 0, friend, False))
     world, code = alloc(0x100000), libc.mmap(None, 0x2000, 7, 0x22, -1, 0)
     C.memmove(code, together.CODE, len(together.CODE))
+    way = together.way(base, code)
+    C.memmove(code + 0x800, way, len(way))
     put(base + 0x2801518, '<Q', world), gives(0x75F130, host - 0x620)
 
     def ask(what, count):
@@ -175,7 +191,7 @@ def play():
         if whole:
             friend, known = session(FRIEND, 5), 0
         print('order', what, count, got['why'], len(got['bots']), 'friend', sent(host, known, friend, not whole), 'late', sent(host, 0, session(FRIEND, 5), False),
-              'me', call(code, host, HOST, absolute=True), 'players', bin(get(friend + 0x1C54)).count('1'))
+              'me', get(host + 0x18C + 0x168 * HOST), 'players', bin(get(friend + 0x1C54)).count('1'))
     put(host - 0x620 + 0x8C48, '<i', 5)
     print('not the host', ask(together.ADD, 2)['why'])
 
