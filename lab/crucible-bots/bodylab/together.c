@@ -57,7 +57,7 @@ struct order {
     struct { u64 player, account, character; } id[MOST];
 };
 
-static int is_bot(u64 id) { return (id & 0xFFFF) == 1 && id >= BOT_ID && id < BOT_ID + ((u64)MOST << 16); }
+static inline __attribute__((always_inline)) int is_bot(u64 id) { return (id & 0xFFFF) == 1 && id >= BOT_ID && id < BOT_ID + ((u64)MOST << 16); }
 
 static u64 entry(u64 list, i32 i) { return list + ENTRY + (u64)i * ENTRY_SIZE; }
 
@@ -85,6 +85,22 @@ void tell(u64 list, u64 told, u64 known, u64 message, void (*make)(u64, u64, u64
     make(list, told, known, message);
     if (ours)
         AT(i32, list + SEAT + (u64)console * 0x168) = seat;
+}
+
+/* Called in place of the game's own adding of a player to its world (0x90EE70; it is `real`), with the player's record.
+ * A bot has the machine id of this console, which is how the game knows its own player: it would give the bot the camera,
+ * the controls and a body of its own. So here, and only in this game, a bot is of some other machine. */
+i32 enter(u32 index, u8 *record, u32 update, i32 (*real)(u32, u8 *, u32))
+{
+    u8 other[0xE8] __attribute__((aligned(16)));
+    u64 id = AT(u64, record + 0x28);
+    if (!is_bot(id))
+        return real(index, record, update);
+    for (int k = 0; k < 0xE8; k++)
+        other[k] = AT(u8, record + k);
+    other[0x13] ^= 0x40;
+    other[0x12] ^= (u8)(id >> 16);
+    return real(index, other, update);
 }
 
 static i32 find(u64 list, u64 id)

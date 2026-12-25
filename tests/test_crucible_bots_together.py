@@ -52,9 +52,10 @@ class Pieces(unittest.TestCase):
             self.assertEqual(Path(out).read_bytes(), together.CODE)
 
     def test_the_calls_go_through_the_padding_to_our_code(self):
-        way = together.way(0x400000, 0x7000)
-        self.assertEqual((way[:2], way[10:12], way[20:]), (b'\x49\xb8', b'\x48\xb8', b'\xff\xe0'))
-        self.assertEqual((struct.unpack_from('<Q', way, 2)[0], struct.unpack_from('<Q', way, 12)[0]), (0x400000 + together.MAKE, 0x7000))
+        for fifth, move in ((True, b'\x49\xb8'), (False, b'\x48\xb9')):
+            way = together.way(0x7000, 0x8000, fifth)
+            self.assertEqual((way[:2], way[10:12], way[20:]), (move, b'\x48\xb8', b'\xff\xe0'))
+            self.assertEqual((struct.unpack_from('<Q', way, 2)[0], struct.unpack_from('<Q', way, 12)[0]), (0x8000, 0x7000))
         for site in together.SITES:
             self.assertEqual(site + 5 + struct.unpack('<i', together.call_to(site, together.TRAMP)[1:])[0], together.TRAMP)
 
@@ -72,6 +73,27 @@ class Pieces(unittest.TestCase):
             self.assertEqual(len(naps), 4)
             with mock.patch.object(together.time, 'sleep', lambda s: None), self.assertRaises(OSError):
                 together.tell_host(control, 2, wait=0)
+
+
+    @unittest.skipUnless(NATIVE, 'needs Linux x86-64')
+    def test_a_bot_is_of_another_machine_in_the_game_that_plays_it(self):
+        libc = C.CDLL(None)
+        libc.mmap.restype, libc.mmap.argtypes = C.c_void_p, [C.c_void_p, C.c_size_t, C.c_int, C.c_int, C.c_int, C.c_long]
+        code = libc.mmap(None, 0x2000, 7, 0x22, -1, 0)
+        C.memmove(code, together.CODE, len(together.CODE))
+        seen = []
+        kind = C.CFUNCTYPE(C.c_int, C.c_uint, C.c_void_p, C.c_uint)
+        real = kind(lambda index, record, update: seen.append((index, C.string_at(record, 0xE8), update)) or 7)
+        enter = C.CFUNCTYPE(C.c_int, C.c_uint, C.c_void_p, C.c_uint, kind)(code + together.ENTER)
+        for who in (0x111, together.bot_ids(0)[0], together.bot_ids(1)[0]):
+            record = C.create_string_buffer(bytes(range(0x28)) + struct.pack('<Q', who) + bytes(range(0xB8)), 0xE8)
+            was = record.raw
+            self.assertEqual(enter(3, C.addressof(record), 1, real), 7)
+            self.assertEqual(record.raw, was, "the game's own record stays")
+        (_, me, _), (_, one, _), (index, two, update) = seen
+        self.assertEqual((index, update, me[0x0C:0x14]), (3, 1, bytes(range(0x0C, 0x14))))
+        self.assertEqual(len({me[0x0C:0x14], one[0x0C:0x14], two[0x0C:0x14]}), 3)
+        self.assertEqual((one[:0x12], one[0x14:0x28]), (me[:0x12], me[0x14:0x28]))
 
 
 def play():
@@ -172,7 +194,7 @@ def play():
     print('friend joins', sent(host, 0, friend, False))
     world, code = alloc(0x100000), libc.mmap(None, 0x2000, 7, 0x22, -1, 0)
     C.memmove(code, together.CODE, len(together.CODE))
-    way = together.way(base, code)
+    way = together.way(code, base + together.MAKE, True)
     C.memmove(code + 0x800, way, len(way))
     put(base + 0x2801518, '<Q', world), gives(0x75F130, host - 0x620)
 

@@ -204,12 +204,12 @@ impl InstanceGroup {
     }
 
     /// Where the bots sit: `(slot, bot)`, from the last slot down. A client takes the first member with its own machine id for
-    /// itself (`0x29FE70`), and a bot has the machine id of the console that plays it, so a bot never sits before a player.
+    /// itself (`0x29FE70`) and looks no player up in the last of the 20 places (`0x2A54D0`: 0 to 18), and a bot has the machine id of the console that plays it, so a bot never sits before a player.
     /// None while no console holds the simulation, and none in place of a player who joins or a held place.
     fn bot_seats(&self) -> Vec<(usize, usize)> {
         let Some(lead) = self.physics_host.filter(|s| self.members.contains_key(s)) else { return Vec::new() };
         let last = self.members.keys().chain(self.reserved.keys()).max().copied().unwrap_or(lead);
-        (last + 1..MEMBER_CAPACITY).rev().take(self.bots).enumerate().map(|(n, slot)| (slot, n)).collect()
+        (last + 1..MEMBERS_LOOKED_AT).rev().take(self.bots).enumerate().map(|(n, slot)| (slot, n)).collect()
     }
 
     fn elect_earliest(&mut self) -> Migration {
@@ -340,6 +340,9 @@ pub struct Joined {
     /// Set when this join elected a physics host (the instance was empty).
     pub migration: Option<Migration>,
 }
+
+/// How many places of the list a client looks through for a player ([`InstanceGroup::bot_seats`]).
+const MEMBERS_LOOKED_AT: usize = 19;
 
 /// Every shared instance, by activity host id.
 #[derive(Debug, Default)]
@@ -759,11 +762,11 @@ mod tests {
         assert!(a.set_bots(2) && !a.set_bots(2));
         assert!(b.take_changed(), "the others are told");
         assert!(a.compose(&mut image));
-        assert_eq!(mask(&image, RM::OCCUPANCY_MASK), 1 << 19 | 1 << 18 | 0b11);
-        assert_eq!(mask(&image, RM::SIMULATION_OCCUPANCY_MASK), 1 << 19 | 1 << 18 | 0b11);
+        assert_eq!(mask(&image, RM::OCCUPANCY_MASK), 1 << 18 | 1 << 17 | 0b11);
+        assert_eq!(mask(&image, RM::SIMULATION_OCCUPANCY_MASK), 1 << 18 | 1 << 17 | 0b11);
         let member = |image: &[u8], s: usize| image[RM::MEMBERS + s * RM::MEMBER_STRIDE..][..RM::MEMBER_STRIDE].to_vec();
         assert_eq!((member(&image, 0), member(&image, 1)), (member(&before, 0), member(&before, 1)), "the players are listed as before");
-        for (slot, n) in [(19, 0), (18, 1)] {
+        for (slot, n) in [(18, 0), (17, 1)] {
             let (m, lead) = (member(&image, slot), member(&image, 0));
             assert_eq!(m[..8], lead[..8], "the machine of the console that plays it");
             for (k, id) in bot_ids(n).into_iter().enumerate() {
@@ -774,7 +777,7 @@ mod tests {
         assert_eq!(a.fireteam_size(), 2, "a bot is nobody who could launch something or be waited for");
         drop(a);
         assert!(b.compose(&mut image));
-        assert_eq!(member(&image, 19)[..8], member(&image, 1)[..8], "the new host's game plays them");
+        assert_eq!(member(&image, 18)[..8], member(&image, 1)[..8], "the new host's game plays them");
         assert!(b.set_bots(0) && b.compose(&mut image));
         assert_eq!(mask(&image, RM::OCCUPANCY_MASK), 0b10);
     }
@@ -782,11 +785,11 @@ mod tests {
     #[test]
     fn a_bot_gives_its_seat_to_a_player() {
         let mut g = InstanceGroups::default();
-        for n in 0..19 {
+        for n in 0..18 {
             g.join(HOST, n, &join_request(HOST, 0x100 + n, 0xF1)).unwrap();
         }
         assert!(g.set_bots(6));
-        assert_eq!(g.get(HOST).unwrap().bot_seats(), [(19, 0)]);
+        assert_eq!(g.get(HOST).unwrap().bot_seats(), [(18, 0)]);
         g.join(HOST, 50, &join_request(HOST, 0x500, 0xF1)).unwrap();
         assert!(g.get(HOST).unwrap().bot_seats().is_empty());
         g.join(HOST + 1, 60, &join_request(HOST + 1, 0x600, 0xF2)).unwrap();
