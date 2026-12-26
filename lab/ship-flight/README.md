@@ -5,7 +5,7 @@
 Fly your ship over a patrol. Take out your Ghost, **hold crouch**, and you are in the air. Look where you want to go and push the stick. **Hold crouch
 again** and you are on the ground near where you were.
 
-> **Early: nobody has flown with it yet.** What it does is tested against a made-up world; what is open is listed under "Not seen in the game yet".
+> **Early.** You can fly, but **you do not see a ship yet** ("Seen in the game").
 
 ## Start
 
@@ -52,10 +52,18 @@ Where the game does not make it you fly without seeing a ship.
 
 `src/build.sh` makes `src/ship.hex` from `src/ship.c`.
 
+## Seen in the game
+
+In a patrol of the Cosmodrome (56578, emulator 0.1.38, Windows, keyboard): it goes in, shows its line with the Ghost out, takes off and flies.
+
+- **There is no ship to see.** The ship object's definition and the ship's own look are not loaded in a patrol, so the game makes none. The code that
+  makes, moves and removes one has only run in the tests.
+- Crouch puts the Ghost away, and the action the game sends leaves crouch out while he is there: the press is read from the list of controls.
+- Leaving the play area brings the game's own "Turn back" warning, and staying there ends as it does on foot.
+
 ## Not seen in the game yet
 
-- Seen in a patrol (emulator, Windows): it goes in, knows the patrol, and the record shows the Ghost coming out and going away.
-- The flight itself. First of all: whether the game makes the ship object in a patrol, and how it looks in front of you.
-- Your own Guardian stays visible to others, and they do not see your ship.
-- Areas load as you come near; how that keeps up with 40 metres a second is open. So is what the game does with you in its out-of-bounds areas.
-- It starts with a hold of crouch because that bit of the action is known. A button of its own in the Ghost's menu, drawn by the game, is not possible this way: the line of text stands in for it.
+- Landing with the button. Flying with a controller, on Linux, and in the native client.
+- Your own Guardian stays visible to others, and they would not see your ship.
+- How the areas keep up with 40 metres a second.
+- A button of its own in the Ghost's menu, drawn by the game, is not possible this way: the line of text stands in for it.

@@ -38,7 +38,7 @@ def load():
 sf = load()
 RUNS = sys.platform == 'linux' and platform.machine() == 'x86_64'       # the game's code calls the way Linux does
 CROUCH, JUMP = 1, 0x10
-UNIT, BODY, SHIP, OWN = 0x20001, 0x20002, 0x20003, 0x1FFAC02E
+UNIT, BODY, SHIP, OWN = 0x20001, 0x20002, 0x5BFB8002, 0x1FFAC02E
 
 
 @unittest.skipUnless(RUNS, 'runs the lines themselves: x86-64 Linux only')
@@ -64,7 +64,8 @@ class InAWorld(unittest.TestCase):
         self.put(0x26897F0 + 8, 'Q', b + self.table); self.put(0x26897F0 + 0x10, 'I', 32); self.put(0x26897F0 + 0x28, 'i', -1)
         self.put(0x2692228, 'Q', b + self.transforms); self.put(0x2692230, 'I', 0x100)
         self.put(0x2647B88, 'Q', b + self.handles); self.put(0x273EA80, 'Q', b + pool); self.put(pool + 8, 'Q', b + self.player)
-        self.unit, self.body = self.thing(UNIT, 1), self.thing(BODY, 1)
+        self.unit, self.body = self.thing(UNIT, 0x5BFB8001), self.thing(BODY, 0x5BFB8001)
+        self.put(self.transforms + 0x100 + 0xC, 'I', 0x5BFB8001)
         self.put(self.player + 0x644, 'I', UNIT); self.put(self.handles + 4, 'I', BODY)
         self.put(self.body + 0x180, 'Q', b + self.entities); self.put(self.body + 0x188, 'i', 1); self.put(self.body + 0x1F4, 'I', 0x1007)
         self.put(self.entities + 0x20, 'Q', b + self.rigid)
@@ -287,7 +288,7 @@ class InAWorld(unittest.TestCase):
 
     def ship(self, gives=SHIP):
         desc, self.made, self.gone, self.dressed = self.room(0x100), [], [], []
-        obj = self.thing(SHIP, 2)
+        self.put(self.transforms + 0x200 + 0xC, 'I', SHIP)
         self.function(0x308CA0, ctypes.c_uint8, [ctypes.c_uint64, ctypes.c_uint32], lambda d, tag: int(tag == 0x80ABCDEF))
         self.function(0x100FD30, ctypes.c_uint64, [ctypes.c_uint64], lambda d: self.base + desc)
         self.function(0x308960, None, [ctypes.c_uint64, ctypes.c_uint64], lambda p, w: None)
@@ -296,7 +297,6 @@ class InAWorld(unittest.TestCase):
         self.function(0x32E340, None, [ctypes.c_uint32], self.gone.append)
         self.put(0x26AFEF0, 'Q', self.base + self.room(0x40))
         self.put(self.block + 0x40, 'I', 0x80ABCDEF)
-        return obj
 
     def test_the_ship_is_made_moves_along_and_goes_away(self):
         self.ship()

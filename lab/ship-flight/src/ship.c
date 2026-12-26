@@ -88,11 +88,13 @@ static int down(u8 *base, u32 flags, u32 button)
     return (flags & button) != 0 || AT(const u16, c) != 0 || c[2] != 0;
 }
 
-static u8 *transform(u8 *base, u8 *o)
+/* What stands in the world: its place, by the handle the makers of things give back (0x32DBF0); 0 when that one is gone. */
+static u8 *standing(u8 *base, u32 h)
 {
-    u8 *all = AT(u8 *, base + 0x2692228);
-    u32 th = AT(u32, o + 0x2C);
-    return all && th != NONE ? all + (u64)(th & 0x1FFF) * AT(u32, base + 0x2692230) : 0;
+    u8 *all = AT(u8 *, base + 0x2692228), *t;
+    if (!all || h == 0 || h == NONE) return 0;
+    t = all + (u64)(h & 0x1FFF) * AT(u32, base + 0x2692230);
+    return AT(u32, t + 0xC) == h ? t : 0;
 }
 
 /* Is there something on the way from a to b? Then where, and which way it faces. */
@@ -193,7 +195,7 @@ static u32 make(struct block *b, u8 *base, u8 *unit, const float *rot, const flo
 
 static void unmake(struct block *b, u8 *base)
 {
-    if (b->ship && object(base, b->ship)) ((void (*)(u32))(base + 0x32E340))(b->ship);
+    if (standing(base, b->ship)) ((void (*)(u32))(base + 0x32E340))(b->ship);
     b->ship = 0;
 }
 
@@ -205,7 +207,7 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
     if (b->beat) { b->beat = 0; b->idle = 0; } else if (b->idle < QUIET) b->idle++;
     if (!pool || !(player = AT(u8 *, pool + 8))) goto nobody;
     uh = AT(u32, player + 0x644);
-    if (!(unit = object(base, uh)) || !(T = transform(base, unit)) || !(bodies = AT(u8 *, base + 0x2647B88))) goto nobody;
+    if (!(unit = object(base, uh)) || !(T = standing(base, AT(u32, unit + 0x2C))) || !(bodies = AT(u8 *, base + 0x2647B88))) goto nobody;
     th = AT(u32, unit + 0x2C);
     if (!(pe = object(base, AT(u32, bodies + (u64)(th & 0x1FFF) * 4))) || AT(u32, pe + 0x2C) != th || pe[0x220]) goto nobody;
     ents = AT(u8 *, pe + 0x180); idx = AT(i32, pe + 0x1F0);
@@ -270,11 +272,11 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
             go(b, base, ignore, step);
         }
         if (b->ship_def && b->ship != NONE) {
-            float rot[4], pos[4], eye[3] = {b->at[0], b->at[1], b->at[2] + 1.6f}; u8 *o, *S;
+            float rot[4], pos[4], eye[3] = {b->at[0], b->at[1], b->at[2] + 1.6f}; u8 *S;
             place(b, eye, look, rot, pos);
             if (!b->ship) b->ship = make(b, base, unit, rot, pos);
-            else if (!(o = object(base, b->ship))) b->ship = 0;          /* the game took it away (another area): a new one with the next tick */
-            else if ((S = transform(base, o))) for (int i = 0; i < 4; i++) {
+            else if (!(S = standing(base, b->ship))) b->ship = 0;          /* the game took it away (another area): a new one with the next tick */
+            else for (int i = 0; i < 4; i++) {
                 if (i < 3) AT(float, S + 0xC0 + 4 * i) = AT(float, S + 0xE0 + 4 * i) = pos[i];
                 AT(float, S + 0xB0 + 4 * i) = AT(float, S + 0xD0 + 4 * i) = rot[i];
             }
