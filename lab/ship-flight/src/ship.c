@@ -33,6 +33,8 @@ struct block {
     u32 saw, controls;         /* A0 out: every action flag and every control (a bit each) seen since the Ghost came out, for finding out what gets through */
     u32 begun, since;          /* A8 this press began with the Ghost out; ticks since the Ghost was out */
     u32 place, spared;         /* B0 his place in the world; B4 out: how many kill zones let him pass while he flew */
+    u32 calmed;                /* B8 out: ticks on which the "Turn back" countdown was running or about to, and was put back */
+    u32 lived, killer;         /* BC out: how many times the world's own sudden death (0x2400E0) let him live; C0: from where in the game the last one came */
 };
 enum { NOBODY, FOOT, GHOST, FLY, OTHER };
 
@@ -67,18 +69,37 @@ static inline u8 *object(u8 *base, u32 h)
     return o && AT(u32, o + 0x24) == h ? o : 0;
 }
 
-/* What the game keeps of the Guardian's own (his Ghost, his vehicle ...) is another record than the object that stands in the world: the
- * player's +0x2708 names it, and it lies in the pools at 0x1A238A0, found the way 0x742820 and 0x7420F0 do it. */
-static u8 *character(u8 *base, u8 *player)
+/* A record in the pools at 0x1A238A0, found the way 0x742820 and 0x7420F0 do it. */
+static u8 *record(u8 *base, u32 h)
 {
-    u32 h = AT(u32, player + 0x2708), n = (u32)((i32)h >> 13);
+    u32 n = (u32)((i32)h >> 13);
     u8 *pools, *pool, *o;
     if (h == 0 || h == NONE || !(pools = AT(u8 *, base + 0x1A238A0)) || !(pools = AT(u8 *, pools))) return 0;
     pool = pools + (u64)(((n >> 18) | 0x3FF) & n) * 64;
     if (!(o = AT(u8 *, pool + 0x10))) return 0;
     o += (u64)(h & 0x1FFF) * AT(u32, pool + 0x30);
-    o -= (u64)(i64)AT(i32, pool + 0x34) & AT(u64, o + 8);
-    return AT(u32, o + 0x24) == h ? o : 0;
+    return o - ((u64)(i64)AT(i32, pool + 0x34) & AT(u64, o + 8));
+}
+
+/* What the game keeps of the Guardian's own (his Ghost, his vehicle ...) is another record than the object that stands in the world: the
+ * player's +0x2708 names it. */
+static u8 *character(u8 *base, u8 *player)
+{
+    u32 h = AT(u32, player + 0x2708);
+    u8 *o = record(base, h);
+    return o && AT(u32, o + 0x24) == h ? o : 0;
+}
+
+/* "Turn back": a record on the Guardian counts (0x230650) while he is in a zone that says so (+0xAF), or has for some ticks (+0xAC) been outside
+ * all the volumes one may play in; at the end of the count (+0x54 of +0xA8 ticks) the game kills him. In flight it never gets that far. What
+ * is already counted goes down to its last tick and no further: with that one the game takes its warning off the screen itself. */
+static void calm(struct block *b, u8 *base)
+{
+    u8 *r = record(base, ((u32 (*)(u32))(base + 0x100E2E0))(b->place));
+    if (!r || AT(u32, r + 0x2C) != b->place) return;
+    if (r[0xAF] || AT(i32, r + 0x54) > 0) b->calmed++;
+    r[0xAF] = 0; AT(u16, r + 0xAC) = 0;
+    if (AT(i32, r + 0x54) > 1) AT(i32, r + 0x54) = 1;
 }
 
 /* Is it pressed? From the action, or from the list of controls: the action may leave a button out
@@ -266,6 +287,7 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
             goto put;
         }
     fly:
+        calm(b, base);
         {
             float flat = root(look[0] * look[0] + look[1] * look[1]), want[3], step[3], most = b->speed > 0 && b->speed < 20 ? b->speed : 0;
             float ease = b->turn > 0 && b->turn <= 1 ? b->turn : 1, n;
@@ -313,6 +335,15 @@ __attribute__((used, noinline)) int passes(struct block *b, u8 *base, u32 who)
     return 1;
 }
 
+/* "Kill what stands at `who`", the way the world does it (0x2400E0 with 1): at the end of "Turn back", and at once (0x230814) where the edge of the
+ * play area pushes harder than anybody could stand. Not him, in flight. Weapons and enemies do not come this way. */
+__attribute__((used, noinline)) int lives(struct block *b, u8 *base, u32 who, u8 *from)
+{
+    if (b->state != FLY || who != b->place) return 0;
+    b->lived++; b->killer = (u32)(from - base);
+    return 1;
+}
+
 /* The entry the game's call lands on: everything the call carries is kept, then the call goes on to where it went before. */
 __asm__(
     ".section .text.entry,\"ax\"\n"
@@ -331,9 +362,13 @@ __asm__(
     "  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rcx\n  pop %rdx\n  pop %rsi\n  pop %rdi\n  pop %rax\n  pop %rbp\n"
     "  jmp *the_next(%rip)\n"
     "  .balign 8\nthe_block: .quad 0x1111111111111111\nthe_base:  .quad 0x2222222222222222\nthe_next:  .quad 0x3333333333333333\n"
-    "the_rest:  .quad 0x4444444444444444\n.quad guard-entry\n"
+    "the_rest:  .quad 0x4444444444444444\n.quad guard-entry\n.quad death-entry\n"
     /* 0x113B10 jumps here instead of doing its first three instructions */
     "guard:\n  push %rdi\n  push %rsi\n  sub $8,%rsp\n  mov %esi,%edx\n  mov the_block(%rip),%rdi\n  mov the_base(%rip),%rsi\n  call passes\n"
     "  add $8,%rsp\n  pop %rsi\n  pop %rdi\n  test %eax,%eax\n  je 1f\n  mov $1,%al\n  ret\n"
     "1:  push %rbp\n  mov %rsp,%rbp\n  push %r15\n  jmp *the_rest(%rip)\n"
+    /* and 0x2400E0 here, instead of its first three */
+    "death:\n  cmp $1,%esi\n  jne 2f\n  push %rdi\n  push %rsi\n  mov 16(%rsp),%rcx\n  sub $8,%rsp\n  mov %edi,%edx\n  mov the_block(%rip),%rdi\n"
+    "  mov the_base(%rip),%rsi\n  call lives\n  add $8,%rsp\n  pop %rsi\n  pop %rdi\n  test %eax,%eax\n  je 2f\n  ret\n"
+    "2:  mov %esi,%edx\n  mov %edi,%ecx\n  mov the_base(%rip),%r11\n  lea 0x264C798(%r11),%rax\n  add $0x2400EB,%r11\n  jmp *%r11\n"
 );

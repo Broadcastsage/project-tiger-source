@@ -24,7 +24,9 @@ import worlds  # noqa: E402
 
 SITE, TARGET, THUNK = guest.SITE, 0x914A80, guest.SHIP_THUNK
 ZONE, ZONE_START = 0x113B10, bytes.fromhex('554889e54157')      # "has come into a kill zone", and its first three instructions
-ZONE_THUNK = THUNK + 0x10
+DEATH, DEATH_START = 0x2400E0, bytes.fromhex('89f289f9488d05adc64002')      # "kill what stands at ...", the way the world does it
+# where the game asks src/ship.c first: the place, what stands there, the jump in the free tail, which of the ways in the lines' own list
+ASKS = ((ZONE, ZONE_START, THUNK + 0x10, 0), (DEATH, DEATH_START, THUNK + 0x20, 1))
 JUMP = b'\xff\x25\0\0\0\0'                      # jmp [rip+0], the address behind it
 MAGIC = b'D1SHIPFL'
 NOBODY, FOOT, GHOST, FLY, OTHER = range(5)
@@ -101,17 +103,20 @@ class Flight:
         self.zones(True)
 
     def zones(self, on):
-        """Kill zones ask first (src/ship.c, passes), or no longer."""
-        p, at = self.p, self.base + ZONE
-        ours = b'\xe9' + struct.pack('<i', ZONE_THUNK - (ZONE + 5)) + b'\x90'
-        now, there = p.read(at, len(ours)), p.read(self.base + ZONE_THUNK, 14)
-        if now not in (ours, ZONE_START) or any(there) and there[:6] != JUMP:
-            raise Problem('the game\'s kill zones do not look the way build 56578 has them')
-        if on:
-            guard = struct.unpack_from('<Q', CODE, SLOTS[3] + 8)[0]
-            p.patch(self.base + ZONE_THUNK, JUMP + struct.pack('<Q', self.code + guard))
-        if now != (ours if on else ZONE_START):
-            p.patch(at, ours if on else ZONE_START)
+        """Kill zones and the world's own sudden death ask first (src/ship.c, passes and lives), or no longer."""
+        p, todo = self.p, []
+        for site, start, thunk, way in ASKS:
+            ours = (b'\xe9' + struct.pack('<i', thunk - (site + 5))).ljust(len(start), b'\x90')
+            now, there = p.read(self.base + site, len(start)), p.read(self.base + thunk, 14)
+            if now not in (ours, start) or any(there) and there[:6] != JUMP:
+                raise Problem('the game\'s kill zones do not look the way build 56578 has them')
+            todo.append((site, thunk, way, now, ours if on else start))
+        for site, thunk, way, now, then in todo:
+            if on:
+                guard = struct.unpack_from('<Q', CODE, SLOTS[3] + 8 + 8 * way)[0]
+                p.patch(self.base + thunk, JUMP + struct.pack('<Q', self.code + guard))
+            if now != then:
+                p.patch(self.base + site, then)
 
     def left_behind(self, code, wait=15.0):
         """Another version of these lines hangs in the game. Once its program is gone (its window was closed), where its call went on to."""
@@ -144,11 +149,12 @@ class Flight:
         self.put(0x38, 'I', 1)
 
     def seen(self):
-        b = self.p.read(self.block, 0xB8)
+        b = self.p.read(self.block, 0xC4)
         ticks, state = struct.unpack_from('<2I', b, 8)
         ship, flights, refused = struct.unpack_from('<3I', b, 0x44)
         return {'ticks': ticks, 'state': state, 'ship': ship, 'flights': flights, 'refused': refused, 'flags': struct.unpack_from('<I', b, 0x90)[0],
-                'held': struct.unpack_from('<I', b, 0x1C)[0], 'saw': struct.unpack_from('<2I', b, 0xA0), 'spared': struct.unpack_from('<I', b, 0xB4)[0]}
+                'held': struct.unpack_from('<I', b, 0x1C)[0], 'saw': struct.unpack_from('<2I', b, 0xA0), 'spared': struct.unpack_from('<I', b, 0xB4)[0],
+                'calmed': struct.unpack_from('<I', b, 0xB8)[0], 'lived': struct.unpack_from('<2I', b, 0xBC)}
 
     def remove(self, wait=2.0):
         """Land, then take the lines off the call. They stay behind unused: a tick may just be in them."""
@@ -247,9 +253,9 @@ def run(client, s, say):
             key = bool(text and os.name == 'nt' and text.in_front(p.pid) and text.pressed(KEYS[s['button']]))
             flight.put(0x9C, 'I', int(key))
             now = flight.seen()
-            what = (now['state'], allowed, key, now['held'] > 0, now['flights'], now['refused'], hex(now['ship']), now['spared'], [hex(v) for v in now['saw']])
+            what = (now['state'], allowed, key, now['held'] > 0, now['flights'], now['refused'], hex(now['ship']), now['spared'], now['calmed'] > 0, (now['lived'][0] > 0, hex(now['lived'][1])), [hex(v) for v in now['saw']])
             if what != noted:
-                note(f'state {what[0]} allowed {what[1]} key {what[2]} held {what[3]} flights {what[4]} refused {what[5]} ship {what[6]} spared {what[7]} saw {what[8]}')
+                note(f'state {what[0]} allowed {what[1]} key {what[2]} held {what[3]} flights {what[4]} refused {what[5]} ship {what[6]} spared {what[7]} turn back held off {what[8]} sudden death {what[9]} saw {what[10]}')
                 noted = what
             if last == NOBODY and now['state'] != NOBODY:             # back in a world: how fast the game runs now
                 flight.set(s, measure(flight) or ticks)

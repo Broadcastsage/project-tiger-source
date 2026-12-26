@@ -38,7 +38,7 @@ def load():
 sf = load()
 RUNS = sys.platform == 'linux' and platform.machine() == 'x86_64'       # the game's code calls the way Linux does
 CROUCH, JUMP = 1, 0x10
-UNIT, BODY, SHIP, OWN = 0x20001, 0x20002, 0x5BFB8002, 0x1FFAC02E
+UNIT, BODY, SHIP, OWN, COUNT = 0x20001, 0x20002, 0x5BFB8002, 0x1FFAC02E, 0x6003
 
 
 @unittest.skipUnless(RUNS, 'runs the lines themselves: x86-64 Linux only')
@@ -66,6 +66,14 @@ class InAWorld(unittest.TestCase):
         self.function(0x1100, ctypes.c_uint8, [ctypes.c_uint64, ctypes.c_uint32], lambda zone, who: self.entered.append((zone, who)) or 0)
         # what comes after the first three instructions: put the registers back and go to the function above
         self.mem[sf.ZONE + 6:sf.ZONE + 6 + 17] = bytes.fromhex('415f5d') + sf.JUMP + struct.pack('<Q', b + 0x1100)
+        self.count = self.room(0x100)                           # his record of "Turn back"
+        self.put(self.count + 0x2C, 'I', 0x5BFB8001); self.put(self.count + 0xA8, 'i', 300)
+        self.counts = COUNT
+        self.function(0x100E2E0, ctypes.c_uint32, [ctypes.c_uint32], lambda place: self.counts if place == 0x5BFB8001 else sf.NONE)
+        self.mem[sf.DEATH:sf.DEATH + 11] = sf.DEATH_START          # it goes on with who in ecx, how in edx, and the address its third instruction makes
+        self.mem[sf.DEATH + 11:sf.DEATH + 11 + 20] = bytes.fromhex('4889c789ce') + sf.JUMP + struct.pack('<Q', b + 0x1200) + b'\xcc'
+        self.killed = []
+        self.function(0x1200, None, [ctypes.c_uint64, ctypes.c_uint32, ctypes.c_uint32], lambda way, who, how: self.killed.append((way - self.base, who, how)))
         # one player with a unit, its transform and its body
         self.table, self.transforms, pool, self.player = self.room(0x20 * 8), self.room(0x100 * 8), self.room(0x20), self.room(0x2AF0)
         self.handles, self.entities, self.rigid, self.update = self.room(0x40), self.room(0x80), self.room(0x300), self.room(0x100)
@@ -83,6 +91,8 @@ class InAWorld(unittest.TestCase):
         pool = pools + 0x40 * 0x3D6
         self.put(pool + 0x10, 'Q', b + self.own - 0x2E * 0x1500); self.put(pool + 0x30, 'I', 0x1500); self.put(pool + 0x34, 'i', 0)
         self.put(self.own + 0x24, 'I', OWN)
+        pool = pools + 0x40 * (COUNT >> 13)
+        self.put(pool + 0x10, 'Q', b + self.count - (COUNT & 0x1FFF) * 0x100); self.put(pool + 0x30, 'I', 0x100); self.put(pool + 0x34, 'i', 0)
         self.put(self.own + 0x140C, 'I', sf.NONE)
         self.stand(0, 0, 0)
         self.look(1, 0, 0)
@@ -269,6 +279,42 @@ class InAWorld(unittest.TestCase):
         self.flight.zones(False)
         self.assertEqual(self.mem[sf.ZONE:sf.ZONE + 6], sf.ZONE_START)
 
+    def test_turn_back_does_not_count_in_flight(self):
+        def outside(counted):
+            self.put(self.count + 0x54, 'i', counted); self.put(self.count + 0xAC, 'h', 40); self.mem[self.count + 0xAF] = 1
+        now = lambda: (self.get(self.count + 0x54, 'i')[0], self.get(self.count + 0xAC, 'h')[0], self.mem[self.count + 0xAF])
+        outside(120)
+        self.run_()
+        self.assertEqual(now(), (120, 40, 1), 'on foot the game counts')
+        self.start()
+        self.assertEqual(now(), (1, 0, 0), 'the last tick is left for the game, which takes the warning away with it')
+        self.assertGreater(self.flight.seen()['calmed'], 0)
+        self.put(self.count + 0x54, 'i', 0)
+        before = self.run_()['calmed']
+        self.assertEqual((now(), self.run_()['calmed']), ((0, 0, 0), before))
+        self.put(self.count + 0x2C, 'I', 0x5BFB8007)
+        outside(120)
+        self.run_()
+        self.assertEqual(now(), (120, 40, 1), 'the record of somebody else is left alone')
+        self.counts = sf.NONE
+        self.assertEqual(self.run_()['state'], sf.FLY, 'no record, no harm')
+
+    def test_the_worlds_sudden_death_spares_him_in_flight_only(self):
+        def kill(who, how=1):
+            self.killed.clear()
+            ctypes.CFUNCTYPE(None, ctypes.c_uint32, ctypes.c_uint32)(self.base + sf.DEATH)(who, how)
+            return self.killed == [(0x264C798, who, how)]
+        self.run_()
+        self.assertTrue(kill(0x5BFB8001), 'on foot')
+        self.start()
+        self.assertFalse(kill(0x5BFB8001))
+        self.assertEqual((self.killed, self.flight.seen()['lived'][0]), ([], 1))
+        self.assertTrue(kill(0x5BFB8007), 'somebody else')
+        self.assertTrue(kill(0x5BFB8001, 0), 'taken out of the world, not killed')
+        self.flight.zones(False)
+        self.assertEqual(self.mem[sf.DEATH:sf.DEATH + 11], sf.DEATH_START)
+        self.assertTrue(kill(0x5BFB8001))
+
     def test_it_does_not_land_where_he_would_die(self):
         self.start()
         self.run_(20)
@@ -380,6 +426,7 @@ class Memory:
         self.b = {}
         self.write(self.base + sf.SITE, b'\xe8' + struct.pack('<i', sf.TARGET - (sf.SITE + 5)))
         self.write(self.base + sf.ZONE, sf.ZONE_START)
+        self.write(self.base + sf.DEATH, sf.DEATH_START)
 
     def write(self, at, data):
         for i, v in enumerate(data):

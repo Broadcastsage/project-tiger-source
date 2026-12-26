@@ -45,8 +45,10 @@ player's controls. While you fly it moves the Guardian, body and all, as the
 explorer's flight does. The game's own ray query keeps it out of walls and the ground, and finds a place to land: straight below, else
 2, 5 and 10 metres around, not steep, with room to stand. Without one you go on flying.
 
-The game's kill zones (at once, or after "Turn back") both begin in one routine, `0x113B10`. While you fly it passes over your Guardian, and nobody else. On foot they
-count as ever, and the landing keeps out of them with the question the game asks before it brings anybody back to life.
+The game's kill zones (at once, or after "Turn back") both begin in one routine, `0x113B10`. While you fly it passes over your Guardian, and nobody else. "Turn back"
+has a second cause: being outside every volume one may play in. A record on the Guardian (`0x100E2E0`) counts both (`0x230650`), and while you fly it is put back on
+every tick. At the edge the game also pushes back, and where that push gets too strong it kills at once (`0x230814`, through `0x2400E0`, the way the world kills
+somebody): that does not take him either while he flies. Weapons and enemies do not come that way. On foot all of it counts as ever, and the landing keeps out of them with the question the game asks before it brings anybody back to life.
 
 If the program ends or hangs, the flight ends by itself after a few seconds: down to the ground, or back to where it began.
 
@@ -57,16 +59,19 @@ Where the game does not make it you fly without seeing a ship.
 
 ## Seen in the game
 
-In a patrol of the Cosmodrome (56578, emulator 0.1.38, Windows, keyboard): it goes in, shows its line with the Ghost out, takes off and flies.
+In a patrol of the Cosmodrome (56578, emulator 0.1.38, Windows, keyboard): it goes in, shows its line with the Ghost out, takes off, flies, and lands
+with the button.
 
 - **There is no ship to see.** The ship object's definition and the ship's own look are not loaded in a patrol, so the game makes none. The code that
   makes, moves and removes one has only run in the tests.
 - Crouch puts the Ghost away, and the action the game sends leaves crouch out while he is there: the press is read from the list of controls.
-- Leaving the play area brought the game's own "Turn back" countdown and death. Since then kill zones let you pass while you fly (below); that has not been tried yet.
+- Leaving the play area brought the game's own "Turn back" countdown and death, also with the kill zones out of the way. With the countdown itself put
+  back (above) it no longer came. Landing out there starts it.
+- Far out he still died at once, once. Since then the world's sudden death leaves him alone in flight (above); that has not been tried yet.
 
 ## Not seen in the game yet
 
-- Landing with the button. Flying with a controller, on Linux, and in the native client.
+- Flying with a controller, on Linux, and in the native client.
 - Your own Guardian stays visible to others, and they would not see your ship.
 - How the areas keep up with 40 metres a second.
 - A button of its own in the Ghost's menu, drawn by the game, is not possible this way: the line of text stands in for it.
