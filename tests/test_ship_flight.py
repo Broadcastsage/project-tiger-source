@@ -181,10 +181,32 @@ class InAWorld(unittest.TestCase):
             state = self.run_(6)['state']
             self.assertEqual(state, sf.FLY if control == 11 else sf.GHOST)
 
+    def test_the_press_that_puts_the_ghost_away_counts(self):
+        self.ghost(True)
+        self.run_()
+        self.run_(2, CROUCH)
+        self.ghost(False)
+        self.assertEqual(self.run_(3, CROUCH)['state'], sf.FOOT)
+        self.assertEqual(self.run_(1, CROUCH)['state'], sf.FLY)
+        self.assertEqual(self.flight.seen()['saw'][0], CROUCH)
+
+    def test_a_press_long_after_the_ghost_is_no_start(self):
+        self.ghost(True)
+        self.run_()
+        self.ghost(False)
+        self.run_(12)
+        self.assertEqual(self.run_(60, CROUCH)['state'], sf.FOOT)
+
+    def test_the_key_the_program_sees_counts(self):
+        self.ghost(True)
+        self.run_()
+        self.flight.put(0x9C, 'I', 1)
+        self.assertEqual(self.run_(6)['state'], sf.FLY)
+
     def test_without_a_record_of_his_own_nothing_happens(self):
         self.ghost(True)
         self.put(self.player + 0x2708, 'I', sf.NONE)
-        self.run_()
+        self.run_(12)
         self.assertEqual(self.run_(60, CROUCH)['state'], sf.FOOT)
 
     def test_not_where_it_is_not_allowed(self):

@@ -29,7 +29,9 @@ struct block {
     float climbed, roll;       /* 80 */
     u32 armed, unit;           /* 88 the button was let go since the last change; whose flight that is */
     u32 flags; float forward;  /* 90 out: the buttons and the stick, for finding out which bit is which */
-    float left; u32 pad;
+    float left; u32 key;       /* 98; 9C in: 1 = the helper sees the button's key down on the keyboard */
+    u32 saw, controls;         /* A0 out: every action flag and every control (a bit each) seen since the Ghost came out, for finding out what gets through */
+    u32 begun, since;          /* A8 this press began with the Ghost out; ticks since the Ghost was out */
 };
 enum { NOBODY, FOOT, GHOST, FLY, OTHER };
 
@@ -37,6 +39,7 @@ enum { NOBODY, FOOT, GHOST, FLY, OTHER };
 #define NONE 0xFFFFFFFFu
 #define QUIET 300u             /* ticks without the helper after which a flight ends by itself */
 #define JUMP 0x10u
+#define CONTROLS 0x273EFE0     /* the game's own list of the player's controls, 21 of 20 bytes: how long it is held, for how many frames */
 #define FILTER 0x20000080u     /* what stops a look also stops the ship */
 
 struct query { float from[4], to[4]; u32 plain, filter, ignore, pad; } __attribute__((aligned(16)));
@@ -77,11 +80,11 @@ static u8 *character(u8 *base, u8 *player)
     return AT(u32, o + 0x24) == h ? o : 0;
 }
 
-/* Is it pressed? From the action, or from the game's own list of the player's controls (20 bytes each: how long it is held, for how many frames):
- * the action may leave a button out while the Ghost is. */
+/* Is it pressed? From the action, or from the list of controls: the action may leave a button out
+ * while the Ghost is. */
 static int down(u8 *base, u32 flags, u32 button)
 {
-    const u8 *c = base + 0x273EFE0 + 0x14 * (button == JUMP ? 10 : 11);
+    const u8 *c = base + CONTROLS + 0x14 * (button == JUMP ? 10 : 11);
     return (flags & button) != 0 || AT(const u16, c) != 0 || c[2] != 0;
 }
 
@@ -222,8 +225,17 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
         ghost = self ? AT(u32, self + 0x140C) : NONE;           /* the tick his Ghost came out, -1 while it is away */
         ghost = ghost != 0 && ghost != NONE;
         stop = b->on != 1 || b->idle >= QUIET;
-        pressed = down(base, b->flags, b->button);
-        if (!pressed) { b->held = 0; b->armed = 1; } else if (b->armed && (b->state == FLY || (ghost && !stop))) b->held++; else b->held = 0;
+        pressed = b->key == 1 || down(base, b->flags, b->button);
+        if (ghost && b->since) b->saw = b->controls = 0;
+        b->since = ghost ? 0 : b->since < 1000 ? b->since + 1 : b->since;
+        if (b->since < 60) {
+            b->saw |= b->flags;
+            for (u32 i = 0; i < 21; i++) if (AT(u16, base + CONTROLS + 0x14 * i) || base[CONTROLS + 0x14 * i + 2]) b->controls |= 1u << i;
+        }
+        /* The button may be the one that puts the Ghost away: a press that began while he was out, or just after, goes on counting. */
+        if (!pressed) { b->held = b->begun = 0; b->armed = 1; }
+        else if (b->armed && (b->state == FLY || ((b->begun || b->since < 10) && !stop))) { b->held++; b->begun = 1; }
+        else b->held = 0;
         wanted = b->need && b->held >= b->need;
         if (wanted) { b->held = 0; b->armed = 0; }
 
@@ -278,7 +290,7 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
     return;
 nobody:
     unmake(b, base);
-    b->state = NOBODY; b->held = 0; b->armed = 0;
+    b->state = NOBODY; b->held = 0; b->armed = 0; b->since = 1000;
 }
 
 /* The entry the game's call lands on: everything the call carries is kept, then the call goes on to where it went before. */

@@ -27,6 +27,7 @@ JUMP = b'\xff\x25\0\0\0\0'                      # jmp [rip+0], the address behin
 MAGIC = b'D1SHIPFL'
 NOBODY, FOOT, GHOST, FLY, OTHER = range(5)
 BUTTONS = {'crouch': 0x01, 'jump': 0x10}        # bits of the action flags (update +0x24), as in the explorer's flight
+KEYS = {'crouch': 0xA2, 'jump': 0x20}           # Left Ctrl and Space, by Windows' numbers
 NONE = 0xFFFFFFFF
 # The definition the game shows a player's ship with: the object definition of type 22 ("hop_on_gear_ship" in the game's own list of types, which
 # starts at 1) in build 56578's packages (ps4_globals_0154, entry 6051). 0 = fly without seeing one.
@@ -127,10 +128,11 @@ class Flight:
         self.put(0x38, 'I', 1)
 
     def seen(self):
-        b = self.p.read(self.block, 0x9C)
+        b = self.p.read(self.block, 0xB0)
         ticks, state = struct.unpack_from('<2I', b, 8)
         ship, flights, refused = struct.unpack_from('<3I', b, 0x44)
-        return {'ticks': ticks, 'state': state, 'ship': ship, 'flights': flights, 'refused': refused, 'flags': struct.unpack_from('<I', b, 0x90)[0]}
+        return {'ticks': ticks, 'state': state, 'ship': ship, 'flights': flights, 'refused': refused, 'flags': struct.unpack_from('<I', b, 0x90)[0],
+                'held': struct.unpack_from('<I', b, 0x1C)[0], 'saw': struct.unpack_from('<2I', b, 0xA0)}
 
     def remove(self, wait=2.0):
         """Land, then take the lines off the call. They stay behind unused: a tick may just be in them."""
@@ -181,6 +183,21 @@ def overlay(s):
         return None
 
 
+def notes(say, most=200_000):
+    """ship-flight.log beside this file: what it saw, for when something does not work. Numbers only, new with every start."""
+    try:
+        f = open(os.path.join(HERE, 'ship-flight.log'), 'w', encoding='utf-8')
+    except OSError as e:
+        say(f'no log: {e}')
+        return lambda text: None
+
+    def note(text):
+        if f.tell() < most:
+            f.write(f'{time.strftime("%H:%M:%S")} {text}\n')
+            f.flush()
+    return note
+
+
 def measure(flight, seconds=1.0):
     """Simulation ticks in a second, or None while the game does not run its players."""
     a, t = flight.seen()['ticks'], time.monotonic()
@@ -196,7 +213,8 @@ def run(client, s, say):
         time.sleep(1)
     flight.install()
     say('The flight is in. In a patrol: take out your Ghost and hold ' + s['button'] + '.')
-    ticks, last, shown, refused, until = None, None, '', 0, 0.0
+    ticks, last, shown, refused, until, noted = None, None, '', 0, 0.0, None
+    note = notes(say)
     try:
         while p.alive():
             if ticks is None:
@@ -209,7 +227,13 @@ def run(client, s, say):
             allowed = game.state() == explorer.IN_WORLD and (s.get('anywhere') is True or game.scenario() in patrols)
             flight.allow(allowed)
             flight.beat()
+            key = bool(text and os.name == 'nt' and text.in_front(p.pid) and text.pressed(KEYS[s['button']]))
+            flight.put(0x9C, 'I', int(key))
             now = flight.seen()
+            what = (now['state'], allowed, key, now['held'] > 0, now['flights'], now['refused'], hex(now['ship']), [hex(v) for v in now['saw']])
+            if what != noted:
+                note(f'state {what[0]} allowed {what[1]} key {what[2]} held {what[3]} flights {what[4]} refused {what[5]} ship {what[6]} saw {what[7]}')
+                noted = what
             if last == NOBODY and now['state'] != NOBODY:             # back in a world: how fast the game runs now
                 flight.set(s, measure(flight) or ticks)
             if now['refused'] != refused:
