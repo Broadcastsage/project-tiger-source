@@ -1,0 +1,11 @@
+{
+ "name": "ship-flight",
+ "about": "Fly your ship over a patrol: take out your Ghost and hold crouch. Off unless you start it; nothing here is part of a profile or the launcher.",
+ "hold_seconds": 0.6,
+ "button": "crouch",
+ "speed": 40,
+ "ahead": 22,
+ "below": 4,
+ "anywhere": false,
+ "overlay": true
+}

@@ -24,7 +24,8 @@ import collections, contextlib, ctypes, os, re, signal, struct, subprocess, sys,
 
 WINDOWS, MAC = os.name == 'nt', sys.platform == 'darwin'
 NAMES = re.compile(r'(shadps4[\w.-]*|d1native)(\.exe)?', re.I)     # (the release puts the native client under the emulator's name)
-SITE, TARGETS = 0x74C092, (0x914A80, 0x18D4300, 0x18D4280)          # the call in the simulation tick: as it is, or through one of our own hooks
+SHIP_THUNK = 0x18D6F00                                              # the hook of lab/ship-flight, in the free tail of the code
+SITE, TARGETS = 0x74C092, (0x914A80, 0x18D4300, 0x18D4280, SHIP_THUNK)   # the call in the simulation tick: as it is, or through one of our own hooks
 VTABLE, CODE_END = 0x19474B0, 0x18D8000                             # the orbit handler's vtable (d1-winguest.py's own check) and the end of the code
 # Every helper program is started with this: when the one that starts it has no console of its own, Windows opens a window for each, over the game.
 NO_WINDOW = {'creationflags': 0x08000000} if WINDOWS else {}

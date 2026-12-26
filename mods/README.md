@@ -31,6 +31,11 @@ back. Slurs and threats are never sent. Swearing is; "Hide bad language" in F10 
 Type `/g `, `/f ` or `/w name ` to switch to global, fireteam or a whisper; `/r ` answers the last whisper.
 `/mute name` hides someone for you, `/mute` alone lists who is hidden. `/help` lists the server's commands. While the box is open the game gets no keys.
 
+### Ship flight
+
+Fly your ship over a patrol: take out your Ghost and hold crouch, hold it again to land ([lab/ship-flight](../lab/ship-flight/README.md)). It is not on the F10
+page: it changes the running game's memory, so it is a program of its own that you start and close. Not tried in the game yet.
+
 ## For mod authors
 
 A mod is a folder named after its id (`a-z`, `0-9`, `-`), with a `mod.json` ([schema](schema/mod.schema.json),
