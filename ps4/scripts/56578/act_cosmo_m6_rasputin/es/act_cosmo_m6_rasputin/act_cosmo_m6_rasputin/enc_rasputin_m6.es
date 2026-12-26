@@ -428,14 +428,21 @@ script sc_boss():
 def boss_cleared():
     return boss_done
 
-# recorded opening orders: the rows and that the original opens them are recorded; the moment (this start) is ours
-def open_recorded_3():
+# recorded opening orders: made as the phase starts, opened at the step below
+def make_recorded_3():
     o_core_lights.create()
+
+# recorded opening orders: the rows and that the original opens them are recorded; the moment (this step) is ours
+def open_recorded_3():
     o_core_lights.set_device_position(1)
 
-# objects a recording of the original has from the moment the area loads: made as the mission starts
+# objects a recording of the original has from the moment the area loads: made when it first does
 def make_area():
     o_door_minions01.create()
     o_door_minions01.set_device_position(1)
     o_door_minions02.create()
     o_door_minions02.set_device_position(1)
+
+@startup()
+script sc_area():
+    make_area()
