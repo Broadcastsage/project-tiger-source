@@ -75,6 +75,8 @@ class InAWorld(unittest.TestCase):
         f.block = b + self.block
         f.set(dict(sf.settings(), hold_seconds=0.2, speed=30), 30)
         f.allow(True)
+        self.assertEqual(self.get(self.block + 0x40, 'I')[0], sf.SHIP_DEFINITION)
+        self.put(self.block + 0x40, 'I', 0)                     # a ship only in the tests that have the game's makers of one (self.ship)
 
     def room(self, n):
         at = self.heap = (self.heap + 63) & ~63
