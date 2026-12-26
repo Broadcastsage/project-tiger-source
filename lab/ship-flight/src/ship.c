@@ -32,6 +32,7 @@ struct block {
     float left; u32 key;       /* 98; 9C in: 1 = the helper sees the button's key down on the keyboard */
     u32 saw, controls;         /* A0 out: every action flag and every control (a bit each) seen since the Ghost came out, for finding out what gets through */
     u32 begun, since;          /* A8 this press began with the Ghost out; ticks since the Ghost was out */
+    u32 place, spared;         /* B0 his place in the world; B4 out: how many kill zones let him pass while he flew */
 };
 enum { NOBODY, FOOT, GHOST, FLY, OTHER };
 
@@ -127,7 +128,14 @@ static void go(struct block *b, u8 *base, u32 ignore, float *step)
     }
 }
 
-/* Ground to stand on under the ship or near there: not steep, with room for a Guardian. Nearest first. */
+/* Would he die there, at once or after "Turn back"? The game's own question before it lets anybody come back to life at a spot (0x415170). */
+static int deadly(u8 *base, const float *p)
+{
+    float at[4] __attribute__((aligned(16))) = {p[0], p[1], p[2] + 0.1f, 1}, above[4] __attribute__((aligned(16))) = {p[0], p[1], p[2] + 1.5f, 1};
+    return ((u8 (*)(float *, float *))(base + 0x113FB0))(above, at);
+}
+
+/* Ground to stand on under the ship or near there: not steep, with room for a Guardian, in no kill zone. Nearest first. */
 static int ground(struct block *b, u8 *base, u32 ignore, float *spot)
 {
     static const signed char way[8][2] = {{5, 0}, {0, 5}, {-5, 0}, {0, -5}, {4, 4}, {-4, 4}, {4, -4}, {-4, -4}};
@@ -144,6 +152,7 @@ static int ground(struct block *b, u8 *base, u32 ignore, float *spot)
         for (int i = 0; i < 2; i++) up[i] = q[i] = p[i];
         up[2] = p[2] + 0.2f; q[2] = p[2] + 2.4f;
         if (from[2] < q[2]) { if (hit(base, ignore, up, q, from, g)) continue; }
+        if (deadly(base, p)) continue;
         spot[0] = p[0]; spot[1] = p[1]; spot[2] = p[2] + 0.15f;
         return 1;
     }
@@ -220,7 +229,7 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
         b->flags = AT(u32, update + 0x24); b->forward = unit_range(AT(float, update + 0x40)); b->left = unit_range(AT(float, update + 0x44));
         ignore = 0x02FFF000u | (AT(u32, pe + 0x1F4) & 0xFFF);
         if (b->state == FLY && b->unit != uh) { unmake(b, base); b->state = NOBODY; }       /* he died and came back: that flight is over */
-        b->unit = uh;
+        b->unit = uh; b->place = th;
         for (int i = 0; i < 3; i++) d[i] = here[i] - world[i];
         if (size(d) > 0.05f) { unmake(b, base); b->state = OTHER; b->held = 0; return; }        /* he hangs on something else: hands off */
         self = character(base, player);
@@ -295,6 +304,15 @@ nobody:
     b->state = NOBODY; b->held = 0; b->armed = 0; b->since = 1000;
 }
 
+/* The game says that `who` has come into a kill zone (0x113B10; the zone's +0x30 says at once or after "Turn back"). Is it him, in flight? */
+__attribute__((used, noinline)) int passes(struct block *b, u8 *base, u32 who)
+{
+    if (b->state != FLY) return 0;
+    if (((u32 (*)(void *))(base + 0x71F60))(((void *(*)(u32))(base + 0x3283F0))(who)) != b->place) return 0;
+    b->spared++;
+    return 1;
+}
+
 /* The entry the game's call lands on: everything the call carries is kept, then the call goes on to where it went before. */
 __asm__(
     ".section .text.entry,\"ax\"\n"
@@ -313,4 +331,9 @@ __asm__(
     "  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rcx\n  pop %rdx\n  pop %rsi\n  pop %rdi\n  pop %rax\n  pop %rbp\n"
     "  jmp *the_next(%rip)\n"
     "  .balign 8\nthe_block: .quad 0x1111111111111111\nthe_base:  .quad 0x2222222222222222\nthe_next:  .quad 0x3333333333333333\n"
+    "the_rest:  .quad 0x4444444444444444\n.quad guard-entry\n"
+    /* 0x113B10 jumps here instead of doing its first three instructions */
+    "guard:\n  push %rdi\n  push %rsi\n  sub $8,%rsp\n  mov %esi,%edx\n  mov the_block(%rip),%rdi\n  mov the_base(%rip),%rsi\n  call passes\n"
+    "  add $8,%rsp\n  pop %rsi\n  pop %rdi\n  test %eax,%eax\n  je 1f\n  mov $1,%al\n  ret\n"
+    "1:  push %rbp\n  mov %rsp,%rbp\n  push %r15\n  jmp *the_rest(%rip)\n"
 );

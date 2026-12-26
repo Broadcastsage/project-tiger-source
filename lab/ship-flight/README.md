@@ -45,6 +45,9 @@ player's controls. While you fly it moves the Guardian, body and all, as the
 explorer's flight does. The game's own ray query keeps it out of walls and the ground, and finds a place to land: straight below, else
 2, 5 and 10 metres around, not steep, with room to stand. Without one you go on flying.
 
+The game's kill zones (at once, or after "Turn back") both begin in one routine, `0x113B10`. While you fly it passes over your Guardian, and nobody else. On foot they
+count as ever, and the landing keeps out of them with the question the game asks before it brings anybody back to life.
+
 If the program ends or hangs, the flight ends by itself after a few seconds: down to the ground, or back to where it began.
 
 The ship itself is the game's own object for showing a player's ship (`hop_on_gear_ship`, in the global packages), dressed with yours the way the game does it.
@@ -59,7 +62,7 @@ In a patrol of the Cosmodrome (56578, emulator 0.1.38, Windows, keyboard): it go
 - **There is no ship to see.** The ship object's definition and the ship's own look are not loaded in a patrol, so the game makes none. The code that
   makes, moves and removes one has only run in the tests.
 - Crouch puts the Ghost away, and the action the game sends leaves crouch out while he is there: the press is read from the list of controls.
-- Leaving the play area brings the game's own "Turn back" warning, and staying there ends as it does on foot.
+- Leaving the play area brought the game's own "Turn back" countdown and death. Since then kill zones let you pass while you fly (below); that has not been tried yet.
 
 ## Not seen in the game yet
 

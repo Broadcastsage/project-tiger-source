@@ -52,12 +52,20 @@ class InAWorld(unittest.TestCase):
         self.code, self.block = self.room(len(sf.CODE)), self.room(0x100)
         code = bytearray(sf.CODE)
         self.after, self.ignored = [], set()
-        for s, v in zip(sf.SLOTS, (b + self.block, b, b + 0x1000)):
+        for s, v in zip(sf.SLOTS, (b + self.block, b, b + 0x1000, b + sf.ZONE + 6)):
             struct.pack_into('<Q', code, s, v)
         self.mem[self.code:self.code + len(code)] = bytes(code)
         self.function(0x1000, None, [ctypes.c_uint64], lambda up: self.after.append(up))
         self.function(0x20FAE0, ctypes.c_uint8, [ctypes.c_uint64, ctypes.c_uint64], self.ray)
         self.tick = ctypes.CFUNCTYPE(None, ctypes.c_uint64)(b + self.code)
+        self.zone, self.entered = None, []                      # a kill zone: (x from, x to) at any height
+        self.function(0x113FB0, ctypes.c_uint8, [ctypes.c_uint64, ctypes.c_uint64], self.in_zone)
+        self.function(0x3283F0, ctypes.c_uint64, [ctypes.c_uint32], lambda who: self.base + who)
+        self.function(0x71F60, ctypes.c_uint32, [ctypes.c_uint64], lambda at: self.get(at - self.base, 'I')[0])
+        self.mem[sf.ZONE:sf.ZONE + 6] = sf.ZONE_START
+        self.function(0x1100, ctypes.c_uint8, [ctypes.c_uint64, ctypes.c_uint32], lambda zone, who: self.entered.append((zone, who)) or 0)
+        # what comes after the first three instructions: put the registers back and go to the function above
+        self.mem[sf.ZONE + 6:sf.ZONE + 6 + 17] = bytes.fromhex('415f5d') + sf.JUMP + struct.pack('<Q', b + 0x1100)
         # one player with a unit, its transform and its body
         self.table, self.transforms, pool, self.player = self.room(0x20 * 8), self.room(0x100 * 8), self.room(0x20), self.room(0x2AF0)
         self.handles, self.entities, self.rigid, self.update = self.room(0x40), self.room(0x80), self.room(0x300), self.room(0x100)
@@ -79,7 +87,9 @@ class InAWorld(unittest.TestCase):
         self.stand(0, 0, 0)
         self.look(1, 0, 0)
         f = self.flight = sf.Flight(self, b)
-        f.block = b + self.block
+        f.block, f.code = b + self.block, b + self.code
+        self.patch = self.write
+        f.zones(True)
         f.set(dict(sf.settings(), hold_seconds=0.2, speed=30), 30)
         f.allow(True)
         self.assertEqual(self.get(self.block + 0x40, 'I')[0], sf.SHIP_DEFINITION)
@@ -143,6 +153,18 @@ class InAWorld(unittest.TestCase):
         _, p, n = min(found)
         ctypes.memmove(r, struct.pack('<8f', *p, 1, *n, 0), 32)
         return 1
+
+    def in_zone(self, above, at):
+        x = struct.unpack('<f', ctypes.string_at(at, 4))[0]
+        return int(self.zone is not None and self.zone[0] <= x <= self.zone[1])
+
+    def enters(self, place):
+        """Something at `place` comes into a kill zone, the way the game says it."""
+        who = self.room(8)
+        self.put(who, 'I', place)
+        self.entered.clear()
+        ctypes.CFUNCTYPE(ctypes.c_uint8, ctypes.c_uint64, ctypes.c_uint32)(self.base + sf.ZONE)(77, who)
+        return self.entered == [(77, who)]
 
     floor = True
 
@@ -233,6 +255,31 @@ class InAWorld(unittest.TestCase):
         self.assertAlmostEqual(self.at()[1], y, delta=6, msg='it slows down over the place')
         self.run_(20)
         self.assertAlmostEqual(self.at()[2], 0.15, places=3)
+
+    def test_kill_zones_let_him_pass_in_flight_only(self):
+        self.run_()
+        self.assertTrue(self.enters(0x5BFB8001), 'on foot they count')
+        self.start()
+        self.assertFalse(self.enters(0x5BFB8001))
+        self.assertTrue(self.enters(0x5BFB8007), 'an enemy dies as ever')
+        self.assertEqual(self.flight.seen()['spared'], 1)
+        self.run_(1)
+        self.run_(6, CROUCH)
+        self.assertTrue(self.enters(0x5BFB8001), 'landed')
+        self.flight.zones(False)
+        self.assertEqual(self.mem[sf.ZONE:sf.ZONE + 6], sf.ZONE_START)
+
+    def test_it_does_not_land_where_he_would_die(self):
+        self.start()
+        self.run_(20)
+        self.zone = (-4, 200)
+        self.assertEqual(self.run_(6, CROUCH)['state'], sf.FOOT)
+        self.assertLess(self.at()[0], -4, 'beside it')
+        self.start()
+        self.zone = (-900, 900)
+        self.run_(20)
+        seen = self.run_(6, CROUCH)
+        self.assertEqual((seen['state'], seen['refused']), (sf.FLY, 1))
 
     def test_walls_stop_it(self):
         self.start()
@@ -332,6 +379,7 @@ class Memory:
         self.base, self.size, self.new = 0x400000, 0x18D8000, 0x10000000
         self.b = {}
         self.write(self.base + sf.SITE, b'\xe8' + struct.pack('<i', sf.TARGET - (sf.SITE + 5)))
+        self.write(self.base + sf.ZONE, sf.ZONE_START)
 
     def write(self, at, data):
         for i, v in enumerate(data):

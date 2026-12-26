@@ -23,6 +23,8 @@ import guest  # noqa: E402
 import worlds  # noqa: E402
 
 SITE, TARGET, THUNK = guest.SITE, 0x914A80, guest.SHIP_THUNK
+ZONE, ZONE_START = 0x113B10, bytes.fromhex('554889e54157')      # "has come into a kill zone", and its first three instructions
+ZONE_THUNK = THUNK + 0x10
 JUMP = b'\xff\x25\0\0\0\0'                      # jmp [rip+0], the address behind it
 MAGIC = b'D1SHIPFL'
 NOBODY, FOOT, GHOST, FLY, OTHER = range(5)
@@ -87,7 +89,7 @@ class Flight:
             p.write(block, MAGIC.ljust(0x100, b'\0'))
             code = bytearray(CODE)
             self.next = base + called
-            for s, v in zip(SLOTS, (block, base, self.next)):
+            for s, v in zip(SLOTS, (block, base, self.next, base + ZONE + len(ZONE_START))):
                 struct.pack_into('<Q', code, s, v)
             p.write(at, bytes(code))
             p.patch(base + THUNK, JUMP + struct.pack('<Q', at))
@@ -96,6 +98,20 @@ class Flight:
             self.next = base + self.called()
             p.write(self.code + SLOTS[2], struct.pack('<Q', self.next))
             p.patch(base + SITE + 1, struct.pack('<i', THUNK - (SITE + 5)))
+        self.zones(True)
+
+    def zones(self, on):
+        """Kill zones ask first (src/ship.c, passes), or no longer."""
+        p, at = self.p, self.base + ZONE
+        ours = b'\xe9' + struct.pack('<i', ZONE_THUNK - (ZONE + 5)) + b'\x90'
+        now, there = p.read(at, len(ours)), p.read(self.base + ZONE_THUNK, 14)
+        if now not in (ours, ZONE_START) or any(there) and there[:6] != JUMP:
+            raise Problem('the game\'s kill zones do not look the way build 56578 has them')
+        if on:
+            guard = struct.unpack_from('<Q', CODE, SLOTS[3] + 8)[0]
+            p.patch(self.base + ZONE_THUNK, JUMP + struct.pack('<Q', self.code + guard))
+        if now != (ours if on else ZONE_START):
+            p.patch(at, ours if on else ZONE_START)
 
     def left_behind(self, code, wait=15.0):
         """Another version of these lines hangs in the game. Once its program is gone (its window was closed), where its call went on to."""
@@ -128,11 +144,11 @@ class Flight:
         self.put(0x38, 'I', 1)
 
     def seen(self):
-        b = self.p.read(self.block, 0xB0)
+        b = self.p.read(self.block, 0xB8)
         ticks, state = struct.unpack_from('<2I', b, 8)
         ship, flights, refused = struct.unpack_from('<3I', b, 0x44)
         return {'ticks': ticks, 'state': state, 'ship': ship, 'flights': flights, 'refused': refused, 'flags': struct.unpack_from('<I', b, 0x90)[0],
-                'held': struct.unpack_from('<I', b, 0x1C)[0], 'saw': struct.unpack_from('<2I', b, 0xA0)}
+                'held': struct.unpack_from('<I', b, 0x1C)[0], 'saw': struct.unpack_from('<2I', b, 0xA0), 'spared': struct.unpack_from('<I', b, 0xB4)[0]}
 
     def remove(self, wait=2.0):
         """Land, then take the lines off the call. They stay behind unused: a tick may just be in them."""
@@ -142,6 +158,7 @@ class Flight:
         end = time.monotonic() + wait
         while self.seen()['state'] == FLY and time.monotonic() < end:
             time.sleep(0.05)
+        self.zones(False)
         if self.called() == THUNK and 0 < self.next - self.base < 0x18D8000:
             self.p.patch(self.base + SITE + 1, struct.pack('<i', self.next - self.base - (SITE + 5)))
 
@@ -149,7 +166,7 @@ class Flight:
 def _code():
     with open(os.path.join(HERE, 'src', 'ship.hex'), encoding='ascii') as f:
         code = bytes.fromhex(''.join(f.read().split()))
-    return code, [code.index(struct.pack('<Q', v)) for v in (0x1111111111111111, 0x2222222222222222, 0x3333333333333333)]
+    return code, [code.index(struct.pack('<Q', v)) for v in (0x1111111111111111, 0x2222222222222222, 0x3333333333333333, 0x4444444444444444)]
 
 
 CODE, SLOTS = _code()
@@ -230,9 +247,9 @@ def run(client, s, say):
             key = bool(text and os.name == 'nt' and text.in_front(p.pid) and text.pressed(KEYS[s['button']]))
             flight.put(0x9C, 'I', int(key))
             now = flight.seen()
-            what = (now['state'], allowed, key, now['held'] > 0, now['flights'], now['refused'], hex(now['ship']), [hex(v) for v in now['saw']])
+            what = (now['state'], allowed, key, now['held'] > 0, now['flights'], now['refused'], hex(now['ship']), now['spared'], [hex(v) for v in now['saw']])
             if what != noted:
-                note(f'state {what[0]} allowed {what[1]} key {what[2]} held {what[3]} flights {what[4]} refused {what[5]} ship {what[6]} saw {what[7]}')
+                note(f'state {what[0]} allowed {what[1]} key {what[2]} held {what[3]} flights {what[4]} refused {what[5]} ship {what[6]} spared {what[7]} saw {what[8]}')
                 noted = what
             if last == NOBODY and now['state'] != NOBODY:             # back in a world: how fast the game runs now
                 flight.set(s, measure(flight) or ticks)
