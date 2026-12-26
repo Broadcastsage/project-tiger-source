@@ -360,9 +360,15 @@ class Program(unittest.TestCase):
         old = sf.Flight(m, m.base)
         old.install()
         m.write(old.code, b'\x90')                                               # not these lines
-        with self.assertRaises(sf.Problem):
-            sf.Flight(m, m.base).install()
-        old.remove(0)
+        with self.assertRaises(sf.Problem), mock.patch.object(sf.time, 'monotonic', side_effect=range(0, 1000, 2)):
+            sf.Flight(m, m.base).install()                                       # its program is still there
+        m.write(old.block + 0x3C, struct.pack('<I', 300))                        # its window was closed without a word
+        over = sf.Flight(m, m.base)
+        over.install()
+        self.assertNotEqual(over.code, old.code)
+        self.assertEqual((over.called(), m.u(m.base + sf.THUNK + 6, 'Q'), m.u(over.code + sf.SLOTS[2], 'Q')), (sf.THUNK, over.code, m.base + sf.TARGET))
+        m.write(over.code, b'\x90')
+        over.remove(0)
         new = sf.Flight(m, m.base)
         new.install()
         self.assertEqual((new.called(), m.u(new.code + sf.SLOTS[2], 'Q')), (sf.THUNK, m.base + sf.TARGET))

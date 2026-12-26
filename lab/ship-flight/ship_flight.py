@@ -78,8 +78,8 @@ class Flight:
                     self.code, self.block = code, block
                     self.next = struct.unpack_from('<Q', old, SLOTS[2])[0]
         if self.block is None:
-            if called == THUNK:
-                raise Problem('another version of the ship flight is in the game: close its window first (or restart the game)')
+            if called == THUNK:                                               # another version, and in use
+                called = self.left_behind(struct.unpack_from('<Q', there, 6)[0])
             if any(there) and there[:6] != JUMP:                              # (a jump that nothing calls is an earlier version's)
                 raise Problem('something else sits where the flight goes in')
             block, at = p.alloc(0x1000), p.alloc(0x4000, code=True)
@@ -91,10 +91,24 @@ class Flight:
             p.write(at, bytes(code))
             p.patch(base + THUNK, JUMP + struct.pack('<Q', at))
             self.block, self.code = block, at
-        if called != THUNK:                                                   # first time, or somebody else hung himself there meanwhile
-            self.next = base + called
+        if self.called() != THUNK:                                            # first time, or somebody else hung himself there meanwhile
+            self.next = base + self.called()
             p.write(self.code + SLOTS[2], struct.pack('<Q', self.next))
             p.patch(base + SITE + 1, struct.pack('<i', THUNK - (SITE + 5)))
+
+    def left_behind(self, code, wait=15.0):
+        """Another version of these lines hangs in the game. Once its program is gone (its window was closed), where its call went on to."""
+        words = struct.unpack('<2048Q', self.p.read(code, 0x4000))
+        block, on = next(((a, c) for a, b, c in zip(words, words[1:], words[2:]) if b == self.base and self.p.some(a, 8) == MAGIC), (0, 0))
+        end = time.monotonic() + wait
+        while block and 0 < on - self.base < 0x18D8000:
+            idle = self.p.u(block + 0x3C, 'I')                                # ticks since it was heard of; from 300 on its flight is over
+            if idle >= 300:
+                return on - self.base
+            if idle < 30 and time.monotonic() > end - wait + 3 or time.monotonic() > end:
+                break
+            time.sleep(0.1)
+        raise Problem('another version of the ship flight is in the game: close its window first (or restart the game)')
 
     def put(self, at, fmt, *v):
         self.p.write(self.block + at, struct.pack('<' + fmt, *v))
@@ -148,9 +162,9 @@ def same(there):
 
 def line(state, s, landing):
     """The text over the game."""
-    name = {'crouch': 'crouch', 'jump': 'jump'}[s['button']]
+    name = {'crouch': 'crouch (Left Ctrl)', 'jump': 'jump (Space)'}[s['button']] if os.name == 'nt' else s['button']
     if state == GHOST:
-        return f'Hold {name}: your ship'
+        return f'Hold {name}: summon ship'
     if state == FLY:
         return 'No ground to land on here' if landing else f'Hold {name}: land'
     return ''
@@ -206,7 +220,7 @@ def run(client, s, say):
                 if wanted != shown or wanted:
                     text.show(wanted, 1)
                 text.pump()
-            if wanted != shown and wanted and not text:
+            if wanted != shown and wanted:
                 say(wanted)
             if now['state'] == FLY and last != FLY:
                 say('Flying.')
