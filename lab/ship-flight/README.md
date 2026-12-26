@@ -5,7 +5,7 @@
 Fly your ship over a patrol. Take out your Ghost, **hold crouch**, and you are in the air. Look where you want to go and push the stick. **Hold crouch
 again** and you are on the ground near where you were.
 
-> **Early, and not tried in the game yet.** What it does is tested against a made-up world; what is open is listed under "Not seen in the game yet".
+> **Early: nobody has flown with it yet.** What it does is tested against a made-up world; what is open is listed under "Not seen in the game yet".
 
 ## Start
 
@@ -39,8 +39,9 @@ program look into another.
 
 ## How it works
 
-`src/ship.c` is called once per simulation tick, before the game updates its players. It knows that the Ghost is out from the Guardian himself (the tick
-it came out, unit `+0x140C`, -1 while it is away) and reads the buttons from the action the game is about to use. While you fly it moves the Guardian, body and all, as the
+`src/ship.c` is called once per simulation tick, before the game updates its players. It knows that the Ghost is out from the Guardian's own record (the player's
+`+0x2708`; there `+0x140C` is the tick it came out, -1 while it is away) and reads the buttons from the action the game is about to use and from its list of the
+player's controls. While you fly it moves the Guardian, body and all, as the
 explorer's flight does. The game's own ray query keeps it out of walls and the ground, and finds a place to land: straight below, else
 2, 5 and 10 metres around, not steep, with room to stand. Without one you go on flying.
 
@@ -53,7 +54,8 @@ Where the game does not make it you fly without seeing a ship.
 
 ## Not seen in the game yet
 
-- All of it. First of all: whether the game makes the ship object in a patrol, and how it looks in front of you.
+- Seen in a patrol (emulator, Windows): it goes in, knows the patrol, and the record shows the Ghost coming out and going away.
+- The flight itself. First of all: whether the game makes the ship object in a patrol, and how it looks in front of you.
 - Your own Guardian stays visible to others, and they do not see your ship.
 - Areas load as you come near; how that keeps up with 40 metres a second is open. So is what the game does with you in its out-of-bounds areas.
 - It starts with a hold of crouch because that bit of the action is known. A button of its own in the Ghost's menu, drawn by the game, is not possible this way: the line of text stands in for it.

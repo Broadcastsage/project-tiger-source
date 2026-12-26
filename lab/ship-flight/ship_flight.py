@@ -78,7 +78,9 @@ class Flight:
                     self.code, self.block = code, block
                     self.next = struct.unpack_from('<Q', old, SLOTS[2])[0]
         if self.block is None:
-            if any(there):
+            if called == THUNK:
+                raise Problem('another version of the ship flight is in the game: close its window first (or restart the game)')
+            if any(there) and there[:6] != JUMP:                              # (a jump that nothing calls is an earlier version's)
                 raise Problem('something else sits where the flight goes in')
             block, at = p.alloc(0x1000), p.alloc(0x4000, code=True)
             p.write(block, MAGIC.ljust(0x100, b'\0'))

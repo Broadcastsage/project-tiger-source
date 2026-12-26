@@ -38,7 +38,7 @@ def load():
 sf = load()
 RUNS = sys.platform == 'linux' and platform.machine() == 'x86_64'       # the game's code calls the way Linux does
 CROUCH, JUMP = 1, 0x10
-UNIT, BODY, SHIP = 0x20001, 0x20002, 0x20003
+UNIT, BODY, SHIP, OWN = 0x20001, 0x20002, 0x20003, 0x1FFAC02E
 
 
 @unittest.skipUnless(RUNS, 'runs the lines themselves: x86-64 Linux only')
@@ -59,7 +59,7 @@ class InAWorld(unittest.TestCase):
         self.function(0x20FAE0, ctypes.c_uint8, [ctypes.c_uint64, ctypes.c_uint64], self.ray)
         self.tick = ctypes.CFUNCTYPE(None, ctypes.c_uint64)(b + self.code)
         # one player with a unit, its transform and its body
-        self.table, self.transforms, pool, self.player = self.room(0x20 * 8), self.room(0x100 * 8), self.room(0x20), self.room(0x700)
+        self.table, self.transforms, pool, self.player = self.room(0x20 * 8), self.room(0x100 * 8), self.room(0x20), self.room(0x2AF0)
         self.handles, self.entities, self.rigid, self.update = self.room(0x40), self.room(0x80), self.room(0x300), self.room(0x100)
         self.put(0x26897F0 + 8, 'Q', b + self.table); self.put(0x26897F0 + 0x10, 'I', 32); self.put(0x26897F0 + 0x28, 'i', -1)
         self.put(0x2692228, 'Q', b + self.transforms); self.put(0x2692230, 'I', 0x100)
@@ -68,7 +68,13 @@ class InAWorld(unittest.TestCase):
         self.put(self.player + 0x644, 'I', UNIT); self.put(self.handles + 4, 'I', BODY)
         self.put(self.body + 0x180, 'Q', b + self.entities); self.put(self.body + 0x188, 'i', 1); self.put(self.body + 0x1F4, 'I', 0x1007)
         self.put(self.entities + 0x20, 'Q', b + self.rigid)
-        self.put(self.unit + 0x140C, 'I', sf.NONE)
+        self.own, pools, chain = self.room(0x1500), self.room(0x40 * 0x400), self.room(8)     # his own record: another one than his object
+        self.put(self.player + 0x2708, 'I', OWN)
+        self.put(0x1A238A0, 'Q', b + chain); self.put(chain, 'Q', b + pools)
+        pool = pools + 0x40 * 0x3D6
+        self.put(pool + 0x10, 'Q', b + self.own - 0x2E * 0x1500); self.put(pool + 0x30, 'I', 0x1500); self.put(pool + 0x34, 'i', 0)
+        self.put(self.own + 0x24, 'I', OWN)
+        self.put(self.own + 0x140C, 'I', sf.NONE)
         self.stand(0, 0, 0)
         self.look(1, 0, 0)
         f = self.flight = sf.Flight(self, b)
@@ -114,7 +120,7 @@ class InAWorld(unittest.TestCase):
         self.put(self.unit + 0x150, '3f', *v)
 
     def ghost(self, out):
-        self.put(self.unit + 0x140C, 'I', 1234 if out else sf.NONE)
+        self.put(self.own + 0x140C, 'I', 1234 if out else sf.NONE)
 
     def at(self):
         return self.get(self.transforms + 0x100 + 0xE0, '3f')
@@ -166,6 +172,20 @@ class InAWorld(unittest.TestCase):
         self.assertEqual(self.run_(1, CROUCH)['state'], sf.FLY)
         self.assertEqual(self.run_(200, CROUCH)['flights'], 1, 'the same press does not land again')
         self.assertEqual(self.flight.seen()['state'], sf.FLY)
+
+    def test_a_button_the_action_leaves_out_counts_too(self):
+        self.ghost(True)
+        self.run_()
+        for control in (12, 11):                                                 # reload, then crouch
+            self.put(0x273EFE0 + 0x14 * control, 'HB', 40, 2)
+            state = self.run_(6)['state']
+            self.assertEqual(state, sf.FLY if control == 11 else sf.GHOST)
+
+    def test_without_a_record_of_his_own_nothing_happens(self):
+        self.ghost(True)
+        self.put(self.player + 0x2708, 'I', sf.NONE)
+        self.run_()
+        self.assertEqual(self.run_(60, CROUCH)['state'], sf.FOOT)
 
     def test_not_where_it_is_not_allowed(self):
         self.flight.allow(False)
@@ -334,6 +354,18 @@ class Program(unittest.TestCase):
         m.write(m.base + sf.SITE + 1, struct.pack('<i', sf.TARGET - (sf.SITE + 5)))        # the other one went, and took the call along
         f.install()
         self.assertEqual((f.called(), m.u(f.code + sf.SLOTS[2], 'Q')), (sf.THUNK, m.base + sf.TARGET))
+
+    def test_another_version_makes_room_once_it_is_off(self):
+        m = Memory()
+        old = sf.Flight(m, m.base)
+        old.install()
+        m.write(old.code, b'\x90')                                               # not these lines
+        with self.assertRaises(sf.Problem):
+            sf.Flight(m, m.base).install()
+        old.remove(0)
+        new = sf.Flight(m, m.base)
+        new.install()
+        self.assertEqual((new.called(), m.u(new.code + sf.SLOTS[2], 'Q')), (sf.THUNK, m.base + sf.TARGET))
 
     def test_it_does_not_go_over_something_else(self):
         m = Memory()

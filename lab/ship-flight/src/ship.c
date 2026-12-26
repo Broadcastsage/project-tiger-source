@@ -63,6 +63,28 @@ static inline u8 *object(u8 *base, u32 h)
     return o && AT(u32, o + 0x24) == h ? o : 0;
 }
 
+/* What the game keeps of the Guardian's own (his Ghost, his vehicle ...) is another record than the object that stands in the world: the
+ * player's +0x2708 names it, and it lies in the pools at 0x1A238A0, found the way 0x742820 and 0x7420F0 do it. */
+static u8 *character(u8 *base, u8 *player)
+{
+    u32 h = AT(u32, player + 0x2708), n = (u32)((i32)h >> 13);
+    u8 *pools, *pool, *o;
+    if (h == 0 || h == NONE || !(pools = AT(u8 *, base + 0x1A238A0)) || !(pools = AT(u8 *, pools))) return 0;
+    pool = pools + (u64)(((n >> 18) | 0x3FF) & n) * 64;
+    if (!(o = AT(u8 *, pool + 0x10))) return 0;
+    o += (u64)(h & 0x1FFF) * AT(u32, pool + 0x30);
+    o -= (u64)(i64)AT(i32, pool + 0x34) & AT(u64, o + 8);
+    return AT(u32, o + 0x24) == h ? o : 0;
+}
+
+/* Is it pressed? From the action, or from the game's own list of the player's controls (20 bytes each: how long it is held, for how many frames):
+ * the action may leave a button out while the Ghost is. */
+static int down(u8 *base, u32 flags, u32 button)
+{
+    const u8 *c = base + 0x273EFE0 + 0x14 * (button == JUMP ? 10 : 11);
+    return (flags & button) != 0 || AT(const u16, c) != 0 || c[2] != 0;
+}
+
 static u8 *transform(u8 *base, u8 *o)
 {
     u8 *all = AT(u8 *, base + 0x2692228);
@@ -174,7 +196,7 @@ static void unmake(struct block *b, u8 *base)
 
 __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b, u8 *base, u8 *update)
 {
-    u8 *pool = AT(u8 *, base + 0x273EA80), *player, *unit, *T, *pe, *ents, *bodies, *rb;
+    u8 *pool = AT(u8 *, base + 0x273EA80), *player, *unit, *T, *pe, *ents, *bodies, *rb, *self;
     u32 uh, th, ignore, pressed, ghost; i32 idx;
     b->ticks++;
     if (b->beat) { b->beat = 0; b->idle = 0; } else if (b->idle < QUIET) b->idle++;
@@ -196,10 +218,11 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
         b->unit = uh;
         for (int i = 0; i < 3; i++) d[i] = here[i] - world[i];
         if (size(d) > 0.05f) { unmake(b, base); b->state = OTHER; b->held = 0; return; }        /* he hangs on something else: hands off */
-        ghost = AT(u32, unit + 0x140C);                         /* the tick his Ghost came out, -1 while it is away */
+        self = character(base, player);
+        ghost = self ? AT(u32, self + 0x140C) : NONE;           /* the tick his Ghost came out, -1 while it is away */
         ghost = ghost != 0 && ghost != NONE;
         stop = b->on != 1 || b->idle >= QUIET;
-        pressed = (b->flags & b->button) != 0;
+        pressed = down(base, b->flags, b->button);
         if (!pressed) { b->held = 0; b->armed = 1; } else if (b->armed && (b->state == FLY || (ghost && !stop))) b->held++; else b->held = 0;
         wanted = b->need && b->held >= b->need;
         if (wanted) { b->held = 0; b->armed = 0; }
@@ -227,7 +250,7 @@ __attribute__((used, noinline, section(".text.tick"))) void tick(struct block *b
             if (pressed) { most = 0; ease = ease * 2 < 1 ? ease * 2 : 1; }          /* about to land: slow down over the place */
             want[0] = look[0] * b->forward - look[1] / flat * b->left * 0.5f;
             want[1] = look[1] * b->forward + look[0] / flat * b->left * 0.5f;
-            want[2] = look[2] * b->forward + (b->flags & JUMP ? 0.5f : 0);
+            want[2] = look[2] * b->forward + (down(base, b->flags, JUMP) ? 0.5f : 0);
             n = size(want); n = n > 1 ? 1 / n : 1;
             for (int i = 0; i < 3; i++) { b->v[i] += (want[i] * n * most - b->v[i]) * ease; step[i] = b->v[i]; }
             if (b->climbed < b->rise) { float c = b->rise * 0.03f; step[2] += c; b->climbed += c; }
