@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Item maker: a page on this PC that puts your own guns and armour together (README.md).
+"""Item maker: a page on this PC that puts your own guns, armour, sparrows and shaders together (README.md).
 
 Run item-maker.bat (Linux: ./item-maker.sh), then http://127.0.0.1:8779. It works with the project's item manager as a
 library: the Guardian is read, an item given and the server told in the ways the item manager does all three.
@@ -73,7 +73,7 @@ class Maker:
         out.update(editable=g['editable'], cls=self.cls())
         for h in g['held']:
             item = self.gear.get(h['content'])
-            if h['instance'] and item and item['slot'] != catalogue.SHADER_SLOT:
+            if h['instance'] and item:
                 out['held'].append({'instance': h['instance'], 'content': h['content'], 'equipped': h['equipped'], 'made': made.get(h['instance'], {}).get('maker')})
         return out
 

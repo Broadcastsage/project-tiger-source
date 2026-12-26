@@ -2,8 +2,9 @@
 
 # Item maker
 
-Put your own guns and armor together from what the game already has: the look of another gun, other colors, any perks in any
-mix (exotic ones too, the same one twice if you like) and other stats.
+Put your own guns, armor, sparrows and shaders together from what the game already has: the look of another gun, other colors, any perks in any
+mix (exotic ones too, the same one twice if you like) and other stats. A sparrow can become any other sparrow, in the colors and
+with the perks you like. A shader is mixed color by color from other shaders and armor.
 
 It is a **mod**: your items count in the game only after you switch **Your items in the game** on at the top of its page. Off
 (the start) the game shows the originals, and you can still build. The switch works while you play. **This PC** only.
@@ -18,7 +19,7 @@ It is a **mod**: your items count in the game only after you switch **Your items
    (Linux, macOS: `./item-maker.sh`). The page is at http://127.0.0.1:8779.
 3. The first start reads the perks out of your own copy of the game, which took about ten
    minutes with release 0.1.38. After that it takes seconds.
-4. Pick one of your items, or **New gun** / **New armor**. Choose a look, colors and perks, and press **Save**.
+4. Pick one of your items, or **New gun** / **New armor** / **New sparrow** / **New shader**. Choose a look, colors and perks, and press **Save**.
 
 With the switch on, a change to an item you wear shows at once. **Back to the original** takes everything off again. **Share** gives a short text
 that somebody else can paste under **Open shared**; it holds numbers and names, no game files and nothing about you.
@@ -40,6 +41,11 @@ by instance id what is different, and the server writes it last, over what the d
 
 - A **look** is an art arrangement of the game. Only guns of the same type and armor of the same place that fits the class are offered.
 - **Colors** are the game's own dyes. A gun has two; a shader's first two go there, which is our choice and not something the game does.
+  A sparrow has one, and a shader's first goes there.
+- A **sparrow**'s look is its object record: the body and the way it drives are one thing in the game, so they change together. The server takes only
+  records that a sparrow of the game has (the game crashes on any other) and only for the item in the sparrow's place.
+- A **shader** has three colors. Each can be taken from any shader or armor piece. The server puts them on the worn armor like the original's, and a
+  color an armor piece keeps to itself stays.
 - A **perk** is every named step of a talent grid, read out of the player's packages with `tools/item_manager/rebuild_perks.py`. Perks of guns count for
   the gun in hand, perks of armor for the Guardian. A gun can carry both.
 - **Stats** go from 0 to the largest value any gun of the game has.
@@ -55,11 +61,16 @@ by instance id what is different, and the server writes it last, over what the d
 
 - The item's page in the menu still shows the original: name, perks and picture. Only what happens in the world changes.
 - There are 16 places for a gun's perks and 32 for the Guardian's, together with the ones the items already have. What does not fit is left out.
-- No new models or pictures.
+- No new models or pictures. Colors are the game's own; a color of your own is not possible this way.
+- A sparrow's speed, boost, handling and health are part of its object in the game's files. The server does not send them, so there are no sliders for
+  them: pick another sparrow to change how yours drives. It cannot become a tank or have guns either.
+- With hosted servers or friends, whoever does not use your server sees the original.
 
 ## Not seen in the game yet
 
 - Every perk was made for the items that have it. Whether, say, a rocket launcher's perk does something on a scout rifle is up to the game.
 - Whether the same perk or jump change twice counts twice.
-- Shader colors on a gun.
+- Shader colors on a gun or a sparrow.
+- Another sparrow's body and driving, and whether a perk of a sparrow does anything when it is added this way.
+- A shader of your own.
 - Linux, macOS and `native/`: nobody has tried them.
