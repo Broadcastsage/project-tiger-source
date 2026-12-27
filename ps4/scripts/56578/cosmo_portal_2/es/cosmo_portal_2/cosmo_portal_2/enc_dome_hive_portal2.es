@@ -388,6 +388,218 @@ def squad_gone(sq):
         return cw_53.gone(sq_bossbattle_wizard2_major, "sq_bossbattle_wizard2_major", true, "in the last fight of this world, before its end")
     return sq.alive_count() == 0
 
+# Ours: a squad of one member, reported alive and still up, is never released by idle time
+def lone(sq):
+    if sq == sq_hillside_hive01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_thrall01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_thrall02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_thrall03:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_thrall04:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_thrall05:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_thrall06:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_boomer01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hillside_reinforce:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_knight01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_hive01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer1_major:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_wizard1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_knight02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_hive02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer2:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_acolytes1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_knight03:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_hive03:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer3:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer4:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_acolytes2:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_knight04:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_hive04:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer5:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer5_major:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_wizard2:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_acolytes3:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer6:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_boomer7:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bossbattle_wizard2_major:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    return false
+
+def lone_up(squads, groups):
+    for sq in squads:
+        if lone(sq):
+            return true
+    for group in groups:
+        for sq in group:
+            if lone(sq):
+                return true
+    return false
+
+# Ours: a fight that had a clock before, or the last fight of the world (never its boss), also goes on once nothing in it has changed for
+# 180 s (no loss, no new body, no new squad; 600 s with one body left) while the party was in the area with nobody down
+def squad_still(sq):
+    if sq == sq_ground_hive01:
+        return cw_0.still_for()
+    if sq == sq_ground_hive02:
+        return cw_1.still_for()
+    if sq == sq_ground_hive03:
+        return cw_2.still_for()
+    if sq == sq_ground_reinforce:
+        return cw_3.still_for()
+    if sq == sq_hillside_hive01:
+        return cw_4.still_for()
+    if sq == sq_hillside_hive02:
+        return cw_5.still_for()
+    if sq == sq_hillside_hive03:
+        return cw_6.still_for()
+    if sq == sq_hillside_hive04:
+        return cw_7.still_for()
+    if sq == sq_hillside_thrall01:
+        return cw_8.still_for()
+    if sq == sq_hillside_thrall02:
+        return cw_9.still_for()
+    if sq == sq_hillside_thrall03:
+        return cw_10.still_for()
+    if sq == sq_hillside_cleavers:
+        return cw_11.still_for()
+    if sq == sq_hillside_wizards:
+        return cw_12.still_for()
+    if sq == sq_hillside_thrall04:
+        return cw_13.still_for()
+    if sq == sq_hillside_thrall05:
+        return cw_14.still_for()
+    if sq == sq_hillside_thrall06:
+        return cw_15.still_for()
+    if sq == sq_hillside_boomer01:
+        return cw_16.still_for()
+    if sq == sq_hillside_reinforce:
+        return cw_17.still_for()
+    if sq == sq_bossbattle_knight01:
+        return cw_18.still_for()
+    if sq == sq_bossbattle_knight01x2:
+        return cw_19.still_for()
+    if sq == sq_bossbattle_hive01:
+        return cw_20.still_for()
+    if sq == sq_bossbattle_exploder1:
+        return cw_21.still_for()
+    if sq == sq_bossbattle_melee1:
+        return cw_22.still_for()
+    if sq == sq_bossbattle_boomer1:
+        return cw_23.still_for()
+    if sq == sq_bossbattle_boomer1_major:
+        return cw_24.still_for()
+    if sq == sq_bossbattle_wizard1:
+        return cw_25.still_for()
+    if sq == sq_bossbattle_knight02:
+        return cw_26.still_for()
+    if sq == sq_bossbattle_knight02x2:
+        return cw_27.still_for()
+    if sq == sq_bossbattle_hive02:
+        return cw_28.still_for()
+    if sq == sq_bossbattle_exploder2:
+        return cw_29.still_for()
+    if sq == sq_bossbattle_melee2:
+        return cw_30.still_for()
+    if sq == sq_bossbattle_boomer2:
+        return cw_31.still_for()
+    if sq == sq_acolytes1:
+        return cw_32.still_for()
+    if sq == sq_bossbattle_knight03:
+        return cw_33.still_for()
+    if sq == sq_bossbattle_knight03x2:
+        return cw_34.still_for()
+    if sq == sq_bossbattle_hive03:
+        return cw_35.still_for()
+    if sq == sq_bossbattle_exploder3:
+        return cw_36.still_for()
+    if sq == sq_bossbattle_melee3:
+        return cw_37.still_for()
+    if sq == sq_bossbattle_boomer3:
+        return cw_38.still_for()
+    if sq == sq_bossbattle_boomer4:
+        return cw_39.still_for()
+    if sq == sq_acolytes2:
+        return cw_42.still_for()
+    if sq == sq_bossbattle_knight04:
+        return cw_43.still_for()
+    if sq == sq_bossbattle_knight04x2:
+        return cw_44.still_for()
+    if sq == sq_bossbattle_hive04:
+        return cw_45.still_for()
+    if sq == sq_bossbattle_boomer5:
+        return cw_47.still_for()
+    if sq == sq_bossbattle_boomer5_major:
+        return cw_48.still_for()
+    if sq == sq_bossbattle_wizard2:
+        return cw_49.still_for()
+    if sq == sq_acolytes3:
+        return cw_50.still_for()
+    if sq == sq_bossbattle_boomer6:
+        return cw_51.still_for()
+    if sq == sq_bossbattle_boomer7:
+        return cw_52.still_for()
+    if sq == sq_bossbattle_wizard2_major:
+        return cw_53.still_for()
+    return -1
+
+# the seconds without a change after which this fight counts as idle, once it has had them; 0 before
+def idle_after(squads, groups):
+    least = -1
+    left = 0
+    for sq in squads:
+        v = squad_still(sq)
+        if v >= 0 and (least < 0 or v < least):
+            least = v
+        if v >= 0 and v < 180:
+            return 0
+        if v >= 0 and sq.was_reported_alive():
+            left = left + sq.alive_count()
+    for group in groups:
+        for sq in group:
+            v = squad_still(sq)
+            if v >= 0 and (least < 0 or v < least):
+                least = v
+            if v >= 0 and v < 180:
+                return 0
+            if v >= 0 and sq.was_reported_alive():
+                left = left + sq.alive_count()
+    if left != 1 and least >= 180:
+        return 180
+    if least >= 600:
+        return 600
+    return 0
+
 @startup()
 script carry_clock():
     n = 0
@@ -450,6 +662,59 @@ script carry_clock():
             if n >= 60:
                 n = 0
                 print("cosmo_portal_2: no squad report from the game yet in this world: waits hold")
+        if cw_0.pending() or cw_1.pending() or cw_2.pending() or cw_3.pending() or cw_4.pending() or cw_5.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_9.pending() or cw_10.pending() or cw_11.pending() or cw_12.pending() or cw_13.pending() or cw_14.pending() or cw_15.pending() or cw_16.pending() or cw_17.pending() or cw_18.pending() or cw_19.pending() or cw_20.pending() or cw_21.pending() or cw_22.pending() or cw_23.pending() or cw_24.pending() or cw_25.pending() or cw_26.pending() or cw_27.pending() or cw_28.pending() or cw_29.pending() or cw_30.pending() or cw_31.pending() or cw_32.pending() or cw_33.pending() or cw_34.pending() or cw_35.pending() or cw_36.pending() or cw_37.pending() or cw_38.pending() or cw_39.pending() or cw_42.pending() or cw_43.pending() or cw_44.pending() or cw_45.pending() or cw_47.pending() or cw_48.pending() or cw_49.pending() or cw_50.pending() or cw_51.pending() or cw_52.pending() or cw_53.pending():
+            if idle_after([sq_ground_hive01, sq_ground_hive02, sq_ground_hive03, sq_ground_reinforce, sq_hillside_hive01, sq_hillside_hive02, sq_hillside_hive03, sq_hillside_hive04, sq_hillside_thrall01, sq_hillside_thrall02, sq_hillside_thrall03, sq_hillside_cleavers, sq_hillside_wizards, sq_hillside_thrall04, sq_hillside_thrall05, sq_hillside_thrall06, sq_hillside_boomer01, sq_hillside_reinforce, sq_bossbattle_knight01, sq_bossbattle_knight01x2, sq_bossbattle_hive01, sq_bossbattle_exploder1, sq_bossbattle_melee1, sq_bossbattle_boomer1, sq_bossbattle_boomer1_major, sq_bossbattle_wizard1, sq_bossbattle_knight02, sq_bossbattle_knight02x2, sq_bossbattle_hive02, sq_bossbattle_exploder2, sq_bossbattle_melee2, sq_bossbattle_boomer2, sq_acolytes1, sq_bossbattle_knight03, sq_bossbattle_knight03x2, sq_bossbattle_hive03, sq_bossbattle_exploder3, sq_bossbattle_melee3, sq_bossbattle_boomer3, sq_bossbattle_boomer4, sq_acolytes2, sq_bossbattle_knight04, sq_bossbattle_knight04x2, sq_bossbattle_hive04, sq_bossbattle_boomer5, sq_bossbattle_boomer5_major, sq_bossbattle_wizard2, sq_acolytes3, sq_bossbattle_boomer6, sq_bossbattle_boomer7, sq_bossbattle_wizard2_major], []) > 0:
+                cw_0.give_up("sq_ground_hive01", sq_ground_hive01, false)
+                cw_1.give_up("sq_ground_hive02", sq_ground_hive02, false)
+                cw_2.give_up("sq_ground_hive03", sq_ground_hive03, false)
+                cw_3.give_up("sq_ground_reinforce", sq_ground_reinforce, false)
+                cw_4.give_up("sq_hillside_hive01", sq_hillside_hive01, true)
+                cw_5.give_up("sq_hillside_hive02", sq_hillside_hive02, false)
+                cw_6.give_up("sq_hillside_hive03", sq_hillside_hive03, false)
+                cw_7.give_up("sq_hillside_hive04", sq_hillside_hive04, false)
+                cw_8.give_up("sq_hillside_thrall01", sq_hillside_thrall01, true)
+                cw_9.give_up("sq_hillside_thrall02", sq_hillside_thrall02, true)
+                cw_10.give_up("sq_hillside_thrall03", sq_hillside_thrall03, true)
+                cw_11.give_up("sq_hillside_cleavers", sq_hillside_cleavers, false)
+                cw_12.give_up("sq_hillside_wizards", sq_hillside_wizards, false)
+                cw_13.give_up("sq_hillside_thrall04", sq_hillside_thrall04, true)
+                cw_14.give_up("sq_hillside_thrall05", sq_hillside_thrall05, true)
+                cw_15.give_up("sq_hillside_thrall06", sq_hillside_thrall06, true)
+                cw_16.give_up("sq_hillside_boomer01", sq_hillside_boomer01, true)
+                cw_17.give_up("sq_hillside_reinforce", sq_hillside_reinforce, true)
+                cw_18.give_up("sq_bossbattle_knight01", sq_bossbattle_knight01, true)
+                cw_19.give_up("sq_bossbattle_knight01x2", sq_bossbattle_knight01x2, false)
+                cw_20.give_up("sq_bossbattle_hive01", sq_bossbattle_hive01, true)
+                cw_21.give_up("sq_bossbattle_exploder1", sq_bossbattle_exploder1, false)
+                cw_22.give_up("sq_bossbattle_melee1", sq_bossbattle_melee1, false)
+                cw_23.give_up("sq_bossbattle_boomer1", sq_bossbattle_boomer1, true)
+                cw_24.give_up("sq_bossbattle_boomer1_major", sq_bossbattle_boomer1_major, true)
+                cw_25.give_up("sq_bossbattle_wizard1", sq_bossbattle_wizard1, true)
+                cw_26.give_up("sq_bossbattle_knight02", sq_bossbattle_knight02, true)
+                cw_27.give_up("sq_bossbattle_knight02x2", sq_bossbattle_knight02x2, false)
+                cw_28.give_up("sq_bossbattle_hive02", sq_bossbattle_hive02, true)
+                cw_29.give_up("sq_bossbattle_exploder2", sq_bossbattle_exploder2, false)
+                cw_30.give_up("sq_bossbattle_melee2", sq_bossbattle_melee2, false)
+                cw_31.give_up("sq_bossbattle_boomer2", sq_bossbattle_boomer2, true)
+                cw_32.give_up("sq_acolytes1", sq_acolytes1, true)
+                cw_33.give_up("sq_bossbattle_knight03", sq_bossbattle_knight03, true)
+                cw_34.give_up("sq_bossbattle_knight03x2", sq_bossbattle_knight03x2, false)
+                cw_35.give_up("sq_bossbattle_hive03", sq_bossbattle_hive03, true)
+                cw_36.give_up("sq_bossbattle_exploder3", sq_bossbattle_exploder3, false)
+                cw_37.give_up("sq_bossbattle_melee3", sq_bossbattle_melee3, false)
+                cw_38.give_up("sq_bossbattle_boomer3", sq_bossbattle_boomer3, true)
+                cw_39.give_up("sq_bossbattle_boomer4", sq_bossbattle_boomer4, true)
+                cw_42.give_up("sq_acolytes2", sq_acolytes2, true)
+                cw_43.give_up("sq_bossbattle_knight04", sq_bossbattle_knight04, true)
+                cw_44.give_up("sq_bossbattle_knight04x2", sq_bossbattle_knight04x2, false)
+                cw_45.give_up("sq_bossbattle_hive04", sq_bossbattle_hive04, true)
+                cw_47.give_up("sq_bossbattle_boomer5", sq_bossbattle_boomer5, true)
+                cw_48.give_up("sq_bossbattle_boomer5_major", sq_bossbattle_boomer5_major, true)
+                cw_49.give_up("sq_bossbattle_wizard2", sq_bossbattle_wizard2, true)
+                cw_50.give_up("sq_acolytes3", sq_acolytes3, true)
+                cw_51.give_up("sq_bossbattle_boomer6", sq_bossbattle_boomer6, true)
+                cw_52.give_up("sq_bossbattle_boomer7", sq_bossbattle_boomer7, true)
+                cw_53.give_up("sq_bossbattle_wizard2_major", sq_bossbattle_wizard2_major, true)
 
 def arm_console():
     pf_strike_ghost02.arm()

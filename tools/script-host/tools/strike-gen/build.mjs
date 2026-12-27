@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import fs from "node:fs";
 import path from "node:path";
-import { EXEMPT_WORLDS, bundleKit, className, finalSquads, hasMembers, registerWorld, slotMode, NAMED_TARGETS, waitClass, waitedSquads } from "./carry.mjs";
+import { EXEMPT_WORLDS, bundleKit, className, finalSquads, hasMembers, idleSquads, registerIdle, registerWorld, slotMode, NAMED_TARGETS, waitClass, waitedSquads } from "./carry.mjs";
 import { clearMarkers, mark } from "./markers.mjs";
 import { flagDecls, flagStartup } from "./player_flags.mjs";
 import { AT_REST } from "./recorded_data.mjs";
@@ -57,13 +57,16 @@ export function build(spec) {
     built.push({ e, enc, body });
   }
   const finals = finalSquads(spec.phases, new Map(built.map(({ e, enc, body }) => [e.bundle, { body, arrays: enc.rows.arrays }])));
+  const worldIdle = built.some(({ body }) => /\b(?:squads_spent|fight_idle)\(/.test(body));
+  if (worldIdle) registerIdle(spec.world);
   for (const { e, enc, body: built0 } of built) {
     let body = built0;
+    const idle = idleSquads(body, enc.rows.arrays);
     // The shared wait on a squad (carry.mjs): every squad the bundle's script waits on gets a wait instance, and a placement of it is marked.
     const slots = waitedSquads(body, enc.rows.arrays).filter((n) => enc.rows.has(n)).map((ref) => ({ ref, row: enc.rows.byName.get(ref) })).filter((x) => hasMembers(x.row))
-      .map((x) => ({ ...x, ...slotMode(x, finals.get(e.bundle), NAMED_TARGETS[spec.world]) }));
+      .map((x) => ({ ...x, ...slotMode(x, idle.has(x.ref) ? undefined : finals.get(e.bundle), NAMED_TARGETS[spec.world]) }));
     if (!EXEMPT_WORLDS.has(spec.world)) noteSlots(spec.world, e.bundle, slots);
-    const kit = slots.length && !EXEMPT_WORLDS.has(spec.world) ? bundleKit(spec.world, slots, e.clockAfter) : null;
+    const kit = slots.length && !EXEMPT_WORLDS.has(spec.world) ? bundleKit(spec.world, slots, e.clockAfter, idle.size > 0) : null;
     if (kit) {
       const marked = new Set(slots.map((x) => x.ref));
       body = body.replace(/^(\s*)((?:\w+)(?:\[\d+\])?)\.place\(\)$/gm, (m, ind, ref) => (marked.has(ref) || ref === "sq" ? `${ind}carry_mark(${ref})\n${m}` : m));

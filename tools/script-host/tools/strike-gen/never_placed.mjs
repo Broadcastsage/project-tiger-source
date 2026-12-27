@@ -35,8 +35,10 @@ export function dropNeverPlaced(file, text) {
     const waits = [...t.matchAll(new RegExp(`\\b(cw_\\d+)\\.observe\\(${name}, `, "g"))].map((m) => m[1]);
     t = t
       // its wait instance: the mark, the check, the clock's look at it and the declaration
-      .replace(new RegExp(`^ +if sq == ${name}:\\n +(return )?cw_\\d+\\.(mark|gone)\\(.*\\n`, "gm"), "")
+      .replace(new RegExp(`^ +if sq == ${name}:\\n +(return )?cw_\\d+\\.(mark|gone|still_for)\\(.*\\n`, "gm"), "")
+      .replace(new RegExp(`^ +if sq == ${name}:\\n +return sq\\.was_reported_alive\\(\\).*\\n`, "gm"), "")
       .replace(new RegExp(`^ +held = cw_\\d+\\.observe\\(${name}, .*\\n`, "gm"), "")
+      .replace(new RegExp(`^ +cw_\\d+\\.give_up\\("${name}", .*\\n`, "gm"), "")
       // its placement and orders
       .replace(new RegExp(`^[ \\t]*(carry_mark|arm_squad)\\(${name}\\)[ \\t]*(#.*)?\\n`, "gm"), "")
       .replace(new RegExp(`^[ \\t]*field\\(${name}, .*\\n`, "gm"), "")  // a script's own "order and place"
@@ -46,6 +48,7 @@ export function dropNeverPlaced(file, text) {
         const items = inner.split(",").map((x) => x.trim());
         return items.includes(name) ? `[${items.filter((x) => x !== name).join(", ")}]` : all;
       });
+    for (const cw of waits) t = t.replace(new RegExp(`${cw}\\.pending\\(\\) or | or ${cw}\\.pending\\(\\)`, "g"), "");
     for (const cw of waits) t = t.replace(new RegExp(`^\\w+_squadwait ${cw}\\n`, "m"), "");
   }
   // a call that had nothing else

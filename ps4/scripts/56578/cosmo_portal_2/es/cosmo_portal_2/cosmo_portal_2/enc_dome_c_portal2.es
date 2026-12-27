@@ -300,6 +300,184 @@ def squad_gone(sq):
         return cw_47.gone(sq_fallen_trash_boss02, "sq_fallen_trash_boss02", false, "")
     return sq.alive_count() == 0
 
+# Ours: a squad of one member, reported alive and still up, is never released by idle time
+def lone(sq):
+    if sq == sq_fallen_captain01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_captain02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_captain03:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_captain03_major:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_captain05:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_shanks:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_shanks_1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_stealth:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_stealth_1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_major00_adds:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_major01_adds:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_groundsquad01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_dropsquad01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_dropsquad02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_dropsquad03:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_dropsquad04:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_dropsquad05:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_dropsquad06:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_objective_endsquad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hive_trash00:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hive_trash01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hive_trash02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hive_trash04:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hive_trash05:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hive_trash06:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_fallen_trash_boss01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    return false
+
+def lone_up(squads, groups):
+    for sq in squads:
+        if lone(sq):
+            return true
+    for group in groups:
+        for sq in group:
+            if lone(sq):
+                return true
+    return false
+
+# Ours: a fight that had a clock before, or the last fight of the world (never its boss), also goes on once nothing in it has changed for
+# 180 s (no loss, no new body, no new squad; 600 s with one body left) while the party was in the area with nobody down
+def squad_still(sq):
+    if sq == sq_fallen_initial01:
+        return cw_0.still_for()
+    if sq == sq_fallen_captain01:
+        return cw_1.still_for()
+    if sq == sq_fallen_initial02:
+        return cw_2.still_for()
+    if sq == sq_fallen_initial02_major:
+        return cw_3.still_for()
+    if sq == sq_fallen_captain02:
+        return cw_4.still_for()
+    if sq == sq_fallen_initial03:
+        return cw_5.still_for()
+    if sq == sq_fallen_initial03_major:
+        return cw_6.still_for()
+    if sq == sq_fallen_captain03:
+        return cw_7.still_for()
+    if sq == sq_fallen_captain03_major:
+        return cw_8.still_for()
+    if sq == sq_fallen_captain05:
+        return cw_10.still_for()
+    if sq == sq_fallen_shanks:
+        return cw_11.still_for()
+    if sq == sq_fallen_shanks_1:
+        return cw_12.still_for()
+    if sq == sq_fallen_stealth:
+        return cw_13.still_for()
+    if sq == sq_fallen_stealth_1:
+        return cw_14.still_for()
+    if sq == sq_phase02_initial01:
+        return cw_15.still_for()
+    if sq == sq_phase02_initial02:
+        return cw_16.still_for()
+    if sq == sq_phase02_initial03:
+        return cw_17.still_for()
+    if sq == sq_phase02_initial04:
+        return cw_18.still_for()
+    if sq == sq_objective_major00:
+        return cw_19.still_for()
+    if sq == sq_objective_major00_adds:
+        return cw_20.still_for()
+    if sq == sq_objective_major01_adds:
+        return cw_22.still_for()
+    if sq == sq_objective_groundsquad01:
+        return cw_23.still_for()
+    if sq == sq_objective_groundsquad02:
+        return cw_24.still_for()
+    if sq == sq_objective_dropsquad01:
+        return cw_25.still_for()
+    if sq == sq_objective_dropsquad02:
+        return cw_26.still_for()
+    if sq == sq_objective_dropsquad03:
+        return cw_27.still_for()
+    if sq == sq_objective_dropsquad04:
+        return cw_28.still_for()
+    if sq == sq_objective_dropsquad05:
+        return cw_29.still_for()
+    if sq == sq_objective_dropsquad06:
+        return cw_30.still_for()
+    if sq == sq_objective_endsquad:
+        return cw_31.still_for()
+    if sq == sq_hive_trash00:
+        return cw_32.still_for()
+    if sq == sq_hive_trash01:
+        return cw_33.still_for()
+    if sq == sq_hive_trash02:
+        return cw_34.still_for()
+    if sq == sq_hive_trash04:
+        return cw_39.still_for()
+    if sq == sq_hive_trash05:
+        return cw_40.still_for()
+    if sq == sq_hive_trash06:
+        return cw_41.still_for()
+    if sq == sq_fallen_trash05:
+        return cw_44.still_for()
+    if sq == sq_fallen_trash06:
+        return cw_45.still_for()
+    if sq == sq_fallen_trash_boss01:
+        return cw_46.still_for()
+    if sq == sq_fallen_trash_boss02:
+        return cw_47.still_for()
+    return -1
+
+# the seconds without a change after which this fight counts as idle, once it has had them; 0 before
+def idle_after(squads, groups):
+    least = -1
+    left = 0
+    for sq in squads:
+        v = squad_still(sq)
+        if v >= 0 and (least < 0 or v < least):
+            least = v
+        if v >= 0 and v < 180:
+            return 0
+        if v >= 0 and sq.was_reported_alive():
+            left = left + sq.alive_count()
+    for group in groups:
+        for sq in group:
+            v = squad_still(sq)
+            if v >= 0 and (least < 0 or v < least):
+                least = v
+            if v >= 0 and v < 180:
+                return 0
+            if v >= 0 and sq.was_reported_alive():
+                left = left + sq.alive_count()
+    if left != 1 and least >= 180:
+        return 180
+    if least >= 600:
+        return 600
+    return 0
+
 @startup()
 script carry_clock():
     n = 0
@@ -351,6 +529,48 @@ script carry_clock():
             if n >= 60:
                 n = 0
                 print("cosmo_portal_2: no squad report from the game yet in this world: waits hold")
+        if cw_0.pending() or cw_1.pending() or cw_2.pending() or cw_3.pending() or cw_4.pending() or cw_5.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_10.pending() or cw_11.pending() or cw_12.pending() or cw_13.pending() or cw_14.pending() or cw_15.pending() or cw_16.pending() or cw_17.pending() or cw_18.pending() or cw_19.pending() or cw_20.pending() or cw_22.pending() or cw_23.pending() or cw_24.pending() or cw_25.pending() or cw_26.pending() or cw_27.pending() or cw_28.pending() or cw_29.pending() or cw_30.pending() or cw_31.pending() or cw_32.pending() or cw_33.pending() or cw_34.pending() or cw_39.pending() or cw_40.pending() or cw_41.pending() or cw_44.pending() or cw_45.pending() or cw_46.pending() or cw_47.pending():
+            if idle_after([sq_fallen_initial01, sq_fallen_captain01, sq_fallen_initial02, sq_fallen_initial02_major, sq_fallen_captain02, sq_fallen_initial03, sq_fallen_initial03_major, sq_fallen_captain03, sq_fallen_captain03_major, sq_fallen_captain05, sq_fallen_shanks, sq_fallen_shanks_1, sq_fallen_stealth, sq_fallen_stealth_1, sq_phase02_initial01, sq_phase02_initial02, sq_phase02_initial03, sq_phase02_initial04, sq_objective_major00, sq_objective_major00_adds, sq_objective_major01_adds, sq_objective_groundsquad01, sq_objective_groundsquad02, sq_objective_dropsquad01, sq_objective_dropsquad02, sq_objective_dropsquad03, sq_objective_dropsquad04, sq_objective_dropsquad05, sq_objective_dropsquad06, sq_objective_endsquad, sq_hive_trash00, sq_hive_trash01, sq_hive_trash02, sq_hive_trash04, sq_hive_trash05, sq_hive_trash06, sq_fallen_trash05, sq_fallen_trash06, sq_fallen_trash_boss01, sq_fallen_trash_boss02], []) > 0:
+                cw_0.give_up("sq_fallen_initial01", sq_fallen_initial01, false)
+                cw_1.give_up("sq_fallen_captain01", sq_fallen_captain01, true)
+                cw_2.give_up("sq_fallen_initial02", sq_fallen_initial02, false)
+                cw_3.give_up("sq_fallen_initial02_major", sq_fallen_initial02_major, false)
+                cw_4.give_up("sq_fallen_captain02", sq_fallen_captain02, true)
+                cw_5.give_up("sq_fallen_initial03", sq_fallen_initial03, false)
+                cw_6.give_up("sq_fallen_initial03_major", sq_fallen_initial03_major, false)
+                cw_7.give_up("sq_fallen_captain03", sq_fallen_captain03, true)
+                cw_8.give_up("sq_fallen_captain03_major", sq_fallen_captain03_major, true)
+                cw_10.give_up("sq_fallen_captain05", sq_fallen_captain05, true)
+                cw_11.give_up("sq_fallen_shanks", sq_fallen_shanks, true)
+                cw_12.give_up("sq_fallen_shanks_1", sq_fallen_shanks_1, true)
+                cw_13.give_up("sq_fallen_stealth", sq_fallen_stealth, true)
+                cw_14.give_up("sq_fallen_stealth_1", sq_fallen_stealth_1, true)
+                cw_15.give_up("sq_phase02_initial01", sq_phase02_initial01, false)
+                cw_16.give_up("sq_phase02_initial02", sq_phase02_initial02, false)
+                cw_17.give_up("sq_phase02_initial03", sq_phase02_initial03, false)
+                cw_18.give_up("sq_phase02_initial04", sq_phase02_initial04, false)
+                cw_19.give_up("sq_objective_major00", sq_objective_major00, false)
+                cw_20.give_up("sq_objective_major00_adds", sq_objective_major00_adds, true)
+                cw_22.give_up("sq_objective_major01_adds", sq_objective_major01_adds, true)
+                cw_23.give_up("sq_objective_groundsquad01", sq_objective_groundsquad01, true)
+                cw_24.give_up("sq_objective_groundsquad02", sq_objective_groundsquad02, false)
+                cw_25.give_up("sq_objective_dropsquad01", sq_objective_dropsquad01, true)
+                cw_26.give_up("sq_objective_dropsquad02", sq_objective_dropsquad02, true)
+                cw_27.give_up("sq_objective_dropsquad03", sq_objective_dropsquad03, true)
+                cw_28.give_up("sq_objective_dropsquad04", sq_objective_dropsquad04, true)
+                cw_29.give_up("sq_objective_dropsquad05", sq_objective_dropsquad05, true)
+                cw_30.give_up("sq_objective_dropsquad06", sq_objective_dropsquad06, true)
+                cw_31.give_up("sq_objective_endsquad", sq_objective_endsquad, true)
+                cw_32.give_up("sq_hive_trash00", sq_hive_trash00, true)
+                cw_33.give_up("sq_hive_trash01", sq_hive_trash01, true)
+                cw_34.give_up("sq_hive_trash02", sq_hive_trash02, true)
+                cw_39.give_up("sq_hive_trash04", sq_hive_trash04, true)
+                cw_40.give_up("sq_hive_trash05", sq_hive_trash05, true)
+                cw_41.give_up("sq_hive_trash06", sq_hive_trash06, true)
+                cw_44.give_up("sq_fallen_trash05", sq_fallen_trash05, false)
+                cw_45.give_up("sq_fallen_trash06", sq_fallen_trash06, false)
+                cw_46.give_up("sq_fallen_trash_boss01", sq_fallen_trash_boss01, true)
+                cw_47.give_up("sq_fallen_trash_boss02", sq_fallen_trash_boss02, false)
 
 def arm_console():
     pf_strike_ghost01.arm()

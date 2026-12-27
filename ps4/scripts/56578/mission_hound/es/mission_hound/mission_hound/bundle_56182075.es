@@ -264,6 +264,166 @@ script carry_clock():
             if n >= 60:
                 n = 0
                 print("mission_hound: no squad report from the game yet in this world: waits hold")
+        if cw_0.pending() or cw_1.pending() or cw_2.pending() or cw_3.pending() or cw_4.pending() or cw_5.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_9.pending() or cw_10.pending() or cw_11.pending() or cw_12.pending() or cw_13.pending() or cw_14.pending() or cw_15.pending() or cw_16.pending() or cw_17.pending() or cw_18.pending() or cw_19.pending() or cw_23.pending() or cw_24.pending() or cw_25.pending() or cw_26.pending() or cw_27.pending() or cw_28.pending():
+            if idle_after([hound_trench_1_dreg_squad, hound_trench_2_dreg_squad, hound_trench_3_dreg_squad, hound_trenches_dreg_2_capt_1_squad, hound_trenches_vandal_2_shank_1_squad, hound_trenches_shank_2_capt_1_squad, hound_trenches_capt_1_squad_1, hound_trenches_capt_1_squad_2, hound_trenches_capt_1_squad_3, hound_trenches_dreg_3_squad, hound_trenches_vandal_1_squad, hound_trenches_vandal_1_squad_1, hound_trenches_serv_2_squad, hound_trenches_dreg_2_squad, hound_trenches_vandal_1_dreg_2_squad, hound_trenches_dreg_4_squad, hound_trenches_vandal_1_shank_2_squad, hound_trenches_shank_2_squad, hound_trenches_siva_tank_squad, hound_trenches_sivatank_skiff_squad, hound_trenches_reinforce_left_squad, hound_trenches_reinforce_left_squad_2, hound_trenches_reinforce_right_squad, hound_trenches_reinforce_right_squad_2, hound_trenches_melee_left_squad, hound_trenches_melee_right_squad, hound_trenches_reinforce_captain_squad], []) > 0:
+                cw_0.give_up("hound_trench_1_dreg_squad", hound_trench_1_dreg_squad, true)
+                cw_1.give_up("hound_trench_2_dreg_squad", hound_trench_2_dreg_squad, true)
+                cw_2.give_up("hound_trench_3_dreg_squad", hound_trench_3_dreg_squad, true)
+                cw_3.give_up("hound_trenches_dreg_2_capt_1_squad", hound_trenches_dreg_2_capt_1_squad, false)
+                cw_4.give_up("hound_trenches_vandal_2_shank_1_squad", hound_trenches_vandal_2_shank_1_squad, false)
+                cw_5.give_up("hound_trenches_shank_2_capt_1_squad", hound_trenches_shank_2_capt_1_squad, false)
+                cw_6.give_up("hound_trenches_capt_1_squad_1", hound_trenches_capt_1_squad_1, true)
+                cw_7.give_up("hound_trenches_capt_1_squad_2", hound_trenches_capt_1_squad_2, true)
+                cw_8.give_up("hound_trenches_capt_1_squad_3", hound_trenches_capt_1_squad_3, true)
+                cw_9.give_up("hound_trenches_dreg_3_squad", hound_trenches_dreg_3_squad, true)
+                cw_10.give_up("hound_trenches_vandal_1_squad", hound_trenches_vandal_1_squad, true)
+                cw_11.give_up("hound_trenches_vandal_1_squad_1", hound_trenches_vandal_1_squad_1, true)
+                cw_12.give_up("hound_trenches_serv_2_squad", hound_trenches_serv_2_squad, true)
+                cw_13.give_up("hound_trenches_dreg_2_squad", hound_trenches_dreg_2_squad, true)
+                cw_14.give_up("hound_trenches_vandal_1_dreg_2_squad", hound_trenches_vandal_1_dreg_2_squad, false)
+                cw_15.give_up("hound_trenches_dreg_4_squad", hound_trenches_dreg_4_squad, true)
+                cw_16.give_up("hound_trenches_vandal_1_shank_2_squad", hound_trenches_vandal_1_shank_2_squad, false)
+                cw_17.give_up("hound_trenches_shank_2_squad", hound_trenches_shank_2_squad, true)
+                cw_18.give_up("hound_trenches_siva_tank_squad", hound_trenches_siva_tank_squad, true)
+                cw_19.give_up("hound_trenches_sivatank_skiff_squad", hound_trenches_sivatank_skiff_squad, true)
+                cw_23.give_up("hound_trenches_reinforce_left_squad", hound_trenches_reinforce_left_squad, false)
+                cw_24.give_up("hound_trenches_reinforce_left_squad_2", hound_trenches_reinforce_left_squad_2, false)
+                cw_25.give_up("hound_trenches_reinforce_right_squad", hound_trenches_reinforce_right_squad, false)
+                cw_26.give_up("hound_trenches_reinforce_right_squad_2", hound_trenches_reinforce_right_squad_2, false)
+                cw_27.give_up("hound_trenches_melee_left_squad", hound_trenches_melee_left_squad, false)
+                cw_28.give_up("hound_trenches_melee_right_squad", hound_trenches_melee_right_squad, false)
+
+# Ours: a squad of one member, reported alive and still up, is never released by idle time
+def lone(sq):
+    if sq == hound_trench_1_dreg_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trench_2_dreg_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trench_3_dreg_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_capt_1_squad_1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_capt_1_squad_2:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_capt_1_squad_3:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_dreg_3_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_vandal_1_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_vandal_1_squad_1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_serv_2_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_dreg_2_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_dreg_4_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_shank_2_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_siva_tank_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_sivatank_skiff_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == hound_trenches_reinforce_captain_squad:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    return false
+
+def lone_up(squads, groups):
+    for sq in squads:
+        if lone(sq):
+            return true
+    for group in groups:
+        for sq in group:
+            if lone(sq):
+                return true
+    return false
+
+# Ours: a fight that had a clock before, or the last fight of the world (never its boss), also goes on once nothing in it has changed for
+# 180 s (no loss, no new body, no new squad; 600 s with one body left) while the party was in the area with nobody down
+def squad_still(sq):
+    if sq == hound_trench_1_dreg_squad:
+        return cw_0.still_for()
+    if sq == hound_trench_2_dreg_squad:
+        return cw_1.still_for()
+    if sq == hound_trench_3_dreg_squad:
+        return cw_2.still_for()
+    if sq == hound_trenches_dreg_2_capt_1_squad:
+        return cw_3.still_for()
+    if sq == hound_trenches_vandal_2_shank_1_squad:
+        return cw_4.still_for()
+    if sq == hound_trenches_shank_2_capt_1_squad:
+        return cw_5.still_for()
+    if sq == hound_trenches_capt_1_squad_1:
+        return cw_6.still_for()
+    if sq == hound_trenches_capt_1_squad_2:
+        return cw_7.still_for()
+    if sq == hound_trenches_capt_1_squad_3:
+        return cw_8.still_for()
+    if sq == hound_trenches_dreg_3_squad:
+        return cw_9.still_for()
+    if sq == hound_trenches_vandal_1_squad:
+        return cw_10.still_for()
+    if sq == hound_trenches_vandal_1_squad_1:
+        return cw_11.still_for()
+    if sq == hound_trenches_serv_2_squad:
+        return cw_12.still_for()
+    if sq == hound_trenches_dreg_2_squad:
+        return cw_13.still_for()
+    if sq == hound_trenches_vandal_1_dreg_2_squad:
+        return cw_14.still_for()
+    if sq == hound_trenches_dreg_4_squad:
+        return cw_15.still_for()
+    if sq == hound_trenches_vandal_1_shank_2_squad:
+        return cw_16.still_for()
+    if sq == hound_trenches_shank_2_squad:
+        return cw_17.still_for()
+    if sq == hound_trenches_siva_tank_squad:
+        return cw_18.still_for()
+    if sq == hound_trenches_sivatank_skiff_squad:
+        return cw_19.still_for()
+    if sq == hound_trenches_reinforce_left_squad:
+        return cw_23.still_for()
+    if sq == hound_trenches_reinforce_left_squad_2:
+        return cw_24.still_for()
+    if sq == hound_trenches_reinforce_right_squad:
+        return cw_25.still_for()
+    if sq == hound_trenches_reinforce_right_squad_2:
+        return cw_26.still_for()
+    if sq == hound_trenches_melee_left_squad:
+        return cw_27.still_for()
+    if sq == hound_trenches_melee_right_squad:
+        return cw_28.still_for()
+    if sq == hound_trenches_reinforce_captain_squad:
+        return cw_29.still_for()
+    return -1
+
+# the seconds without a change after which this fight counts as idle, once it has had them; 0 before
+def idle_after(squads, groups):
+    least = -1
+    left = 0
+    for sq in squads:
+        v = squad_still(sq)
+        if v >= 0 and (least < 0 or v < least):
+            least = v
+        if v >= 0 and v < 180:
+            return 0
+        if v >= 0 and sq.was_reported_alive():
+            left = left + sq.alive_count()
+    for group in groups:
+        for sq in group:
+            v = squad_still(sq)
+            if v >= 0 and (least < 0 or v < least):
+                least = v
+            if v >= 0 and v < 180:
+                return 0
+            if v >= 0 and sq.was_reported_alive():
+                left = left + sq.alive_count()
+    if left != 1 and least >= 180:
+        return 180
+    if least >= 600:
+        return 600
+    return 0
 
 def place_group(squads):
     for sq in squads:

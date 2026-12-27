@@ -97,6 +97,90 @@ def squad_gone(sq):
         return cw_10.gone(sq_ledge_taken_snipers, "sq_ledge_taken_snipers", false, "")
     return sq.alive_count() == 0
 
+# Ours: a squad of one member, reported alive and still up, is never released by idle time
+def lone(sq):
+    if sq == sq_entrance_fallen:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_entrance_taken:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_taken_bottom01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_taken_bottom02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_taken_snipers:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_bottom_taken_big:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_taken_hall:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_ledge_taken:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    return false
+
+def lone_up(squads, groups):
+    for sq in squads:
+        if lone(sq):
+            return true
+    for group in groups:
+        for sq in group:
+            if lone(sq):
+                return true
+    return false
+
+# Ours: a fight that had a clock before, or the last fight of the world (never its boss), also goes on once nothing in it has changed for
+# 180 s (no loss, no new body, no new squad; 600 s with one body left) while the party was in the area with nobody down
+def squad_still(sq):
+    if sq == sq_entrance_fallen:
+        return cw_0.still_for()
+    if sq == sq_entrance_taken:
+        return cw_1.still_for()
+    if sq == sq_bottom_fallen:
+        return cw_2.still_for()
+    if sq == sq_taken_bottom01:
+        return cw_3.still_for()
+    if sq == sq_taken_bottom02:
+        return cw_4.still_for()
+    if sq == sq_taken_snipers:
+        return cw_5.still_for()
+    if sq == sq_bottom_taken_big:
+        return cw_6.still_for()
+    if sq == sq_taken_hall:
+        return cw_7.still_for()
+    if sq == sq_ledge_fallen:
+        return cw_8.still_for()
+    if sq == sq_ledge_taken:
+        return cw_9.still_for()
+    if sq == sq_ledge_taken_snipers:
+        return cw_10.still_for()
+    return -1
+
+# the seconds without a change after which this fight counts as idle, once it has had them; 0 before
+def idle_after(squads, groups):
+    least = -1
+    left = 0
+    for sq in squads:
+        v = squad_still(sq)
+        if v >= 0 and (least < 0 or v < least):
+            least = v
+        if v >= 0 and v < 180:
+            return 0
+        if v >= 0 and sq.was_reported_alive():
+            left = left + sq.alive_count()
+    for group in groups:
+        for sq in group:
+            v = squad_still(sq)
+            if v >= 0 and (least < 0 or v < least):
+                least = v
+            if v >= 0 and v < 180:
+                return 0
+            if v >= 0 and sq.was_reported_alive():
+                left = left + sq.alive_count()
+    if left != 1 and least >= 180:
+        return 180
+    if least >= 600:
+        return 600
+    return 0
+
 @startup()
 script carry_clock():
     n = 0
@@ -119,6 +203,19 @@ script carry_clock():
             if n >= 60:
                 n = 0
                 print("venus_portal_2_redux: no squad report from the game yet in this world: waits hold")
+        if cw_0.pending() or cw_1.pending() or cw_2.pending() or cw_3.pending() or cw_4.pending() or cw_5.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_9.pending() or cw_10.pending():
+            if idle_after([sq_entrance_fallen, sq_entrance_taken, sq_bottom_fallen, sq_taken_bottom01, sq_taken_bottom02, sq_taken_snipers, sq_bottom_taken_big, sq_taken_hall, sq_ledge_fallen, sq_ledge_taken, sq_ledge_taken_snipers], []) > 0:
+                cw_0.give_up("sq_entrance_fallen", sq_entrance_fallen, true)
+                cw_1.give_up("sq_entrance_taken", sq_entrance_taken, true)
+                cw_2.give_up("sq_bottom_fallen", sq_bottom_fallen, false)
+                cw_3.give_up("sq_taken_bottom01", sq_taken_bottom01, true)
+                cw_4.give_up("sq_taken_bottom02", sq_taken_bottom02, true)
+                cw_5.give_up("sq_taken_snipers", sq_taken_snipers, true)
+                cw_6.give_up("sq_bottom_taken_big", sq_bottom_taken_big, true)
+                cw_7.give_up("sq_taken_hall", sq_taken_hall, true)
+                cw_8.give_up("sq_ledge_fallen", sq_ledge_fallen, false)
+                cw_9.give_up("sq_ledge_taken", sq_ledge_taken, true)
+                cw_10.give_up("sq_ledge_taken_snipers", sq_ledge_taken_snipers, false)
 
 def place_group(squads):
     for sq in squads:

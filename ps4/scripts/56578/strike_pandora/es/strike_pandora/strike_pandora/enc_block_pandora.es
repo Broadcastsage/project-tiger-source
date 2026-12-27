@@ -162,6 +162,137 @@ script carry_clock():
             if n >= 60:
                 n = 0
                 print("strike_pandora: no squad report from the game yet in this world: waits hold")
+        if cw_0.pending() or cw_1.pending() or cw_2.pending() or cw_3.pending() or cw_4.pending() or cw_5.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_10.pending() or cw_12.pending() or cw_13.pending() or cw_14.pending() or cw_15.pending() or cw_16.pending() or cw_17.pending() or cw_18.pending():
+            if idle_after([sq_initial_lower, sq_initial_thrall01, sq_initial_thrall02, sq_rabbit, sq_main_trooper, sq_thrall_from_soup, sq_shadow_thrall1, sq_shadow_thrall2, sq_troopers1, sq_wizard1, sq_reinf_left, sq_reinf_right, sq_anchor_wizard, sq_named_wizard, sq_named_knight, sq_lurkturret_left, sq_lurkturret_right], []) > 0:
+                cw_0.give_up("sq_initial_lower", sq_initial_lower, true)
+                cw_1.give_up("sq_initial_thrall01", sq_initial_thrall01, true)
+                cw_2.give_up("sq_initial_thrall02", sq_initial_thrall02, true)
+                cw_3.give_up("sq_rabbit", sq_rabbit, true)
+                cw_4.give_up("sq_main_trooper", sq_main_trooper, true)
+                cw_5.give_up("sq_thrall_from_soup", sq_thrall_from_soup, true)
+                cw_6.give_up("sq_shadow_thrall1", sq_shadow_thrall1, true)
+                cw_7.give_up("sq_shadow_thrall2", sq_shadow_thrall2, true)
+                cw_8.give_up("sq_troopers1", sq_troopers1, true)
+                cw_10.give_up("sq_wizard1", sq_wizard1, false)
+                cw_12.give_up("sq_reinf_left", sq_reinf_left, true)
+                cw_13.give_up("sq_reinf_right", sq_reinf_right, true)
+                cw_14.give_up("sq_anchor_wizard", sq_anchor_wizard, true)
+                cw_15.give_up("sq_named_wizard", sq_named_wizard, true)
+                cw_16.give_up("sq_named_knight", sq_named_knight, true)
+                cw_17.give_up("sq_lurkturret_left", sq_lurkturret_left, true)
+                cw_18.give_up("sq_lurkturret_right", sq_lurkturret_right, true)
+
+# Ours: a squad of one member, reported alive and still up, is never released by idle time
+def lone(sq):
+    if sq == sq_initial_lower:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_initial_thrall01:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_initial_thrall02:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_rabbit:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_main_trooper:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_thrall_from_soup:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_shadow_thrall1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_shadow_thrall2:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_troopers1:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_reinf_left:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_reinf_right:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_anchor_wizard:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_named_wizard:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_named_knight:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_lurkturret_left:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_lurkturret_right:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    return false
+
+def lone_up(squads, groups):
+    for sq in squads:
+        if lone(sq):
+            return true
+    for group in groups:
+        for sq in group:
+            if lone(sq):
+                return true
+    return false
+
+# Ours: a fight that had a clock before, or the last fight of the world (never its boss), also goes on once nothing in it has changed for
+# 180 s (no loss, no new body, no new squad; 600 s with one body left) while the party was in the area with nobody down
+def squad_still(sq):
+    if sq == sq_initial_lower:
+        return cw_0.still_for()
+    if sq == sq_initial_thrall01:
+        return cw_1.still_for()
+    if sq == sq_initial_thrall02:
+        return cw_2.still_for()
+    if sq == sq_rabbit:
+        return cw_3.still_for()
+    if sq == sq_main_trooper:
+        return cw_4.still_for()
+    if sq == sq_thrall_from_soup:
+        return cw_5.still_for()
+    if sq == sq_shadow_thrall1:
+        return cw_6.still_for()
+    if sq == sq_shadow_thrall2:
+        return cw_7.still_for()
+    if sq == sq_troopers1:
+        return cw_8.still_for()
+    if sq == sq_wizard1:
+        return cw_10.still_for()
+    if sq == sq_reinf_left:
+        return cw_12.still_for()
+    if sq == sq_reinf_right:
+        return cw_13.still_for()
+    if sq == sq_anchor_wizard:
+        return cw_14.still_for()
+    if sq == sq_named_wizard:
+        return cw_15.still_for()
+    if sq == sq_named_knight:
+        return cw_16.still_for()
+    if sq == sq_lurkturret_left:
+        return cw_17.still_for()
+    if sq == sq_lurkturret_right:
+        return cw_18.still_for()
+    return -1
+
+# the seconds without a change after which this fight counts as idle, once it has had them; 0 before
+def idle_after(squads, groups):
+    least = -1
+    left = 0
+    for sq in squads:
+        v = squad_still(sq)
+        if v >= 0 and (least < 0 or v < least):
+            least = v
+        if v >= 0 and v < 180:
+            return 0
+        if v >= 0 and sq.was_reported_alive():
+            left = left + sq.alive_count()
+    for group in groups:
+        for sq in group:
+            v = squad_still(sq)
+            if v >= 0 and (least < 0 or v < least):
+                least = v
+            if v >= 0 and v < 180:
+                return 0
+            if v >= 0 and sq.was_reported_alive():
+                left = left + sq.alive_count()
+    if left != 1 and least >= 180:
+        return 180
+    if least >= 600:
+        return 600
+    return 0
 
 def place_group(squads):
     for sq in squads:

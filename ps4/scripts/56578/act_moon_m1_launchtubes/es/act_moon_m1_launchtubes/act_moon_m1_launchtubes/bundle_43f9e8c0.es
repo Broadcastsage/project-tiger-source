@@ -227,6 +227,153 @@ script carry_clock():
             if n >= 60:
                 n = 0
                 print("act_moon_m1_launchtubes: no squad report from the game yet in this world: waits hold")
+        if cw_0.pending() or cw_1.pending() or cw_2.pending() or cw_3.pending() or cw_4.pending() or cw_5.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_9.pending() or cw_10.pending() or cw_11.pending() or cw_12.pending() or cw_13.pending() or cw_14.pending() or cw_15.pending() or cw_16.pending() or cw_17.pending() or cw_18.pending() or cw_19.pending() or cw_20.pending() or cw_21.pending() or cw_22.pending():
+            if idle_after([sq_hp_1_troopers_l, sq_hp_1_troopers_r, sq_hp_2_thrall, sq_hp_3_thrall, sq_hp_2_troopers, sq_hp_2_troopers_tower, sq_tube_front, sq_tube_shuttle, sq_tube_rear, sq_tube_rear_upper, sq_tube_thrall_a, sq_tube_thrall_b, sq_tube_thrall_c, sq_end_right_a, sq_end_right_b, sq_end_right_thrall, sq_end_center_a, sq_end_center_b, sq_end_center_thrall, sq_end_exit_a, sq_end_exit_b, sq_end_exit_thrall, sq_court_high_b], []) > 0:
+                cw_0.give_up("sq_hp_1_troopers_l", sq_hp_1_troopers_l, true)
+                cw_1.give_up("sq_hp_1_troopers_r", sq_hp_1_troopers_r, true)
+                cw_2.give_up("sq_hp_2_thrall", sq_hp_2_thrall, false)
+                cw_3.give_up("sq_hp_3_thrall", sq_hp_3_thrall, false)
+                cw_4.give_up("sq_hp_2_troopers", sq_hp_2_troopers, true)
+                cw_5.give_up("sq_hp_2_troopers_tower", sq_hp_2_troopers_tower, true)
+                cw_6.give_up("sq_tube_front", sq_tube_front, true)
+                cw_7.give_up("sq_tube_shuttle", sq_tube_shuttle, false)
+                cw_8.give_up("sq_tube_rear", sq_tube_rear, false)
+                cw_9.give_up("sq_tube_rear_upper", sq_tube_rear_upper, true)
+                cw_10.give_up("sq_tube_thrall_a", sq_tube_thrall_a, true)
+                cw_11.give_up("sq_tube_thrall_b", sq_tube_thrall_b, true)
+                cw_12.give_up("sq_tube_thrall_c", sq_tube_thrall_c, true)
+                cw_13.give_up("sq_end_right_a", sq_end_right_a, true)
+                cw_14.give_up("sq_end_right_b", sq_end_right_b, true)
+                cw_15.give_up("sq_end_right_thrall", sq_end_right_thrall, true)
+                cw_16.give_up("sq_end_center_a", sq_end_center_a, true)
+                cw_17.give_up("sq_end_center_b", sq_end_center_b, true)
+                cw_18.give_up("sq_end_center_thrall", sq_end_center_thrall, false)
+                cw_19.give_up("sq_end_exit_a", sq_end_exit_a, false)
+                cw_20.give_up("sq_end_exit_b", sq_end_exit_b, false)
+                cw_21.give_up("sq_end_exit_thrall", sq_end_exit_thrall, false)
+                cw_22.give_up("sq_court_high_b", sq_court_high_b, true)
+
+# Ours: a squad of one member, reported alive and still up, is never released by idle time
+def lone(sq):
+    if sq == sq_hp_1_troopers_l:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hp_1_troopers_r:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hp_2_troopers:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_hp_2_troopers_tower:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_tube_front:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_tube_rear_upper:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_tube_thrall_a:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_tube_thrall_b:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_tube_thrall_c:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_end_right_a:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_end_right_b:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_end_right_thrall:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_end_center_a:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_end_center_b:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    if sq == sq_court_high_b:
+        return sq.was_reported_alive() and sq.alive_count() > 0
+    return false
+
+def lone_up(squads, groups):
+    for sq in squads:
+        if lone(sq):
+            return true
+    for group in groups:
+        for sq in group:
+            if lone(sq):
+                return true
+    return false
+
+# Ours: a fight that had a clock before, or the last fight of the world (never its boss), also goes on once nothing in it has changed for
+# 180 s (no loss, no new body, no new squad; 600 s with one body left) while the party was in the area with nobody down
+def squad_still(sq):
+    if sq == sq_hp_1_troopers_l:
+        return cw_0.still_for()
+    if sq == sq_hp_1_troopers_r:
+        return cw_1.still_for()
+    if sq == sq_hp_2_thrall:
+        return cw_2.still_for()
+    if sq == sq_hp_3_thrall:
+        return cw_3.still_for()
+    if sq == sq_hp_2_troopers:
+        return cw_4.still_for()
+    if sq == sq_hp_2_troopers_tower:
+        return cw_5.still_for()
+    if sq == sq_tube_front:
+        return cw_6.still_for()
+    if sq == sq_tube_shuttle:
+        return cw_7.still_for()
+    if sq == sq_tube_rear:
+        return cw_8.still_for()
+    if sq == sq_tube_rear_upper:
+        return cw_9.still_for()
+    if sq == sq_tube_thrall_a:
+        return cw_10.still_for()
+    if sq == sq_tube_thrall_b:
+        return cw_11.still_for()
+    if sq == sq_tube_thrall_c:
+        return cw_12.still_for()
+    if sq == sq_end_right_a:
+        return cw_13.still_for()
+    if sq == sq_end_right_b:
+        return cw_14.still_for()
+    if sq == sq_end_right_thrall:
+        return cw_15.still_for()
+    if sq == sq_end_center_a:
+        return cw_16.still_for()
+    if sq == sq_end_center_b:
+        return cw_17.still_for()
+    if sq == sq_end_center_thrall:
+        return cw_18.still_for()
+    if sq == sq_end_exit_a:
+        return cw_19.still_for()
+    if sq == sq_end_exit_b:
+        return cw_20.still_for()
+    if sq == sq_end_exit_thrall:
+        return cw_21.still_for()
+    if sq == sq_court_high_b:
+        return cw_22.still_for()
+    return -1
+
+# the seconds without a change after which this fight counts as idle, once it has had them; 0 before
+def idle_after(squads, groups):
+    least = -1
+    left = 0
+    for sq in squads:
+        v = squad_still(sq)
+        if v >= 0 and (least < 0 or v < least):
+            least = v
+        if v >= 0 and v < 180:
+            return 0
+        if v >= 0 and sq.was_reported_alive():
+            left = left + sq.alive_count()
+    for group in groups:
+        for sq in group:
+            v = squad_still(sq)
+            if v >= 0 and (least < 0 or v < least):
+                least = v
+            if v >= 0 and v < 180:
+                return 0
+            if v >= 0 and sq.was_reported_alive():
+                left = left + sq.alive_count()
+    if left != 1 and least >= 180:
+        return 180
+    if least >= 600:
+        return 600
+    return 0
 
 def place_group(squads):
     for sq in squads:
