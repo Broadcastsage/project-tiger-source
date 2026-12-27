@@ -3,6 +3,9 @@
 // Exercise the actual extract/prepare callbacks using only synthetic host records.
 #include "../src/d1interp.c"
 #include <assert.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #include <sys/mman.h>
 
 int d1_mem_valid(u64 addr, u64 len) { return addr && len; }
@@ -1016,6 +1019,95 @@ static void test_third_person_orbit_late_latch(void) {
     assert(!obs_pivot_active());
 }
 
+#ifdef __linux__
+static void* cui_sync_worker(void* arg) {
+    u64 pkt = (u64)(uintptr_t)arg;
+    on_cui_x4_before(pkt);
+    return NULL;
+}
+#endif
+
+static void test_hud_projection_sync(void) {
+    // Enemy nameplate 3D world-position interpolation on local stack copy.
+    HudTargetSlot slot = {0};
+    float p[3] = {10.0f, 2.0f, 1.0f};
+    hud_target_step(&slot, 42, p, 10, 0.5f); // first frame: quarantine snap
+    assert(fabsf(p[0] - 10.0f) < 1e-5f);
+
+    p[0] = 12.0f;
+    hud_target_step(&slot, 42, p, 11, 0.5f); // second frame: exits quarantine cleanly
+    assert(fabsf(p[0] - 12.0f) < 1e-5f);
+
+    // Third tick: smooth interpolation across render sub-frames.
+    for (int sub = 1; sub <= 3; sub++) {
+        float a = sub * 0.25f;
+        float q[3] = {14.0f, 2.0f, 1.0f};
+        hud_target_step(&slot, 42, q, 12, a);
+        assert(fabsf(q[0] - (12.0f + 2.0f * a)) < 1e-5f);
+    }
+
+    // Teleport (>15 m in 1 tick) snaps cleanly instead of smearing across the screen.
+    float tp[3] = {80.0f, 2.0f, 1.0f};
+    hud_target_step(&slot, 42, tp, 13, 0.25f);
+    assert(fabsf(tp[0] - 80.0f) < 1e-5f);
+
+    // Slot reuse by a different enemy handle snaps cleanly.
+    float other[3] = {-5.0f, 3.0f, 1.0f};
+    hud_target_step(&slot, 99, other, 13, 0.25f);
+    assert(fabsf(other[0] - (-5.0f)) < 1e-5f);
+
+    // A new timeline (ticks start again) starts fresh; a slightly late draw changes nothing.
+    float late[3] = {-4.0f, 3.0f, 1.0f};
+    hud_target_step(&slot, 99, late, 12, 0.25f);
+    assert(slot.last_tick == 13);
+    hud_target_step(&slot, 99, late, 2, 0.25f);
+    assert(slot.last_tick == 2 && fabsf(late[0] + 4.0f) < 1e-5f);
+
+#ifdef __linux__
+    // X4 CUI sync waits for X2 view completion and skips non-world packets cleanly.
+    static u8 fake_pkt[0x20000];
+    memset(fake_pkt, 0, sizeof fake_pkt);
+    u64 pkt = (u64)(uintptr_t)fake_pkt;
+    g_hud_proj_sync = 1;
+    __atomic_store_n(&g_dir_stalled, 0, __ATOMIC_RELEASE);
+    atomic_store_explicit(&g_x2_done_packet, 0, memory_order_release);
+    cnt_take(&c_hud_waits);
+
+    // Non-world packet ([pkt+0x1FC48] == 0): must NOT wait.
+    on_cui_x4_before(pkt);
+    assert(cnt_take(&c_hud_waits) == 0);
+
+    // World packet ([pkt+0x1FC48] == 1): blocks until X2 publishes completion.
+    fake_pkt[0x1FC48] = 1;
+    pthread_t th;
+    assert(pthread_create(&th, NULL, cui_sync_worker, (void*)(uintptr_t)pkt) == 0);
+    while (__atomic_load_n(&c_hud_waits, __ATOMIC_RELAXED) == 0) sched_yield();
+    x2_view_publish_done(pkt);
+    assert(pthread_join(th, NULL) == 0);
+    assert(cnt_take(&c_hud_waits) == 1);
+
+    // Already completed packet: returns immediately with zero wait.
+    on_cui_x4_before(pkt);
+    assert(cnt_take(&c_hud_waits) == 0);
+    x2_view_invalidate(pkt);
+    assert(atomic_load_explicit(&g_x2_done_packet, memory_order_acquire) == 0);
+
+    // A helper job inside the counter gate must not wait: X2 may wait for that gate.
+    tl_in_world_flip = 1;
+    on_cui_x4_before(pkt);
+    tl_in_world_flip = 0;
+    assert(cnt_take(&c_hud_waits) == 0);
+
+    // Eight waits in a row that run out switch the wait off.
+    for (int i = 0; i < 8; i++) on_cui_x4_before(pkt);
+    assert(cnt_take(&c_hud_waits) == 8 && !atomic_load(&g_x4_sync));
+    on_cui_x4_before(pkt);
+    assert(cnt_take(&c_hud_waits) == 0);
+    atomic_store(&g_x4_sync, 1);
+    atomic_store(&g_x4_misses, 0);
+#endif
+}
+
 int main(void) {
     test_trampoline_keeps_ymm();
     test_director_gating();
@@ -1079,6 +1171,7 @@ int main(void) {
     test_shader_time_and_wind_gust();
     test_wall_clock_alpha();
     test_third_person_orbit_late_latch();
-    puts("rigid, particle attachment, pose ownership, packet reuse, ADS, wall-alpha, 3P orbit and swipe interpolation passed");
+    test_hud_projection_sync();
+    puts("rigid, particle attachment, pose ownership, packet reuse, ADS, wall-alpha, 3P orbit, HUD sync and swipe interpolation passed");
     return 0;
 }

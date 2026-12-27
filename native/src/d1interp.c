@@ -131,7 +131,7 @@ enum HandlerId {
     H_LAYER_WRITE_BEFORE, H_LAYER_WRITE_AFTER, H_LAYER_CLEAR_BEFORE, H_LAYER_CLEAR_AFTER,
     H_PACKET_NEW, H_PACKET_NEW_AFTER, H_WORLD_FLIP, H_WORLD_FLIP_AFTER, H_QUEUE_RECORD, H_EMITTER, H_CLOTH_TICK,
     H_X5_END, H_X6, H_Y6_END, H_DEQUEUE, H_READY, H_WIND_GUST,
-    H_OBS_POST
+    H_OBS_POST, H_CUI_X4_BEFORE, H_CUI_X4_AFTER, H_HUD_ENEMY_BEFORE, H_HUD_ENEMY_AFTER
 };
 
 enum SiteKind { K_ENTRY, K_ENTRY_SKIP, K_MID, K_WRAP, K_CALL_SKIP };
@@ -270,6 +270,22 @@ static const InterpSite k_layer_clear = {
 static const InterpSite k_obs_post = {
     "observer 3P pivot", 0x8F1935, K_MID, H_OBS_POST, 6, {0x41, 0xBF, 0xFF, 0xFF, 0xFF, 0xFF}, PRE_POST_COPY, 0x8F193B
 };
+// Build 56578: X4 CUI update job (0x806940, job table 0x19484C0) calls 0x8B6880(packet) at
+// 0x80697E without waiting for X2 (0x8068B0 -> 0x7ECE80 -> H_X2_VIEW_BEFORE -> VA_MAIN_VIEW
+// -> H_VIEW_FP late-latch -> 0x7E9580). While X2 sleeps in extract_begin() or updates views,
+// 0x806940 races ahead and 0x98C5A0 copies stale pre-interpolation/pre-late-latch matrices
+// from view->parent_view+0x10 into ctx+0x20 for all world-to-screen HUD widgets (0x8D35A0).
+static const InterpSite k_cui_x4 = {
+    "CUI X4 sync", 0x80697E, K_WRAP, H_CUI_X4_BEFORE, 5, {0xE8, 0xFD, 0xFE, 0x0A, 0x00}, PRE_NONE, 0
+};
+// Build 56578: c_cui_thud_indicator_panel (0xA68860 -> 0xA69880) copies each combatant's
+// 30 Hz simulation 3D world position from the player HUD tracker (0x655B40+0x570+i*0xE0+0x20)
+// to stack [rbp-0x1A0] (0xA69960..0xA6996E) and resolves the object handle at r14 (+0xAC) via
+// 0x71F60 at 0xA69975 (eax = object_index). Blending the stack copy by the packet's (tick,
+// alpha) keeps enemy health bars/nameplates locked to moving 3D enemies at render FPS.
+static const InterpSite k_hud_enemy = {
+    "HUD enemy pos", 0xA69975, K_WRAP, H_HUD_ENEMY_BEFORE, 5, {0xE8, 0xE6, 0x85, 0x60, 0xFF}, PRE_NONE, 0
+};
 #ifdef __linux__
 // Build 56578. Late-extraction hooks, optional and independent of interpolation.
 static const InterpSite k_flip_sites[] = {
@@ -301,6 +317,7 @@ static int g_interp_on;
 static int g_late_latch_on;
 static int g_late_latch_3p_on = 1;
 static int g_wall_alpha_on = 1;
+static int g_hud_proj_sync = 1;
 static int g_serial_ok;
 static int g_dir_exit_ok;
 static int g_phase2_fp_ok;
@@ -315,6 +332,7 @@ static u64 c_skin_blends, c_skin_snaps, c_pose_misses, c_fp_calls, c_fp_blends, 
 static u64 c_rigid_blends, c_rigid_snaps, c_emitter_samples, c_emitter_blends;
 static u64 c_wc_runs, c_wc_skips;
 static u64 c_light_blends, c_light_snaps;
+static u64 c_hud_waits, c_hud_blends, c_hud_snaps;
 static u64 c_cloth_steps, c_cloth_interps, c_cloth_snaps;
 static u64 g_report_last_ns;
 static int g_mouse_refresh;
@@ -416,15 +434,17 @@ static void maybe_report(u64 now) {
     u64 fc = cnt_take(&c_fp_calls), fb = cnt_take(&c_fp_blends), fs = cnt_take(&c_fp_snaps);
     u64 rb = cnt_take(&c_rigid_blends), rs = cnt_take(&c_rigid_snaps);
     u64 lb = cnt_take(&c_light_blends), ls = cnt_take(&c_light_snaps);
+    u64 hw = cnt_take(&c_hud_waits), hb = cnt_take(&c_hud_blends), hs = cnt_take(&c_hud_snaps);
     u64 cl_s = cnt_take(&c_cloth_steps), cl_i = cnt_take(&c_cloth_interps), cl_n = cnt_take(&c_cloth_snaps);
     u64 wr = cnt_take(&c_wc_runs), ws = cnt_take(&c_wc_skips);
-    d1_log("[interp] %.1f s: %lu frames (due 0/1/2/3+: %lu/%lu/%lu/%lu) | cam %lu blends %lu served %lu late (%lu 3P) %lu snaps (order %lu/%lu/%lu held %lu) | skin %lu/%lu fp %lu/%lu/%lu rigid %lu/%lu light %lu/%lu | cloth %lu/%lu/%lu | pose misses %lu | moving emitter blends %lu/%lu samples | wc %lu/%lu",
+    d1_log("[interp] %.1f s: %lu frames (due 0/1/2/3+: %lu/%lu/%lu/%lu) | cam %lu blends %lu served %lu late (%lu 3P) %lu snaps (order %lu/%lu/%lu held %lu) | skin %lu/%lu fp %lu/%lu/%lu rigid %lu/%lu light %lu/%lu | hud %lu/%lu/%lu | cloth %lu/%lu/%lu | pose misses %lu | moving emitter blends %lu/%lu samples | wc %lu/%lu",
            (double)(now - last) * 1e-9, (unsigned long)fr, (unsigned long)d0, (unsigned long)d1, (unsigned long)d2,
            (unsigned long)d3, (unsigned long)cb, (unsigned long)cv, (unsigned long)cl, (unsigned long)cl3,
            (unsigned long)cs, (unsigned long)o0,
            (unsigned long)o1, (unsigned long)o2, (unsigned long)oh, (unsigned long)sb, (unsigned long)ss,
            (unsigned long)fc, (unsigned long)fb, (unsigned long)fs, (unsigned long)rb, (unsigned long)rs,
            (unsigned long)lb, (unsigned long)ls,
+           (unsigned long)hw, (unsigned long)hb, (unsigned long)hs,
            (unsigned long)cl_s, (unsigned long)cl_i, (unsigned long)cl_n,
            (unsigned long)cnt_take(&c_pose_misses),
            (unsigned long)cnt_take(&c_emitter_blends), (unsigned long)cnt_take(&c_emitter_samples),
@@ -1975,7 +1995,8 @@ static __thread struct {
     int refresh;
     int is_3p;
 } tl_late;
-static __thread int tl_serve, tl_have_late;
+static __thread int tl_serve, tl_have_late, tl_in_build_view;
+static __thread u64 tl_view_packet;
 static __thread u64 tl_out[3];
 static __thread u64 tl_vis_out;
 
@@ -2470,6 +2491,7 @@ static void on_view_fp(void) {
 
 static void on_view_before(InterpRegs* r) {
     tl_view_alpha_valid = 0;
+    tl_view_packet = r->rdi;
     const u8* rec = frame_record();
     s32 due = 0;
     memcpy(&due, rec + REC_DUE, 4);
@@ -2712,6 +2734,152 @@ static float rigid_alpha(u32* ticks_out) {
     }
     const u8* rec = frame_record();
     return rec[REC_LAST] ? kept_fraction() : 1.0f;
+}
+
+// ------------------------------------------------------------------------------------------
+// World-to-screen HUD / enemy nameplate projection synchronization & 3D interpolation.
+// 1) Synchronize X4 CUI update (0x80697E -> 0x8B6880) on X2 view completion (H_X2_VIEW_AFTER)
+//    so 0x98C5A0 always copies the current interpolated + late-latched VA_MAIN_VIEW matrix.
+// 2) Interpolate 30 Hz enemy 3D world positions in c_cui_thud_indicator_panel (0xA69975)
+//    on the local stack copy [rbp-0x1A0] using rigid_alpha() without mutating 30 Hz sim data.
+static _Atomic u64 g_x2_done_packet;
+static _Atomic u32 g_x2_done_seq;
+static _Atomic int g_x4_sync = 1;
+static _Atomic u32 g_x4_misses;
+
+static void x2_view_publish_done(u64 packet) {
+    if (!packet) return;
+    atomic_store_explicit(&g_x2_done_packet, packet, memory_order_release);
+    atomic_fetch_add_explicit(&g_x2_done_seq, 1, memory_order_release);
+#ifdef __linux__
+    syscall(SYS_futex, &g_x2_done_seq, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0);
+#endif
+}
+
+static void x2_view_invalidate(u64 packet) {
+    if (!packet) return;
+    u64 cur = atomic_load_explicit(&g_x2_done_packet, memory_order_acquire);
+    if (cur == packet) {
+        atomic_compare_exchange_strong_explicit(&g_x2_done_packet, &cur, 0,
+                                                memory_order_acq_rel, memory_order_relaxed);
+    }
+}
+
+static void on_cui_x4_before(u64 packet) {
+#ifdef __linux__
+    if (!g_hud_proj_sync || !atomic_load(&g_x4_sync) || !packet || tl_in_build_view) return;
+    // Run as a helper job inside the counter gate: X2 may be waiting for this very gate.
+    if (tl_in_world_flip || tl_gate.record || tl_gate.label) return;
+    if (__atomic_load_n(&g_dir_stalled, __ATOMIC_ACQUIRE)) return;
+    if (!d1_mem_valid(packet + 0x1FC48, 1)) return;
+    if (*(const volatile u8*)(packet + 0x1FC48) == 0) return; // X2 skips view build when 0
+    if (atomic_load_explicit(&g_x2_done_packet, memory_order_acquire) == packet) {
+        atomic_store(&g_x4_misses, 0);
+        return;
+    }
+    u64 start = now_ns();
+    u64 deadline = start + 25000000ull; // bounded safety cap: never deadlock if X2 skips
+    struct timespec until = {(time_t)(deadline / 1000000000ull), (long)(deadline % 1000000000ull)};
+    cnt_add(&c_hud_waits, 1);
+    for (;;) {
+        u32 seq = atomic_load_explicit(&g_x2_done_seq, memory_order_acquire);
+        if (atomic_load_explicit(&g_x2_done_packet, memory_order_acquire) == packet) break;
+        if (now_ns() >= deadline) break;
+        long r = syscall(SYS_futex, &g_x2_done_seq, FUTEX_WAIT_BITSET_PRIVATE, seq,
+                         &until, NULL, FUTEX_BITSET_MATCH_ANY);
+        if (r && errno == ETIMEDOUT) break;
+    }
+    // Jobs in another order than expected would cost every frame the whole wait.
+    if (atomic_load_explicit(&g_x2_done_packet, memory_order_acquire) == packet) {
+        atomic_store(&g_x4_misses, 0);
+    } else if (atomic_fetch_add(&g_x4_misses, 1) + 1 == 8) {
+        atomic_store(&g_x4_sync, 0);
+        d1_log("[interp] HUD X4 sync off: 8 waits in a row ran out");
+    }
+#else
+    (void)packet;
+#endif
+}
+
+enum { HUD_TARGET_SLOTS = 128 };
+typedef struct {
+    u8 lock;
+    u8 valid;
+    u8 quarantine;
+    u32 obj_idx;
+    u32 last_tick;
+    u32 prev_tick;
+    float prev_pos[3];
+    float cur_pos[3];
+} HudTargetSlot;
+
+static HudTargetSlot g_hud_targets[HUD_TARGET_SLOTS];
+
+static void hud_target_step(HudTargetSlot* s, u32 obj_idx, float pos[3], u32 tick_now, float alpha) {
+    if (!isfinite(pos[0]) || !isfinite(pos[1]) || !isfinite(pos[2])) return;
+    spin_lock(&s->lock);
+    if (!s->valid || s->obj_idx != obj_idx) {
+        s->valid = 1;
+        s->quarantine = 1;
+        s->obj_idx = obj_idx;
+        s->prev_tick = s->last_tick = tick_now;
+        memcpy(s->prev_pos, pos, 12);
+        memcpy(s->cur_pos, pos, 12);
+        spin_unlock(&s->lock);
+        cnt_add(&c_hud_snaps, 1);
+        return;
+    }
+    s32 dt = (s32)(tick_now - s->last_tick);
+    if (dt < 0 && dt >= -2) {  // a late draw; further back is a new timeline
+        spin_unlock(&s->lock);
+        return;
+    }
+    if (dt) {
+        u32 span = (u32)dt;
+        if (dt < 0 || dt > 2 || pos_jumped(s->cur_pos, pos, span, 15.0f)) {
+            s->quarantine = 1;
+            s->prev_tick = s->last_tick = tick_now;
+            memcpy(s->prev_pos, pos, 12);
+            memcpy(s->cur_pos, pos, 12);
+            spin_unlock(&s->lock);
+            cnt_add(&c_hud_snaps, 1);
+            return;
+        }
+        if (s->quarantine) {
+            s->quarantine = 0;
+            s->prev_tick = s->last_tick = tick_now;
+            memcpy(s->prev_pos, pos, 12);
+            memcpy(s->cur_pos, pos, 12);
+            spin_unlock(&s->lock);
+            return;
+        }
+        s->prev_tick = s->last_tick;
+        s->last_tick = tick_now;
+        memcpy(s->prev_pos, s->cur_pos, 12);
+        memcpy(s->cur_pos, pos, 12);
+    }
+    if (!s->quarantine && alpha < 1.0f && s->last_tick != s->prev_tick) {
+        u32 span = s->last_tick - s->prev_tick;
+        float t = ((float)span - 1.0f + alpha) / (float)span;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        for (int i = 0; i < 3; i++)
+            pos[i] = s->prev_pos[i] + (s->cur_pos[i] - s->prev_pos[i]) * t;
+        cnt_add(&c_hud_blends, 1);
+    }
+    spin_unlock(&s->lock);
+}
+
+static void on_hud_enemy_after(const InterpRegs* r) {
+    if (!g_hud_proj_sync || !r->rbp) return;
+    u32 obj_idx = (u32)r->rax;
+    if (obj_idx == 0xFFFFFFFFu) return;
+    if (__atomic_load_n(&g_dir_stalled, __ATOMIC_ACQUIRE)) return;
+    u32 tick_now = 0;
+    float alpha = rigid_alpha(&tick_now);
+    float* pos = (float*)(uintptr_t)(r->rbp - 0x1A0ull);
+    HudTargetSlot* s = &g_hud_targets[(obj_idx * 2654435761u) & (HUD_TARGET_SLOTS - 1)];
+    hud_target_step(s, obj_idx, pos, tick_now, alpha);
 }
 
 static void skin_slot_step(SkinSlot* s, u32 handle, Xform* root, Xform* nodes, u32 count,
@@ -3214,7 +3382,11 @@ static PS4_SYSV_ABI int interp_handler(InterpRegs* r, float* x, u32 id) {
     case H_CLOTH_POSTSTEP:   return on_cloth_poststep(r);
     case H_CLOTH_TICK:       on_cloth_tick(x); return 0;
     case H_WIND_GUST:        on_wind_gust(r, x); return 0;
-    case H_VIEW_BEFORE:      tl_extract_wait_ns = 0; on_view_before(r); return 0;
+    case H_VIEW_BEFORE:
+        tl_extract_wait_ns = 0;
+        on_view_before(r);
+        tl_in_build_view++;
+        return 0;
     case H_X2_VIEW_BEFORE:
 #ifdef __linux__
         if (g_late_extract) {
@@ -3229,12 +3401,19 @@ static PS4_SYSV_ABI int interp_handler(InterpRegs* r, float* x, u32 id) {
         }
 #endif
         on_view_before(r);
+        tl_in_build_view++;
         return 0;
     case H_X2_VIEW_AFTER: case H_VIEW_AFTER:
+        if (tl_in_build_view > 0) tl_in_build_view--;
         tl_serve = tl_have_late = 0;
+        x2_view_publish_done(tl_view_packet);
         return 0;
     case H_OBS_POST:         on_obs_post(r); return 0;
-    case H_PACKET_NEW:       input_packet_new(r->rdi); return 0;
+    case H_CUI_X4_BEFORE:    on_cui_x4_before(r->rdi); return 0;
+    case H_CUI_X4_AFTER:     return 0;
+    case H_HUD_ENEMY_BEFORE: return 0;
+    case H_HUD_ENEMY_AFTER:  on_hud_enemy_after(r); return 0;
+    case H_PACKET_NEW:       x2_view_invalidate(r->rdi); input_packet_new(r->rdi); return 0;
     case H_PACKET_NEW_AFTER: return 0;
     case H_X5_END:           input_mark(r->rbx, EXTRACT_STAGE_X5_END); return 0;
     case H_X6:               input_mark(r->rax, EXTRACT_STAGE_X6); return 0;
@@ -3618,6 +3797,15 @@ int d1_interp_boot(void) {
     g_obs_pivot_ok = g_late_latch_on && !(ll3 && *ll3 == '0') && install_site(&k_obs_post);
     g_late_latch_3p_on = g_obs_pivot_ok;
     d1_log("[interp] 3rd-person orbit late-latch: %s", g_obs_pivot_ok ? "on" : "off");
+    const char* hps = getenv("D1_HUD_PROJ_SYNC");
+    g_hud_proj_sync = g_interp_on && !(hps && *hps == '0');
+    int hud_sync_ok = 0;
+#ifdef __linux__  // the wait is a futex; elsewhere the HUD job runs as before
+    hud_sync_ok = g_hud_proj_sync && install_site(&k_cui_x4);
+#endif
+    int hud_enemy_ok = g_hud_proj_sync && install_site(&k_hud_enemy);
+    d1_log("[interp] HUD world-to-screen projection sync: %s (X4 sync: %s, enemy pos: %s)",
+           g_hud_proj_sync ? "on" : "off", hud_sync_ok ? "on" : "off", hud_enemy_ok ? "on" : "off");
     g_mouse_refresh = g_set.mouse_refresh && g_late_latch_on && g_phase2_fp_ok;
     d1_log("[interp] mouse refresh at FP view switch: %s", g_mouse_refresh ? "capped only" : "off");
 #ifdef __linux__

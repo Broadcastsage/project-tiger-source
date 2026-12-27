@@ -387,6 +387,7 @@ everything works as with it off.
 - `D1_LATE_EXTRACT=1` or `2` (Linux, default off): defer the split-path view build to sample the camera
   later (`2` aims at the next counter check, `1` at the slower of two recent frames). The view's job thread sleeps for it, at most 25 ms or one simulation tick per view.
 - `D1_SUBMIT_WAKE=1` (Linux, default off): recheck the submit counter on graphics interrupts.
+- `D1_HUD_PROJ_SYNC=0`: enemy names and health bars keep their tick positions, and (Linux) the HUD job doesn't wait for the frame's camera.
 - `D1_NO_EMITTER_INTERP=1`: particle attachments keep their tick positions (for A/B).
 - `D1_NO_CLOTH_INTERP=1`: cloth is not held to the simulation's 30 steps a second and blended between them; it runs as before (for A/B).
 - `D1_NO_WIND_FIX=1`: material time may step back at a tick and tree wind gusts are rolled every rendered frame, as before (for A/B).
