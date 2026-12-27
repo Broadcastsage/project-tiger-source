@@ -1397,6 +1397,16 @@ int d1_draw_direct_vsharp(void) {
     if (on < 0) on = env_on("D1_DIRECT_VSHARP") && !env_on("D1_DRAW_SPLIT_CHECK");
     return on;
 }
+// D1_DYNAMIC_VBUF_FMT=1: shaders decode the V#'s format for buffer_load_format_* at run time. Off by default: every
+// vertex attribute then runs the whole decoder, and what that costs on slower GPUs is not measured yet.
+int d1_draw_dynamic_vbuf_fmt(void) {
+    static int on = -1;
+    if (on < 0) {
+        on = env_on("D1_DYNAMIC_VBUF_FMT");
+        if (on) d1_log("[draw] D1_DYNAMIC_VBUF_FMT=1: one translation for every V# format");
+    }
+    return on;
+}
 // Put the device address of the V#'s memory in place of its guest address, marked by address bit 47 (never set in a
 // guest address; GcnShaderIn.direct_vsharp). The shader reads nothing past the V#'s declared size and 16 bytes. 0: left as it
 // was, and the shader goes through the page table. Only on the thread that records the draw: the address is of the
