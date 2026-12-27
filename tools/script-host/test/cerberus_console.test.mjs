@@ -126,8 +126,10 @@ describe("Cerberus Vae III's fights", { skip: !file && `D1_BUNDLES_DIR is not se
   };
   const counts = (t) => [...new Set(t.changes(KILL).map((c) => JSON.stringify(c.state.progress)).filter(Boolean))].length;
 
-  it("places the outpost's guards one after another, the first as the objective appears", async () => {
+  it("places the outpost's guards one after another, the first as the party comes in", async () => {
     const t = await start(2);
+    assert.ok(t.placed("sq_outpost_platform_anchor") && t.placed("sq_outpost_center_anchor"), "they stand before the objective's volume");
+    assert.equal(t.changes(KILL).filter((c) => c.state.progress).length, 0, "the objective waits for it");
     t.tell("trigger", "phase02_gatehouse_outer_outpost.pt_phalanx_objective");
     t.advance(1);
     assert.ok(t.changes(KILL).length > 0, "the objective is announced");
@@ -143,6 +145,26 @@ describe("Cerberus Vae III's fights", { skip: !file && `D1_BUNDLES_DIR is not se
     t.advance(40);
     assert.ok(t.phases().includes("phase03_gatehouse_outer_tank"), "the third guard ends the phase");
     assert.equal(counts(t), 4, "the counter shows 0 to 3");
+  });
+
+  it("doesn't count the first guard as fallen while the party is still on its way", async () => {
+    const t = await start(2);
+    t.tell("squad_alive", "sq_outpost_center_anchor", { count: 1 }); // the game reports squads, only not this one yet
+    t.advance(150);
+    t.tell("trigger", "phase02_gatehouse_outer_outpost.pt_phalanx_objective");
+    t.advance(20);
+    assert.ok(!t.placed("sq_outpost_drop_anchor1"), "no wave for a guard nobody has seen");
+    fell(t, "sq_outpost_platform_anchor");
+    assert.ok(t.placed("sq_outpost_drop_anchor1"), "his real death brings it");
+  });
+
+  it("counts a first guard who fell before the objective", async () => {
+    const t = await start(2);
+    fell(t, "sq_outpost_platform_anchor");
+    assert.ok(!t.placed("sq_outpost_drop_anchor1"), "the next wave waits for the objective");
+    t.tell("trigger", "phase02_gatehouse_outer_outpost.pt_phalanx_objective");
+    t.advance(6);
+    assert.ok(t.placed("sq_outpost_drop_anchor1"));
   });
 
   it("waits for a guard who stands, with no limit, and takes his squad's count of 0 for his death", async () => {
