@@ -20,7 +20,7 @@ re-deriving and review before anything here is trusted or wired into the launche
 3. **Body.** `phantom.spawn_body` builds a biped for the record at a position (`at=`) or an offset from
    you. A dead bot's body is rebuilt the same way, **no sooner than about 6 s after death**: rebuilding at
    once crashed the client (0x65B7F2) in two lab runs.
-4. **Teams.** `firetest.set_body_team` writes the body-team byte (array at `[eboot+0x25D9CC0]`, indexed by
+4. **Teams.** (With a host that names teams, Alpha is 16 and Bravo 17; `brain.game_team` goes by yours.) `firetest.set_body_team` writes the body-team byte (array at `[eboot+0x25D9CC0]`, indexed by
    biped handle & 0x1FFF). You are team 0; bot *i* is `i % 2`. The game then blocks friendly fire itself.
 5. **Localize.** A bot's record +0x620 set to the local identity (`firetest.localize`) is what lets bots
    damage each other, not only you.
@@ -98,6 +98,30 @@ and the `crucible-bot-join` / `crucible-bot-report` control lines only do someth
 
 This is a lab tool: every bot lives inside your one client, so a match simulates a 6v6 rather than exercising
 Crucible matchmaking. Bots that join through `d1-mp`/shadnet matchmaking would test that, later.
+
+## Who they are (`people.py`)
+
+`matchbots.py people` makes every bot somebody, out of a cast of 1,000 made-up players (`names.py`). One brain plays them all; a person is what differs:
+
+| Kind | Wants | Reaction (median) | Plays |
+|---|---|---|---|
+| grinder | to play with you | 0.35 to 0.45 s | stays near you, average aim |
+| sherpa | everybody to get through | 0.3 to 0.4 s | calm, first at whoever is down |
+| sweat | to win | about 0.27 s | exact, goes for the head, goes their own way, stubborn when it goes badly |
+| casual | to have fun | about 0.5 s | loose aim, wanders, runs when it hurts |
+
+- **Reaction.** It counts from the moment somebody comes into sight, is never twice the same, shorter when they knew where to look, longer when surprised, and slower
+  after a bad run. Until then neither the lock-on nor the trigger works. The aim has an error of its own, which settles on a target. The medians are from
+  five matches (56578, d1native on Windows, 27 Dec); all the numbers behind them are ours, not measurements of players.
+- **Name and guns.** The name goes into the record a bot joins with. The guns (`GUNS`) go into its gear list with the item tables' own stats and dyes, and the game's own
+  function makes the body's configuration from it (`phantom.build_own`). They have no perks yet, and armour, class and subclass are still yours. `CB_PEOPLE_GUNS=0`: your guns.
+- **What they remember.** Matches with you and against you, in `people.json` in `%LOCALAPPDATA%\matchmaking-bots`. About half of the seats go to people you
+  have met, and who has often been on your side turns up more, sits with you more and stays closer. Delete the file and they start over.
+- `people` includes `keys`: the host scores each bot. For the score on the HUD the host has to give each bot a seat of its own (`MatchRegistry::seat_for`): without that they
+  all sat on the player's, and it stayed at 0.
+
+Seen in a Skirmish with five of them: names, reactions, teams, guns with their own magazines, and the score. Not seen: strikes and raids with `people`, more than five, and
+whether they feel right to play with.
 
 ## Bots every player sees (`together.py`)
 
