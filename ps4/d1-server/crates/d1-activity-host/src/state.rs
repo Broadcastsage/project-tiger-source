@@ -283,6 +283,10 @@ pub struct MissionStep {
     /// The lifetime phase the step's list sets (`@phase`), if any. A cinematic's 8 ends it for the
     /// client: then the store clears the current activity (`ended`), as the script bridge does.
     pub lifetime: Option<i8>,
+    /// ⭐ `results=LIST` on the steps line (its sensor group, the list's path): this step's list again with the results board,
+    /// written for the joined player when the step fires ([`crate::scoreboard_rows::MissionResult`]). It replaces the step's
+    /// list as soon as it is built.
+    pub results: Option<(u32, String)>,
 }
 
 /// The activity a step completes: its manifest hashes (as the script bridge's activity table names
@@ -332,6 +336,9 @@ pub enum StepWhen {
     At(Duration),
     /// `+N`: N seconds after the previous step.
     AfterPrevious(Duration),
+    /// `~N`: the same, but left out when the client gets past the trigger of the step after it first (the Ghost's
+    /// words to a player who dawdles).
+    IfWaiting(Duration),
     /// `@T[,T2..]|N`: when the client reports one of the incident types (udt 18), or N seconds
     /// after the previous step if it never does. 56578: 2681 = a cinematic started, 891 = one
     /// stopped, 1726 = the player asked to skip it (the host decides; the client keeps playing).
@@ -544,7 +551,7 @@ pub fn trigger_report(image: &[u8]) -> Option<(u32, u8, u16)> {
 }
 
 impl StepWhen {
-    /// Parse `N`, `+N`, `@T|N`, `%S|N` or `~|N` (seconds may be fractional).
+    /// Parse `N`, `+N`, `~N`, `@T|N`, `%S|N` or `~|N` (seconds may be fractional).
     pub fn parse(s: &str) -> Option<Self> {
         let secs = |t: &str| t.parse::<f32>().ok().and_then(|v| Duration::try_from_secs_f32(v).ok());
         if let Some(rest) = s.strip_prefix('^') {
@@ -587,6 +594,9 @@ impl StepWhen {
         }
         if let Some(rest) = s.strip_prefix('+') {
             return secs(rest).map(Self::AfterPrevious);
+        }
+        if let Some(rest) = s.strip_prefix('~') {
+            return secs(rest).map(Self::IfWaiting);
         }
         secs(s).map(Self::At)
     }
@@ -3474,6 +3484,7 @@ impl ActivityInstance {
                     // d1-agr-replay.py waits for this acknowledgement before starting the wave.
                     tracing::info!("control: sensor clients {file} ({} bytes)", frame.len());
                     self.sensor_payload = Some(frame);
+                    self.sensor_last_sent = None;
                     (self.list_sends, self.list_answered) = ((0, 0), None);
                 }
                 Ok(Ok(ControlFrames::Postgame { board, phase })) => {
@@ -3843,6 +3854,20 @@ impl ActivityInstance {
             .unwrap_or_else(|| self.area_spawn(region))
     }
 
+    /// Whether the client is past the trigger the first of `steps` waits for: it reported it, or one that a later step waits
+    /// for, or it is in the area the way leads to. An area only a later trigger leads to says nothing about this one.
+    fn past_trigger(&self, steps: &[MissionStep]) -> bool {
+        let mut triggers = 0;
+        steps.iter().any(|step| match step.when {
+            StepWhen::OnTrigger { group, kind, index, .. } => {
+                triggers += 1;
+                self.trigger_reports.iter().any(|(n, used)| *n == (group, kind, index) && !used)
+            }
+            StepWhen::OnSlice { slice, .. } => triggers < 2 && self.current_slice == Some(slice),
+            _ => false,
+        })
+    }
+
     /// Move to the latest mission step that is due. Returns true when the step changed, so the
     /// caller sends its state now instead of waiting for the repeat interval.
     fn advance_mission(&mut self, now: Instant) -> bool {
@@ -3851,17 +3876,22 @@ impl ActivityInstance {
         };
         let t0 = *self.mission_t0.get_or_insert(now);
         let elapsed = now.saturating_duration_since(t0);
-        let i = self.mission_step.map_or(0, |s| s + 1);
+        let mut i = self.mission_step.map_or(0, |s| s + 1);
+        if matches!(steps.get(i), Some(MissionStep { when: StepWhen::IfWaiting(_), .. })) && self.past_trigger(&steps[i + 1..]) {
+            tracing::info!("⭐ mission step {i}: left out, the client is past the next step's trigger");
+            i += 1;
+        }
         // The activity this schedule completes, if any step does (its started/ended below).
         let completes = steps.iter().find_map(|s| s.complete);
         let Some(step) = steps.get(i).cloned() else {
             return false;
         };
         let prev = self.mission_step_at.unwrap_or(t0);
+        let past = self.past_trigger(&steps[i..]);
         // A step already held was due when it was held (a consumed trigger report stays consumed).
         let due = self.held_step == Some(i) || match step.when {
             StepWhen::At(d) => elapsed >= d,
-            StepWhen::AfterPrevious(d) => now.saturating_duration_since(prev) >= d,
+            StepWhen::AfterPrevious(d) | StepWhen::IfWaiting(d) => now.saturating_duration_since(prev) >= d,
             StepWhen::OnTrigger { group, kind, index, timeout } => {
                 let hit = self.trigger_reports.iter_mut().find(|(n, used)| *n == (group, kind, index) && !used);
                 let reported = hit.is_some();
@@ -3869,12 +3899,8 @@ impl ActivityInstance {
                     *used = true;
                     tracing::info!("⭐ mission step {i}: player trigger {group:#010x}/{kind:#x}/{index}");
                 }
-                // The client is already in the area the way leads to: it passed the trigger without a report.
-                let beyond = !reported
-                    && steps[i + 1..]
-                        .iter()
-                        .take_while(|s| !matches!(s.when, StepWhen::OnTrigger { .. }))
-                        .any(|s| matches!(s.when, StepWhen::OnSlice { slice, .. } if self.current_slice == Some(slice)));
+                // It passed the trigger without a report.
+                let beyond = !reported && past;
                 if beyond {
                     tracing::info!("⭐ mission step {i}: the client is past player trigger {group:#010x}/{kind:#x}/{index}");
                 }
@@ -4007,6 +4033,10 @@ impl ActivityInstance {
             }
             self.request_teleport(r, now);
         }
+        if step.results.is_some() {
+            // d1-postgame-watch.py and d1-agr-postgame-watch.ps1 read this line, before the step's own.
+            tracing::info!("⭐ mission step {i}: the schedule shows this player's results itself");
+        }
         tracing::info!(
             "⭐ mission step {i} at +{:.0} s for activity index {}{}",
             elapsed.as_secs_f32(),
@@ -4015,7 +4045,26 @@ impl ActivityInstance {
         );
         self.mission_step = Some(i);
         self.mission_step_at = Some(now);
+        if let Some((group, list)) = step.results {
+            self.build_results(group, list, if team0 { 0 } else { -1 });
+        }
         true
+    }
+
+    /// `results=` on a mission step: its list with this player's results, built off the tick as a `clients` control line is. A
+    /// step that fires meanwhile keeps its own list. Without results nothing is sent: never the sample's.
+    fn build_results(&mut self, group: u32, list: String, team: i32) {
+        self.collect_step_kills();
+        let (Some(b), Some(result)) = (self.control_builder.clone(), self.mission_result()) else {
+            tracing::warn!("mission results: no builder or no joined player; the board stays empty");
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = list.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((b.0)(group, &path, team, Some(result)).map(ControlFrames::Clients));
+        });
+        self.control_builds.push((list, self.frames_installed, rx));
     }
 
     /// Answer udt 25 and 26 (`D1_AH_SLOT_HANDOVER=1`; see [`Self::answer_slot_handover`]).
@@ -4508,6 +4557,11 @@ mod tests {
                 self.0.lock().unwrap().push(c.identity.clone());
                 Ok(())
             }
+            fn gathered(&mut self, _: &crate::rewards::CharacterRef, stacks: &[(u32, u32)]) -> Result<(), String> {
+                assert!(matches!(stacks, [(crate::gather::GLIMMER, 37..=50)]), "Glimmer alone: {stacks:?}");
+                self.0.lock().unwrap().push(b"glimmer".to_vec());
+                Ok(())
+            }
         }
         let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let cfg = crate::script_bridge::tests::test_config(std::sync::Arc::new(std::sync::Mutex::new(Rec(log.clone()))));
@@ -4526,8 +4580,8 @@ mod tests {
         i.on_client_message(&ClientMessage::JoinRequest { struct_image: join.clone() }, now);
         i.on_client_message(&open, now);
         i.on_client_message(&open, now);
-        assert_eq!(log.lock().unwrap().len(), 1, "a second report is the same opening");
-        assert_eq!(log.lock().unwrap()[0], i.joined_identity().expect("joined"));
+        let who = i.joined_identity().expect("joined").to_vec();
+        assert_eq!(*log.lock().unwrap(), [who, b"glimmer".to_vec()], "a second report is the same opening");
     }
 
     /// #1389: a kill chain on a step-driven instance pays its own player, for its own kills only.
@@ -4870,6 +4924,48 @@ mod tests {
         assert_eq!(frame(10000), Some(vec![1]));
         assert_eq!(frame(10001), Some(vec![7]));
         assert_eq!(frame(20001), None);
+    }
+
+    /// `results=`: the board with this player's own results replaces the step's list while it is up, at once; a step that
+    /// fires before it is built keeps its own list.
+    #[test]
+    fn a_step_shows_the_players_own_results() {
+        let run = |early: bool| {
+            let (mut i, now) = instance();
+            i.on_client_message(&join_request([0; 4]), now);
+            i.heartbeats = 1;
+            let step = |when, b: u8, results| MissionStep {
+                when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None, results,
+            };
+            let list = Some((0x4786_C0E0, "board".to_string()));
+            i.set_mission_steps(std::collections::HashMap::from([(i.activity_index(), vec![
+                step(StepWhen::At(Duration::ZERO), 1, None),
+                step(StepWhen::AfterPrevious(Duration::from_secs(3)), 2, list),
+                step(StepWhen::AfterPrevious(Duration::from_secs(80)), 3, None),
+            ])]));
+            i.set_control_builder(ControlBuilder(std::sync::Arc::new(|group, path, _, result| {
+                let r = result.ok_or("no results")?;
+                assert_eq!((group, path, r.score.kills), (0x4786_C0E0, "board", 7));
+                Ok(vec![9])
+            })));
+            assert!(i.advance_mission(now));
+            i.step_score.kills = 7;
+            assert!(i.advance_mission(now + Duration::from_secs(3)));
+            assert_eq!(i.sensor_payload, Some(vec![2]), "the film does not wait for the board");
+            if early {
+                assert!(i.advance_mission(now + Duration::from_secs(83)));
+            }
+            i.sensor_last_sent = Some(now);
+            let until = Instant::now() + Duration::from_secs(5);
+            while !i.control_builds.is_empty() {
+                assert!(Instant::now() < until);
+                std::thread::yield_now();
+                i.poll_control();
+            }
+            (i.sensor_payload.clone(), i.sensor_last_sent.is_none())
+        };
+        assert_eq!(run(false), (Some(vec![9]), true), "sent now, not at the next repeat");
+        assert_eq!(run(true).0, Some(vec![3]));
     }
 
     #[test]
@@ -5420,7 +5516,7 @@ mod tests {
             personal: None,
             region,
             incident: None,
-            complete: None, lifetime: None,
+            complete: None, lifetime: None, results: None,
         };
         let mut steps = std::collections::HashMap::new();
         steps.insert(i.activity_index(), vec![step(0, 1, None), step(70, 2, None), step(120, 3, Some(112))]);
@@ -5921,7 +6017,7 @@ mod tests {
         assert_eq!(StepWhen::parse("+5"), Some(StepWhen::AfterPrevious(Duration::from_secs(5))));
         assert_eq!(StepWhen::parse("120"), Some(StepWhen::At(Duration::from_secs(120))));
         let (mut i, now) = instance();
-        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None };
+        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None, results: None };
         let on891 = StepWhen::parse("@891|70").unwrap();
         let mut steps = std::collections::HashMap::new();
         steps.insert(i.activity_index(), vec![step(StepWhen::At(Duration::ZERO), 1), step(on891.clone(), 2), step(on891, 3)]);
@@ -5958,7 +6054,7 @@ mod tests {
     fn kill_gate_holds_past_deadline_until_the_full_current_cohort_is_zero() {
         use crate::sense::{SquadCount, SenseUpdate};
         let (mut i, now) = instance();
-        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None };
+        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None, results: None };
         let mut steps = std::collections::HashMap::new();
         steps.insert(i.activity_index(), vec![step(StepWhen::At(Duration::ZERO), 1),
             step(StepWhen::parse("!0x062dd95d:5,6|10").unwrap(), 2)]);
@@ -6019,7 +6115,7 @@ mod tests {
         i.on_client_message(&join_request([1, 2, 3, 4]), now);
         let mut steps = std::collections::HashMap::new();
         steps.insert(i.activity_index(), vec![MissionStep {
-            when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: None, incident: None, complete: Some(c), lifetime: None,
+            when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: None, incident: None, complete: Some(c), lifetime: None, results: None,
         }]);
         i.set_mission_steps(steps);
         let body = i.completion_body(c).expect("a joined player");
@@ -6056,7 +6152,7 @@ mod tests {
             img[0x20..0x28].copy_from_slice(&(0xA + conn).to_le_bytes());
             i.on_client_message(&ClientMessage::JoinRequest { struct_image: img }, now);
             let step = |when, complete| MissionStep {
-                when, team0: vec![1], team_minus1: vec![1], personal: None, region: None, incident: None, complete, lifetime: None,
+                when, team0: vec![1], team_minus1: vec![1], personal: None, region: None, incident: None, complete, lifetime: None, results: None,
             };
             let done = StepWhen::parse("@891,1726|900").unwrap();
             i.set_mission_steps(std::collections::HashMap::from([(i.activity_index(), vec![
@@ -6122,7 +6218,7 @@ mod tests {
         let mut steps = std::collections::HashMap::new();
         steps.insert(
             i.activity_index(),
-            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None }],
+            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None, results: None }],
         );
         i.set_mission_steps(steps);
         assert!(i.advance_mission(now));
@@ -6164,7 +6260,7 @@ mod tests {
         let mut steps = std::collections::HashMap::new();
         steps.insert(
             i.activity_index(),
-            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None }],
+            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None, results: None }],
         );
         i.set_mission_steps(steps);
         assert!(i.advance_mission(now));
@@ -6190,7 +6286,7 @@ mod tests {
         let mut steps = std::collections::HashMap::new();
         steps.insert(
             i.activity_index(),
-            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None }],
+            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None, results: None }],
         );
         i.set_mission_steps(steps);
         assert!(i.advance_mission(now));
@@ -6221,7 +6317,7 @@ mod tests {
         let mut steps = std::collections::HashMap::new();
         steps.insert(
             i.activity_index(),
-            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None }],
+            vec![MissionStep { when: StepWhen::At(Duration::ZERO), team0: vec![1], team_minus1: vec![1], personal: None, region: Some(112), incident: None, complete: None, lifetime: None, results: None }],
         );
         i.set_mission_steps(steps);
         assert!(i.advance_mission(now));
@@ -6244,7 +6340,7 @@ mod tests {
         let (mut i, now) = instance();
         i.set_pah_region(10, 0, 1);
         i.set_hold_steps_in_slice_load(on.then_some(Duration::from_secs(60)));
-        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None };
+        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], personal: None, region: None, incident: None, complete: None, lifetime: None, results: None };
         let mut list = vec![step(StepWhen::At(Duration::ZERO), 0)];
         list.extend(whens.iter().enumerate().map(|(k, w)| step(w.clone(), k as u8 + 1)));
         let mut steps = std::collections::HashMap::new();
@@ -6431,6 +6527,38 @@ mod tests {
         let (mut i, now) = hold_fixture(false, &[when]);
         assert!(!i.advance_mission(now + timeout - Duration::from_millis(1)));
         assert!(i.advance_mission(now + timeout), "a client that never reports sees the film all the same");
+    }
+
+    /// A trigger the client missed holds nothing once it reports one further on, and neither is lost for its own step.
+    #[test]
+    fn a_trigger_is_passed_once_a_later_one_is_reported() {
+        let (mut i, now) = hold_fixture(false, &[on_trigger(TRIG), StepWhen::AfterPrevious(Duration::from_secs(3)), on_trigger(TRIG2)]);
+        i.on_client_message(&slice_image(Some(24), None), now);
+        let at = |s| now + Duration::from_secs(s);
+        assert!(!i.advance_mission(at(1)));
+        i.trigger_reports.push((TRIG2, false));
+        assert!(i.advance_mission(at(1)), "the later trigger stands for the missed one");
+        assert!(!i.advance_mission(at(2)), "the pause between them stays");
+        assert!(i.advance_mission(at(4)));
+        assert!(i.advance_mission(at(4)), "and the later trigger's own step still has its report");
+        assert!(!i.advance_mission(at(5)));
+    }
+
+    /// `~N`: words for a player who dawdles are said once, and not to one who has gone on.
+    #[test]
+    fn a_step_for_a_dawdling_player_is_left_out_once_they_went_on() {
+        let line = StepWhen::parse("~27.4").unwrap();
+        assert_eq!(line, StepWhen::IfWaiting(Duration::from_secs_f32(27.4)));
+        let steps = |i: &ActivityInstance| i.mission_step;
+        let (mut i, now) = hold_fixture(false, &[line.clone(), on_trigger(TRIG)]);
+        assert!(!i.advance_mission(now + Duration::from_secs(27)));
+        assert!(i.advance_mission(now + Duration::from_secs(28)));
+        assert_eq!(steps(&i), Some(1), "the line");
+        let (mut i, now) = hold_fixture(false, &[line, on_trigger(TRIG)]);
+        i.trigger_reports.push((TRIG, false));
+        assert!(i.advance_mission(now + Duration::from_secs(10)));
+        assert_eq!(steps(&i), Some(2), "the trigger's step, without the line");
+        assert!(!i.advance_mission(now + Duration::from_secs(40)), "nor afterwards");
     }
 
     /// A player who reaches the next area without the trigger before its border being reported does not wait for its time limit;

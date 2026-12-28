@@ -1606,7 +1606,8 @@ pub(crate) fn pve_counts(incidents: &IncidentCatalog, image: &[u8], n: u32) -> M
     }
 }
 
-/// F49: the loot cache opened: each of `players` gets their class's special weapon. The callers (a
+/// F49: the loot cache opened: each of `players` gets their class's special weapon and a chest's Glimmer (three recordings of the
+/// original show 48, 51 and 51 with the weapon; how it is rolled is not known, so it is what a chest pays). The callers (a
 /// script run here, a step-driven instance in `state.rs`) hold it to once a run.
 pub(crate) fn grant_special_weapon(rewards: &Mutex<dyn ActivityRewards + Send>, players: &[CharacterRef]) {
     tracing::info!("⭐ tutorial_weapon_special: the loot cache opened; the special weapon is granted (F49)");
@@ -1614,6 +1615,10 @@ pub(crate) fn grant_special_weapon(rewards: &Mutex<dyn ActivityRewards + Send>, 
         for c in players {
             if let Err(e) = rewards.tutorial_special_weapon(c) {
                 tracing::warn!("special weapon for {c:?}: {e}");
+            }
+            let roll = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), c.key());
+            if let Err(e) = rewards.gathered(c, &crate::gather::pays(crate::gather::Opened::Chest, None, roll)) {
+                tracing::warn!("the loot cache's Glimmer for {c:?}: {e}");
             }
         }
     }

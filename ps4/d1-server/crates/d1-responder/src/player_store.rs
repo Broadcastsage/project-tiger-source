@@ -7573,6 +7573,12 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
     })
 }
 
+/// Whether this character holds the ship A Guardian Rises gives ([`crate::rewards::arcadia_already_held`]).
+fn holds_first_ship() -> bool {
+    let Some(ship) = crate::content::item_index(crate::rewards::ARCADIA_CLASS_JUMPSHIP) else { return false };
+    view(|s| crate::rewards::arcadia_already_held(ship, [], s.chr().items.iter().map(|i| (i.soid, i.element.as_slice())))).unwrap_or(false)
+}
+
 /// Apply a profile-editing command to `obj` (no I/O).
 pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Result<String> {
     match cmd {
@@ -7758,6 +7764,10 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
             return Ok(w);
         }
         Command::Give(hash, quantity) => {
+            // The watcher's reward line comes with every completion, the first ship once (as the mission's own grant).
+            if *hash == crate::rewards::ARCADIA_CLASS_JUMPSHIP && holds_first_ship() {
+                return Ok(format!("give {hash:#010x}: this character has the first ship already; none given"));
+            }
             // The purchase's delivery and push, at no cost (the live client has it at its next push).
             let what = crate::vendor::give_item(*hash, *quantity)?;
             tracing::warn!("      ⭐ give {hash:#010x} x{quantity}: {what}");
@@ -12578,6 +12588,24 @@ mod tests {
         assert!(s.any_created());
         s.start_over(&src).unwrap();
         assert!(!s.any_created());
+    }
+
+    /// The mission-end watcher's `give` of the first ship comes with every run of the mission: who has it gets no second one.
+    #[test]
+    fn the_first_ship_is_given_once() {
+        let d = tempdir("first-ship");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &lab_sources()))));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        m.lock().unwrap().chr_mut().items.clear();
+        let before = holds_first_ship();
+        let mut ship = vec![0u8; crate::rewards::item_instance::ELEMENT_BYTES];
+        let hash = crate::rewards::ARCADIA_CLASS_JUMPSHIP;
+        ship[ITEM_CONTENT..ITEM_CONTENT + 2].copy_from_slice(&crate::content::item_index(hash).unwrap().to_le_bytes());
+        m.lock().unwrap().put_item(0xD100_0000_0000_0777, &ship);
+        let given = run_command(Command::Give(hash, 1));
+        TEST_STORE.with(|t| t.set(None));
+        assert!(!before);
+        assert!(given.unwrap().ends_with("none given"));
     }
 
     /// A completion that levels the Guardian up queues the cards at the new level; XP inside a level, and
