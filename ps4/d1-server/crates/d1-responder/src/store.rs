@@ -263,7 +263,7 @@ fn is_fixed_slot(ordinal: u8) -> bool {
 
 /// Put an item in a bucket: merge a stack into the same content below `max_stack` (0 = no limit),
 /// else the first free slot. Returns the slot. A character's first item for a padlocked slot opens it
-/// (`D1_SLOT_UNLOCK_ON_PICKUP`; never an engram), however the item came.
+/// (`D1_SLOT_UNLOCK_ON_PICKUP`; never an engram or the Default Shader), however the item came.
 pub fn give<S: PlayerStore + ?Sized>(s: &mut S, owner: Owner, bucket: u8, item: Item, max_stack: u32) -> Result<usize, String> {
     let slots = s.slots(owner, bucket);
     if slots.is_empty() {
@@ -287,7 +287,7 @@ pub fn give<S: PlayerStore + ?Sized>(s: &mut S, owner: Owner, bucket: u8, item: 
     let content = item.content;
     s.set_slot(owner, bucket, free, Some(item)).map_err(|e| e.to_string())?;
     if let Owner::Character(chr) = owner {
-        if crate::vendors::purchase::slot_unlock_enabled() && !crate::content::is_engram(content) {
+        if crate::vendors::purchase::slot_unlock_enabled() && crate::vendors::purchase::opens_its_slot(content) {
             crate::vendors::purchase::open_weapon_slot(s, chr, bucket, content);
         }
     }

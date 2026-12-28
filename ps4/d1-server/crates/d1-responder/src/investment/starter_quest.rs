@@ -17,7 +17,9 @@
 //! position) and the content index from `item-content-index.tsv`; no step is assumed to follow its
 //! predecessor in the index. A step that cannot be resolved gives nothing and says why.
 //!
-//! ⚠ The **first sign-on grant is a stand-in of ours**: the original's grant moment is in no capture.
+//! The original gives step 0 at creation: 5981 in the live A Guardian Rises capture's grant for a new Warlock is, in that
+//! build's (51539) own item list, the first step of A Warlock Rises (`starting-kit-retail.tsv`). Ours follows the created
+//! Guardian's save, and a Guardian who signs on without it gets it then.
 //! ⚠ Two models exist for quests; this uses the Snapshot (instances in the profile), never the legacy
 //! `store::PlayerStore` objective counters: the original sends step swaps, not counters.
 //!

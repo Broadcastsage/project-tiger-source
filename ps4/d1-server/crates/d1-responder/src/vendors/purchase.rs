@@ -278,6 +278,15 @@ pub(crate) fn weapon_slot_sub(bucket: u8) -> Option<(u16, &'static str)> {
     }
 }
 
+/// "Default Shader" (`0xfd368d30`), the one item of the type Restore Defaults: every Guardian is given it at creation, while
+/// the creation record leaves the shader slot padlocked, so it is not the first shader that opens it.
+pub(crate) const DEFAULT_SHADER: u16 = 3440;
+
+/// Whether holding `content` opens its bucket's padlocked slot: no engram, and not [`DEFAULT_SHADER`].
+pub(crate) fn opens_its_slot(content: u16) -> bool {
+    content != DEFAULT_SHADER && !crate::content::is_engram(content)
+}
+
 /// The first weapon a character gets for a slot opens that slot, as in the game: set the slot's
 /// completion sub to 2 (completed) when it is not already. Never clears or touches another sub.
 /// In the served store the sub lives in the profile (`+0x53C0`), so the push and the save carry it.
@@ -296,10 +305,10 @@ pub(crate) fn open_weapon_slot<S: PlayerStore + ?Sized>(s: &mut S, chr: Characte
     true
 }
 
-/// The pickup rule ([`slot_unlock_enabled`], no engrams) on a decoded profile object, for the routes
+/// The pickup rule ([`slot_unlock_enabled`], [`opens_its_slot`]) on a decoded profile object, for the routes
 /// that write a new item into one directly instead of through [`store::give`].
 pub(crate) fn open_slot_in(object: &mut [u8], bucket: u8, content: u16) {
-    if !slot_unlock_enabled() || crate::content::is_engram(content) {
+    if !slot_unlock_enabled() || !opens_its_slot(content) {
         return;
     }
     let Some((sub, name)) = weapon_slot_sub(bucket) else { return };

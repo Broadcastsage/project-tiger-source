@@ -1600,7 +1600,9 @@ impl Store {
             return false;
         }
         if let Some(m) = self.chr().summary.as_ref() {
-            let held = |bucket: u8| weapon_bucket_slots(bucket).is_some_and(|r| m.inventory.iter().any(|(slot, ..)| r.contains(slot)));
+            let held = |bucket: u8| weapon_bucket_slots(bucket).is_some_and(|r| m.inventory.iter().any(|(slot, content, ..)| {
+                r.contains(slot) && crate::vendors::purchase::opens_its_slot(*content)
+            }));
             let open = |bucket: u8| {
                 crate::vendors::purchase::weapon_slot_sub(bucket).is_some_and(|(sub, _)| m.completion_subs.get(&sub) == Some(&2))
             };
@@ -4114,6 +4116,16 @@ const PERK_ARMOR_ENTRIES: [usize; 7] = [16, 1, 2, 3, 4, 5, 11];
 
 /// Snapshot equipped item grid/roll/level inputs directly from `s.chr()` for native Rust perk
 /// and derived armor stat computation (no CLI strings, no `python3` subprocess).
+/// The grid, its active nodes and the roll bytes of a decoded item element.
+fn grid_input(el: &[u8]) -> Option<crate::perks::ItemGridInput> {
+    let grid = u16::from_le_bytes(el.get(0x58..0x5A)?.try_into().ok()?);
+    let roll: [u8; 8] = el.get(0x7E..0x86)?.try_into().ok()?;
+    let active: Vec<(usize, u8)> = (0..36usize)
+        .filter_map(|i| (el[0x5A + i] > 0).then_some((i, el[0x5A + i])))
+        .collect();
+    Some(crate::perks::ItemGridInput { grid, active, roll })
+}
+
 fn collect_native_perk_specs(s: &Store) -> anyhow::Result<crate::perks::NativePerkSpecs> {
     use crate::perks::{ItemGridInput, NativePerkSpecs, SlotInput, StatItemInput};
     let profile = s
@@ -4144,15 +4156,6 @@ fn collect_native_perk_specs(s: &Store) -> anyhow::Result<crate::perks::NativePe
             return SlotInput::Failed;
         }
         SlotInput::Ready(el)
-    };
-
-    let grid_input = |el: &[u8]| -> Option<ItemGridInput> {
-        let grid = u16::from_le_bytes(el.get(0x58..0x5A)?.try_into().ok()?);
-        let active: Vec<(usize, u8)> = (0..36usize)
-            .filter_map(|i| (el[0x5A + i] > 0).then_some((i, el[0x5A + i])))
-            .collect();
-        let roll: [u8; 8] = el.get(0x7E..0x86)?.try_into().ok()?;
-        Some(ItemGridInput { grid, active, roll })
     };
 
     let simple = |eq_idx: usize| -> SlotInput<ItemGridInput> {
@@ -5171,10 +5174,33 @@ const PEER_VIEW_TAG: &str = "0x808017FD";
 
 /// The buckets a created Guardian's class kit replaces: helmet, gauntlets, chest, legs, class item,
 /// Ghost and the emblem. Weapons stay out (a new Guardian has none until the Khvostov), and so do the
-/// ship, vehicle, emote and horn the content list also names (their policy is unverified). The emblem
-/// (829) is in the live A Guardian Rises capture's grant for a brand-new Warlock; that retail EQUIPPED
-/// it at creation is inferred (a Guardian always shows one emblem), not captured.
+/// ship, vehicle and horn the content list also names: the live A Guardian Rises capture's grant for a
+/// brand-new Warlock has none of them ([`buckets_empty_at_creation`]). The emblem (829) is in that
+/// grant; that retail EQUIPPED it at creation is inferred (a Guardian always shows one emblem), not captured.
 const CLASS_KIT_BUCKETS: [u8; 7] = [0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0E, EMBLEM_BUCKET];
+const SHADER_BUCKET: u8 = 0x1B;
+const EMOTE_BUCKET: u8 = 0x1C;
+const HORN_BUCKET: u8 = 0x1E;
+/// The kit's pieces the seed has nothing to swap for, given as new items: the Point emote (equipped,
+/// inferred as the emblem's is) and the Default Shader (held: its slot is still padlocked).
+const CLASS_KIT_NEW: [u8; 2] = [EMOTE_BUCKET, SHADER_BUCKET];
+
+/// The buckets a new Guardian holds nothing of the seed's in (the tutorial fixture is a later save's: a
+/// Legendary Sparrow, an artifact, a horn): every slot the game's own creation record
+/// ([`creation_profile_flags`]) leaves padlocked, and the horn, which no padlock is known for but
+/// neither the record nor the live grant gives. Weapons are not listed: the created fixtures hold none.
+/// Empty without a record.
+fn buckets_empty_at_creation(class: u8, race: u8) -> Vec<u8> {
+    let open = creation_profile_flags(class, race);
+    if open.is_empty() {
+        return Vec::new();
+    }
+    WEAPON_BUCKETS.into_iter()
+        .filter(|b| !(0x02..=0x04).contains(b))
+        .filter(|&b| crate::vendors::purchase::weapon_slot_sub(b).is_some_and(|(sub, _)| !open.contains(&(sub, 2))))
+        .chain([HORN_BUCKET])
+        .collect()
+}
 /// The starting subclass per class, by content index (56578 item index; the archived manifest names
 /// them): Titan Striker 710, Hunter Gunslinger 709, Warlock Voidwalker 713.
 const STARTING_SUBCLASS: [u16; 3] = [710, 709, 713];
@@ -5219,6 +5245,39 @@ pub(crate) fn given_subclass_element(oracle: &str, held: &[u8], content: u16, in
     let fresh = crate::rewards::item_instance::fresh_subclass(&wire)?;
     // Without D1_SUBCLASS_LEVELS nothing unlocks the other nodes, so it gets the default ones.
     if levels { Ok(fresh) } else { Ok(regrid_subclass_with(&fresh, &[], grid, false)?.0) }
+}
+
+/// A created Guardian's subclass element: its own `grid`, and with `levels` (`D1_SUBCLASS_LEVELS`) XP 0 and only the
+/// nodes the game's data opens by themselves. That part needs no other program: when the talent tool could not run,
+/// a level 1 Guardian kept the seed's lit nodes, grenade, melee and a charged Super (28 Dec 2026, native). Without
+/// `levels`, the talent tool's default nodes.
+fn created_subclass(element: &[u8], grid: u16, levels: bool) -> anyhow::Result<Vec<u8>> {
+    if levels {
+        return crate::rewards::item_instance::fresh_subclass(element);
+    }
+    Ok(subclass_rebuild(element, &[], Some(grid))?.0)
+}
+
+/// A decoded peer view with the ability rows and perks of its subclass `element`, by the live rebuild's code
+/// ([`rebuild_equipped_perks_and_queue_push`]); the weapons' perks stay. The talent tool when that fails.
+fn subclass_onto_card(loader: &dyn crate::perks::GridLoader, element: &[u8], peer_obj: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use crate::perks::{NativePerkSpecs, SlotInput};
+    let native = || -> anyhow::Result<Vec<u8>> {
+        let e = d1_rsat::decode(ITEM_ELEMENT_TAG, element)?.object;
+        let subclass = grid_input(&e).ok_or_else(|| anyhow::anyhow!("the subclass element is {} bytes", e.len()))?;
+        let weapon = |i: usize| match peer_obj.get(PEER_EQUIP_AT + PEER_EQUIP_STRIDE * i + 8..PEER_EQUIP_AT + PEER_EQUIP_STRIDE * i + 10) {
+            Some([0xFF, 0xFF]) => SlotInput::Empty,
+            _ => SlotInput::Failed, // left as it is
+        };
+        let specs = NativePerkSpecs { subclass: SlotInput::Ready(subclass), primary: weapon(6), special: weapon(7), heavy: weapon(8), armor: Vec::new() };
+        let mut peer = peer_obj.to_vec();
+        apply_derived_perks(&crate::perks::derive_native(&specs, loader, false)?, &specs, &mut peer, None)?;
+        Ok(peer)
+    };
+    native().or_else(|e| {
+        tracing::warn!("      ⚠ created look: the card's abilities were not derived ({e:#}); trying the talent tool");
+        subclass_abilities_for(element, peer_obj)
+    })
 }
 
 /// An item [`drop_other_class_items`] took out of a profile: instance, content index, the bucket,
@@ -5461,6 +5520,11 @@ pub fn class_kit(class: u8) -> Vec<(u8, u16)> {
     wants
 }
 
+/// `(bucket, content)` a created Guardian of `class` is given as new items: `D1_STARTING_KIT`'s entries for [`CLASS_KIT_NEW`].
+fn class_kit_new(class: u8) -> Vec<(u8, u16)> {
+    crate::character_create::kit_from_env().remove(&class).unwrap_or_default().into_iter().filter(|(b, _)| CLASS_KIT_NEW.contains(b)).collect()
+}
+
 /// The peer view's (`0x808017FD`) equipment entries: 20 of 64 bytes from `+0x218` (the select
 /// card's `+0x250`, moved with the stats block). Entry `+0x00` is the item instance, `+0x08` the
 /// content index (`0xFFFF` = empty) and `+0x0C` the art-arrangement index that picks the model.
@@ -5510,6 +5574,12 @@ pub fn blank_unkitted_card_gear(card: &mut [u8], class: u8, wants: &[(u8, u16)])
     blank_card_entries_except(card, &landed, &blankable)
 }
 
+/// Empty a created card's entries for `buckets` ([`buckets_empty_at_creation`]); returns how many held an item.
+fn blank_card_buckets(card: &mut [u8], buckets: &[u8]) -> usize {
+    let entries: Vec<usize> = buckets.iter().filter_map(|&b| crate::vendor::equipped_index(b)).collect();
+    blank_card_entries_except(card, &[], &entries)
+}
+
 /// Empty each equipment entry in `only` that is not in `keep` and holds an item; returns how many.
 fn blank_card_entries_except(card: &mut [u8], keep: &[usize], only: &[usize]) -> usize {
     let mut n = 0;
@@ -5519,6 +5589,9 @@ fn blank_card_entries_except(card: &mut [u8], keep: &[usize], only: &[usize]) ->
         if u16::from_le_bytes([e[8], e[9]]) != 0xFFFF {
             e[0..8].fill(0);
             e[8..10].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            if ordinal == VEHICLE_ENTRY {
+                e[0x0A..0x0C].fill(0xFF); // 0 is the Ghost, not "none" ([`keep_vehicle_without_object`])
+            }
             n += 1;
         }
     }
@@ -5769,16 +5842,16 @@ pub fn set_item_content(item: &mut [u8], content: u16) -> bool {
     }
 }
 
-/// A new emblem instance for a created Guardian: a SOID minted from the store and its item element
+/// A new item of the class kit (the emblem, the emote, the Default Shader): a SOID minted from the store and its item element
 /// (the item template as a purchase uses, `D1_VENDOR_ITEM_TEMPLATE`, with the SOID and content),
 /// encoded with the client's codec. Nothing is minted unless the template is there.
-fn new_emblem_element(content: u16) -> anyhow::Result<(u64, Vec<u8>)> {
+fn new_kit_element(content: u16) -> anyhow::Result<(u64, Vec<u8>)> {
     let template = std::env::var_os("D1_VENDOR_ITEM_TEMPLATE").and_then(|p| std::fs::read(p).ok())
         .ok_or_else(|| anyhow::anyhow!("no item template (D1_VENDOR_ITEM_TEMPLATE) to build the element from"))?;
     let soid = current_store().and_then(|m| m.lock().ok().map(|mut s| s.mint_item_soid()))
         .ok_or_else(|| anyhow::anyhow!("no store to mint an instance from"))?;
     let oracle = crate::vendor::oracle_path();
-    crate::vendor::item_sidecar(&template, soid, content, |item| Ok(crate::vendor::encode(&oracle, "0x80801732", item, &crate::vendor::unique_name("emblem-item"))?.0))
+    crate::vendor::item_sidecar(&template, soid, content, |item| Ok(crate::vendor::encode(&oracle, "0x80801732", item, &crate::vendor::unique_name("kit-item"))?.0))
 }
 
 /// `D1_CREATE_IF_NEW`: unset, empty and "0" are off (the rule of `D1_EMPTY_ROSTER`).
@@ -5899,7 +5972,8 @@ pub fn mark_created() {
 ///
 /// With `D1_STARTING_KIT` set, the class's starting gear ([`class_kit`]) replaces the content of
 /// the served set's equipped armour, Ghost and subclass (run new4: a Hunter was served the Titan
-/// set's Oryx Mask and Striker), in the profile slots and those instances' item elements.
+/// set's Oryx Mask and Striker), in the profile slots and those instances' item elements. What else the
+/// seed holds and a new Guardian does not ([`buckets_empty_at_creation`]) goes.
 pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], generation: Option<u64>) {
     let who = crate::players::current();
     if generation.is_none() {
@@ -5909,7 +5983,11 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
     // The cards' part is fast and the 206 reply that follows serves them, so the reply waits for it
     // (bounded, 4 s); the store write and the profile stay off the reply.
     let (cards_done, cards_wait) = std::sync::mpsc::channel::<()>();
+    #[cfg(test)]
+    let test_store = TEST_STORE.with(|t| t.get());
     std::thread::spawn(move || crate::players::run_as(who, || {
+        #[cfg(test)]
+        TEST_STORE.with(|t| t.set(test_store));
         let oracle = crate::vendor::oracle_path();
         let mut events = Vec::new();
         let cards = view(|s| s.chr().roster.iter().filter(|c| c.name.starts_with("f0t1-"))
@@ -5918,6 +5996,8 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
         // The cards as decoded with the look and gear in, for the subclass's abilities (below).
         let mut card_objs: Vec<(String, Vec<u8>)> = Vec::new();
         let card_wants = class_kit(look[2]);
+        // What the seed holds and a new Guardian does not; an edited record's own gear is not touched.
+        let empty = if generation.is_some() && !card_wants.is_empty() { buckets_empty_at_creation(look[2], look[0]) } else { Vec::new() };
         for (name, payload) in cards {
             let step = crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &payload, "created-look-card").and_then(|mut obj| {
                 anyhow::ensure!(write_look(&mut obj, &look), "the decoded card is too short");
@@ -5927,6 +6007,10 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
                 let blanked = blank_unkitted_card_gear(&mut obj, look[2], &card_wants);
                 if blanked > 0 {
                     tracing::warn!("      ⛔ created look: {name}: the class kit could not be built; {blanked} seed equipment entries blanked");
+                }
+                let gone = blank_card_buckets(&mut obj, &empty);
+                if gone > 0 {
+                    tracing::info!("      {name}: card gear: {gone} of the seed's entries emptied (a new Guardian has no vehicle, artifact or horn)");
                 }
                 let encoded = crate::vendor::encode(&oracle, PEER_VIEW_TAG, &obj, &crate::vendor::unique_name("created-look-card"))?.0;
                 Ok((encoded, obj))
@@ -5967,6 +6051,8 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
         let mut second_from: Option<(u64, u64)> = None;
         // The class's starting subclass element once it has its own talent grid: the cards' abilities come from it.
         let mut starter_element: Option<Vec<u8>> = None;
+        // The kit's emote, for the cards' entry: (instance, content).
+        let mut emote: Option<(u64, u16)> = None;
         let object = object.map(|o| o.map(|mut obj| {
             if !write_look(&mut obj, &look) {
                 events.push("⛔ created look: the profile object is too short; look not written".into());
@@ -6002,7 +6088,7 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
                         events.push(format!("emblem {ci} (instance {soid:#x}) equipped"));
                     }
                 } else {
-                    match new_emblem_element(content) {
+                    match new_kit_element(content) {
                         Ok((instance, element)) => match add_equipped_emblem(&mut obj, content, instance) {
                             Some(slot) => {
                                 events.push(format!("emblem: content {content} as instance {instance:#x} in slot {slot}, equipped"));
@@ -6015,6 +6101,25 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
                             events.push(format!("⛔ emblem {content} not added ({e:#})"));
                         }
                     }
+                }
+            }
+            for d in drop_other_class_items(&mut obj, look[2], &empty, |_, _| Some(3)) {
+                events.push(format!("the seed's content {} (instance {:#x}, bucket {:#x}) removed: a new Guardian has none", d.content, d.instance, d.bucket));
+            }
+            for (bucket, content) in class_kit_new(look[2]) {
+                let worn = bucket == EMOTE_BUCKET;
+                match new_kit_element(content) {
+                    Ok((instance, element)) => match add_kit_item(&mut obj, bucket, content, instance, worn) {
+                        Some(slot) => {
+                            events.push(format!("class kit: bucket {bucket:#x} -> content {content} as instance {instance:#x} in slot {slot}{}", if worn { ", equipped" } else { "" }));
+                            new_items.push((instance, element));
+                            if worn {
+                                emote = Some((instance, content));
+                            }
+                        }
+                        None => events.push(format!("class kit: bucket {bucket:#x} is full or holds content {content} already; not added")),
+                    },
+                    Err(e) => events.push(format!("⛔ class kit: content {content} not added ({e:#})")),
                 }
             }
             // D1_CREATION_FLAGS=content: the creation record's flags, not the served save's.
@@ -6053,25 +6158,16 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
                 match step {
                     Ok(mut encoded) => {
                         events.push(format!("class kit: bucket {bucket:#x} -> content {content} (instance {instance:#x})"));
-                        // A subclass is a copy of the served Striker (grid 132): its own grid and default nodes,
-                        // and the abilities of the equipped one on the cards (the talent tool, D1_TALENT_NODE_TOOL).
+                        // A subclass is a copy of the served Striker (grid 132): its own grid and nodes, and the
+                        // abilities of the equipped one on the cards.
                         if bucket == SUBCLASS_BUCKET {
                             if subclass_grid(content).is_none() {
                                 events.push(format!("⚠ subclass {content}: no talent grid in subclass-grid.tsv; it keeps the copied grid"));
                             }
-                            if let (Some(grid), Some((_, peer))) = (subclass_grid(content), card_objs.first()) {
-                                match subclass_rebuild(&encoded, peer, Some(grid)) {
-                                    Ok((mut element, _)) => {
-                                        events.push(format!("subclass {content}: talent grid {grid} with its default nodes"));
-                                        if subclass_levels() {
-                                            match crate::rewards::item_instance::fresh_subclass(&element) {
-                                                Ok(fresh) => {
-                                                    element = fresh;
-                                                    events.push(format!("subclass {content}: XP 0, only its base nodes"));
-                                                }
-                                                Err(e) => events.push(format!("⛔ subclass {content}: not reset ({e:#}); it keeps the default nodes")),
-                                            }
-                                        }
+                            if let Some(grid) = subclass_grid(content) {
+                                match created_subclass(&encoded, grid, subclass_levels()) {
+                                    Ok(element) => {
+                                        events.push(format!("subclass {content}: talent grid {grid}, {}", if subclass_levels() { "XP 0, only its base nodes" } else { "its default nodes" }));
                                         if STARTING_SUBCLASS.get(look[2] as usize) == Some(&content) {
                                             starter_element = Some(element.clone());
                                         }
@@ -6124,20 +6220,27 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
             }
             obj
         }));
-        if let Some(element) = &starter_element {
-            for (name, obj) in &card_objs {
-                let rebuilt = subclass_rebuild(element, obj, None).and_then(|(_, peer)| {
-                    Ok(crate::vendor::encode(&oracle, PEER_VIEW_TAG, &peer, &crate::vendor::unique_name("created-look-card"))?.0)
-                });
-                match rebuilt {
-                    Ok(encoded) => {
+        for (name, obj) in &mut card_objs {
+            let at = PEER_EQUIP_AT + PEER_EQUIP_STRIDE * crate::vendor::equipped_index(EMOTE_BUCKET).unwrap_or(PEER_EQUIP_SLOTS);
+            if let (Some((instance, content)), Some(entry)) = (emote, obj.get_mut(at..at + PEER_EQUIP_STRIDE)) {
+                write_equipment_entry(entry, instance, content, 0xFFFF, art_row(content, look[2]).map_or(0xFFFF, |r| r.0));
+            }
+            if let Some(element) = &starter_element {
+                match subclass_onto_card(&crate::perks::ContentCacheLoader, element, obj) {
+                    Ok(peer) => {
                         events.push(format!("{name}: the abilities are the starting subclass's"));
-                        if let Some(c) = new_cards.iter_mut().find(|c| c.0 == *name) {
-                            c.1 = encoded;
-                        }
+                        *obj = peer;
                     }
                     Err(e) => events.push(format!("⛔ {name}: abilities not rebuilt ({e:#}); the card keeps the copied subclass's")),
                 }
+            }
+            match crate::vendor::encode(&oracle, PEER_VIEW_TAG, obj, &crate::vendor::unique_name("created-look-card")) {
+                Ok((encoded, _)) => {
+                    if let Some(c) = new_cards.iter_mut().find(|c| c.0 == *name) {
+                        c.1 = encoded;
+                    }
+                }
+                Err(e) => events.push(format!("⛔ {name}: not encoded again ({e:#}); it stays as it was served")),
             }
         }
         let mut profile_edited = false;
@@ -6163,6 +6266,12 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
             }
             match object {
                 Some(Ok(obj)) => {
+                    // The seed's elements nothing of the new Guardian's names (its vehicle, artifact and horn).
+                    if generation.is_some() && !empty.is_empty() {
+                        for soid in unheld_instances(&obj, s.chr().items.iter().map(|i| i.soid).collect::<Vec<_>>().into_iter()) {
+                            s.remove_item(soid);
+                        }
+                    }
                     let summary = summarize(&obj, &s.curves);
                     let c = s.chr_mut();
                     c.summary = Some(summary);
@@ -6266,18 +6375,42 @@ pub fn equip_held_emblem(profile: &mut [u8]) -> Option<(u64, u16)> {
 /// an instance is served) and equip it. Returns the slot; None when the bucket is full or the object
 /// is too short.
 pub fn add_equipped_emblem(profile: &mut [u8], content: u16, instance: u64) -> Option<u16> {
-    let slot = emblem_slots()?.find(|&s| {
-        let e = crate::store::PROFILE_SLOTS + 32 * s as usize;
-        profile.get(e..e + 32).is_some_and(|x| u16::from_le_bytes([x[0], x[1]]) == NO_EMBLEM)
-    })?;
-    let at = emblem_equipped_at();
+    add_kit_item(profile, EMBLEM_BUCKET, content, instance, true)
+}
+
+/// [`add_equipped_emblem`] for any character bucket, equipped or only held. None (nothing written) when the
+/// bucket is full or holds `content` already.
+fn add_kit_item(profile: &mut [u8], bucket: u8, content: u16, instance: u64, equip: bool) -> Option<u16> {
+    let info = crate::store::bucket(bucket).filter(|i| i.scope == 0)?;
+    let at = layout::EQUIPPED + 8 * crate::vendor::equipped_index(bucket)?;
     profile.get(at..at + 8)?;
+    let slots = info.first..info.first + info.count;
+    let held = |s: u16| {
+        let e = crate::store::PROFILE_SLOTS + 32 * s as usize;
+        profile.get(e..e + 32).map(|x| u16::from_le_bytes([x[0], x[1]]))
+    };
+    if slots.clone().any(|s| held(s) == Some(content)) {
+        return None;
+    }
+    let slot = slots.clone().find(|&s| held(s) == Some(0xFFFF))?;
     let e = crate::store::PROFILE_SLOTS + 32 * slot as usize;
     profile[e..e + 2].copy_from_slice(&content.to_le_bytes());
     profile[e + 8..e + 16].copy_from_slice(&instance.to_le_bytes());
     profile[e + 0x10..e + 0x14].fill(0);
-    profile[at..at + 8].copy_from_slice(&instance.to_le_bytes());
+    if equip {
+        profile[at..at + 8].copy_from_slice(&instance.to_le_bytes());
+    }
     Some(slot)
+}
+
+/// The instances of `items` that no slot of a decoded profile holds.
+fn unheld_instances(profile: &[u8], items: impl Iterator<Item = u64>) -> Vec<u64> {
+    let held: std::collections::BTreeSet<u64> = (0..crate::store::PROFILE_SLOT_COUNT).filter_map(|s| {
+        let e = crate::store::PROFILE_SLOTS + 32 * s;
+        let x = profile.get(e..e + 16)?;
+        (u16::from_le_bytes([x[0], x[1]]) != 0xFFFF).then(|| u64::from_le_bytes(x[8..16].try_into().unwrap()))
+    }).collect();
+    items.filter(|i| !held.contains(i)).collect()
 }
 
 /// Write the emblem's content index into a decoded roster card (`0x80801810`).
@@ -6759,7 +6892,7 @@ fn weapon_bucket_slots(bucket: u8) -> Option<std::ops::Range<u16>> {
 
 /// Open the weapon slots a decoded profile object holds an item for: the completion sub of a weapon
 /// bucket ([`crate::vendors::purchase::weapon_slot_sub`]) becomes 2 when the bucket holds an item
-/// (content not `0xFFFF`, no engram). An empty bucket and a sub already 2 are left alone. True when one changed.
+/// (content not `0xFFFF`, [`crate::vendors::purchase::opens_its_slot`]). An empty bucket and a sub already 2 are left alone. True when one changed.
 pub fn unlock_slots(object: &mut [u8]) -> bool {
     if object.len() != layout::OBJECT_BYTES {
         return false;
@@ -6770,7 +6903,7 @@ pub fn unlock_slots(object: &mut [u8]) -> bool {
         let held = slots.into_iter().any(|s| {
             let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * usize::from(s);
             let content = u16::from_le_bytes([object[e], object[e + 1]]);
-            content != 0xFFFF && !crate::content::is_engram(content)
+            content != 0xFFFF && crate::vendors::purchase::opens_its_slot(content)
         });
         let at = crate::store::PROFILE_COMPLETIONS + usize::from(sub);
         if held && object[at] != 2 {
@@ -14101,6 +14234,204 @@ content_index	stats
             assert!(entries.iter().any(|e| e.1 == c), "kit content {c} is on the served card");
         }
         assert!(blankable_ordinals().iter().all(|&i| !SEED_GEAR.contains(&entries[i].1)), "{entries:?}");
+    }
+
+    /// The kit is the content's own preload list with the variant of each armour piece that has a talent grid (the live
+    /// capture's Warlock was given exactly those): the same bucket, model and dyes, so it looks as creation shows it.
+    #[test]
+    fn the_kits_armour_is_the_preload_lists_in_the_variant_with_a_talent_grid() {
+        let kit = crate::character_create::parse_kit(include_str!("../../../../fixtures/56578/characters/starting-kit-retail.tsv"));
+        let shown = crate::character_create::exported_default_gear();
+        let grid = |c: u16| crate::rewards::tables::tables().items[&crate::content::item_hash(c).unwrap()].talent_grid;
+        let piece = |k: &crate::character_create::Kit, class: u8, bucket: u8| k[&class].iter().find(|i| i.0 == bucket).map(|i| i.1);
+        for class in 0u8..3 {
+            for bucket in [0x07u8, 0x08, 0x09, 0x0A, 0x0B] {
+                let (given, seen) = (piece(&kit, class, bucket).unwrap(), piece(&shown, class, bucket).unwrap());
+                assert!(grid(given) != 0 && grid(seen) == 0, "class {class}: {given} is given, {seen} is shown");
+                assert_eq!(art_row(given, class), art_row(seen, class), "class {class}: the model of {given}");
+                assert_eq!(fixture_default_dyes(given), fixture_default_dyes(seen), "class {class}: the colours of {given}");
+            }
+            for bucket in [0x0E, EMBLEM_BUCKET, EMOTE_BUCKET] {
+                assert_eq!(piece(&kit, class, bucket), piece(&shown, class, bucket), "class {class}: bucket {bucket:#x}");
+            }
+            assert_eq!(piece(&kit, class, SHADER_BUCKET), Some(crate::vendors::purchase::DEFAULT_SHADER));
+            for bucket in [0x02u8, 0x03, 0x04, 0x24, 0x0C, 0x0D, HORN_BUCKET] {
+                assert_eq!(piece(&kit, class, bucket), None, "class {class}: bucket {bucket:#x} is empty at the start");
+            }
+        }
+    }
+
+    /// The creation record of every class and race leaves the ship, vehicle, artifact and shader slots shut, so the seed's
+    /// Sparrow, artifact and horn go from the profile and the card; what a new Guardian has stays.
+    #[test]
+    fn what_the_creation_record_leaves_shut_starts_empty() {
+        for (class, race) in (0u8..3).flat_map(|c| (0u8..3).map(move |r| (c, r))) {
+            assert_eq!(buckets_empty_at_creation(class, race), [0x24, 0x0C, 0x0D, SHADER_BUCKET, HORN_BUCKET], "class {class}, race {race}");
+        }
+        assert!(buckets_empty_at_creation(3, 0).is_empty(), "no record: nothing goes");
+        let empty = buckets_empty_at_creation(0, 0);
+        let first = |b: u8| crate::store::bucket(b).unwrap().first as usize;
+        let mut p = blank_profile();
+        for (bucket, content, instance) in [(0x07u8, 204u16, 1u64), (0x0D, 6386, 2), (0x24, 4286, 3), (HORN_BUCKET, 5357, 4), (0x0E, 862, 5)] {
+            put_slot(&mut p, first(bucket), content, 0xD100_0000_0000_0300 + instance);
+            set_equipped(&mut p, crate::vendor::equipped_index(bucket).unwrap(), 0xD100_0000_0000_0300 + instance);
+        }
+        let gone: Vec<u16> = drop_other_class_items(&mut p, 0, &empty, |_, _| Some(3)).iter().map(|d| d.content).collect();
+        assert_eq!(gone, [4286, 6386, 5357]);
+        assert_eq!(unheld_instances(&p, (1u64..=5).map(|i| 0xD100_0000_0000_0300 + i)), [2u64, 3, 4].map(|i| 0xD100_0000_0000_0300 + i));
+        for (bucket, worn) in [(0x07u8, true), (0x0E, true), (0x0D, false), (0x24, false), (HORN_BUCKET, false)] {
+            let at = layout::EQUIPPED + 8 * crate::vendor::equipped_index(bucket).unwrap();
+            assert_eq!(p[at..at + 8] != [0u8; 8], worn, "bucket {bucket:#x}");
+        }
+
+        let mut card = seed_like_card();
+        let before = card_entries(&card);
+        assert_eq!(blank_card_buckets(&mut card, &empty), 5);
+        let shut: Vec<usize> = empty.iter().map(|&b| crate::vendor::equipped_index(b).unwrap()).collect();
+        for (i, e) in card_entries(&card).into_iter().enumerate() {
+            assert_eq!(e, if shut.contains(&i) { (0, 0xFFFF) } else { before[i] }, "entry {i}");
+        }
+        let object = PEER_EQUIP_AT + PEER_EQUIP_STRIDE * VEHICLE_ENTRY + 0x0A;
+        assert_eq!(card[object..object + 2], [0xFF, 0xFF], "no vehicle, not the Ghost");
+    }
+
+    /// The Default Shader is held from the start and the shader slot stays shut until a real shader comes.
+    #[test]
+    fn the_default_shader_does_not_open_the_shader_slot() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let default = crate::vendors::purchase::DEFAULT_SHADER;
+        let shader = *crate::tables::tables().items.iter().filter(|(c, r)| r.bucket == SHADER_BUCKET && **c != default).map(|(c, _)| c).min().unwrap();
+        let sub = crate::store::PROFILE_COMPLETIONS + 609;
+        let mut p = vec![0u8; layout::OBJECT_BYTES];
+        p[..blank_profile().len()].copy_from_slice(&blank_profile());
+        assert!(add_kit_item(&mut p, SHADER_BUCKET, default, 0xD100_0000_0000_0601, false).is_some());
+        assert_eq!(add_kit_item(&mut p, SHADER_BUCKET, default, 0xD100_0000_0000_0602, false), None, "held once");
+        assert_eq!(p[layout::EQUIPPED + 8 * 13..layout::EQUIPPED + 8 * 14], [0u8; 8], "held, not worn");
+        assert!(!unlock_slots(&mut p), "at sign-on");
+        crate::vendors::purchase::open_slot_in(&mut p, SHADER_BUCKET, default);
+        assert_eq!(p[sub], 0);
+        assert!(add_kit_item(&mut p, SHADER_BUCKET, shader, 0xD100_0000_0000_0603, false).is_some());
+        assert!(unlock_slots(&mut p));
+        assert_eq!(p[sub], 2, "the first real shader opens it");
+    }
+
+    /// A Guardian of every class and race made the way a 501 makes one, with no talent tool to run: it holds and wears what
+    /// the original gave (`starting-kit-retail.tsv`, the two subclasses) and nothing else of the seed, its gear is at the
+    /// starter level, and its subclasses have their own grid with only the nodes that open by themselves.
+    #[test]
+    fn a_created_guardian_has_what_the_original_gave_and_nothing_else() {
+        use crate::investment::snapshot::element as el;
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = |r: &str| Some(fixtures().join(r).into_os_string());
+        let knobs = [
+            ("D1_STARTING_KIT", f("characters/starting-kit-retail.tsv")), ("D1_CREATED_FIXTURES", f("characters")),
+            ("D1_VENDOR_ITEM_TEMPLATE", f("vendor/vendor-item-template.obj")), ("D1_CREATE_IF_NEW", Some("1".into())),
+            ("D1_CREATION_FLAGS", Some("content".into())), ("D1_STARTER_ITEM_LEVEL", Some("1".into())),
+            ("D1_SUBCLASS_LEVELS", Some("1".into())), ("D1_TALENT_NODE_TOOL", None), ("D1_PROFILE_PUSH_FILE", None),
+        ];
+        let old = knobs.each_ref().map(|k| std::env::var_os(k.0));
+        let set = |k: &str, v: Option<&std::ffi::OsString>| match v { Some(v) => std::env::set_var(k, v), None => std::env::remove_var(k) };
+        knobs.iter().for_each(|(k, v)| set(k, v.as_ref()));
+        let kit = crate::character_create::kit_from_env();
+        for (class, race) in (0u8..3).flat_map(|c| (0u8..3).map(move |r| (c, r))) {
+            let who = format!("class {class}, race {race}");
+            let d = tempdir("created-gear");
+            let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &lab_sources()))));
+            TEST_STORE.with(|t| t.set(Some(m)));
+            let generation = begin_created();
+            assert!(generation.is_some(), "{who}");
+            let mut look = [0u8; d1_bap::character_lifecycle::LOOK_BYTES];
+            look[..3].copy_from_slice(&[race, class & 1, class]);
+            apply_created_look(look, generation);
+            for _ in 0..600 {
+                if m.lock().unwrap().chr().created && !look_sending() { break }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            TEST_STORE.with(|t| t.set(None));
+            let s = m.lock().unwrap();
+            let mut p = s.chr().profile_object.clone().expect("the look's save");
+            let slots: Vec<(u16, u64)> = (0..crate::store::PROFILE_SLOT_COUNT).map(|i| {
+                let e = crate::store::PROFILE_SLOTS + 32 * i;
+                (el::u16_at(&p, e), u64::from_le_bytes(p[e + 8..e + 16].try_into().unwrap()))
+            }).filter(|i| i.0 != 0xFFFF).collect();
+            let subclasses = [STARTING_SUBCLASS[class as usize], SECOND_SUBCLASS[class as usize]];
+            let mut want: Vec<u16> = kit[&class].iter().map(|i| i.1).chain(subclasses).collect();
+            let mut held: Vec<u16> = slots.iter().map(|i| i.0).collect();
+            want.sort();
+            held.sort();
+            assert_eq!(held, want, "{who}: held");
+
+            // Worn: one of each but the second subclass and the Default Shader, and the same on the card others see.
+            let card = d1_rsat::decode(0x8080_17FD, &s.chr().roster.iter().find(|c| c.name.starts_with("f0t1-")).unwrap().payload).unwrap().object;
+            for (i, entry) in card_entries(&card).into_iter().enumerate() {
+                let worn = equipped_at(&p, i);
+                let content = slots.iter().find(|x| x.1 == worn && worn != 0).map(|x| x.0);
+                let bucket = content.and_then(crate::content::bucket_of);
+                assert_eq!(content.is_some(), [0, 1, 2, 3, 4, 5, 11, 12, 14].contains(&i), "{who}: equipped {i}: {content:?}");
+                assert_eq!(bucket.and_then(crate::vendor::equipped_index), content.map(|_| i), "{who}: in its own place");
+                if i != EMBLEM_INDEX { // the emblem's instance is written as the card is served
+                    assert_eq!(entry, (worn, content.unwrap_or(0xFFFF)), "{who}: card entry {i}");
+                }
+            }
+            assert_eq!(equipped_subclass_class(&p), Some(class), "{who}");
+
+            // Every element is of something held, names it, and has the level and nodes a new Guardian's has.
+            let mut instances: Vec<u64> = s.chr().items.iter().map(|i| i.soid).collect();
+            let mut of_slots: Vec<u64> = slots.iter().map(|i| i.1).collect();
+            instances.sort();
+            of_slots.sort();
+            assert_eq!(instances, of_slots, "{who}: one element each and none left over");
+            for item in &s.chr().items {
+                let e = d1_rsat::decode(ITEM_ELEMENT_TAG, &item.element).unwrap().object;
+                let content = slots.iter().find(|i| i.1 == item.soid).unwrap().0;
+                assert_eq!((u64::from_le_bytes(e[0..8].try_into().unwrap()), el::u16_at(&e, el::CONTENT)), (item.soid, content), "{who}");
+                if crate::content::bucket_of(content).is_some_and(|b| crate::content::STARTER_GEAR_BUCKETS.contains(&b)) {
+                    assert_eq!((el::i32_at(&e, el::LEVEL), el::i16_at(&e, el::CURVE_OFFSET)), (1, 0), "{who}: the level of {content}");
+                }
+                if subclasses.contains(&content) {
+                    let nodes = &crate::rewards::tables::tables().grids[&crate::investment::talents::item_def(content).unwrap().talent_grid].nodes;
+                    assert_eq!((el::u16_at(&e, el::GRID), el::u32_at(&e, el::XP)), (subclass_grid(content).unwrap(), 0), "{who}: subclass {content}");
+                    for i in 0..el::NODE_STATE_COUNT {
+                        let open = nodes.iter().any(|n| usize::from(n.index) == i && n.auto_unlocks);
+                        assert_eq!(e[el::NODE_STATES + i] > 0, open, "{who}: subclass {content}: node {i}");
+                    }
+                }
+            }
+            assert!(!unlock_slots(&mut p), "{who}: no padlock opens at the next sign-on");
+        }
+        knobs.iter().zip(&old).for_each(|((k, _), v)| set(k, v.as_ref()));
+    }
+
+    /// The card a new Guardian is built from in the world, with the game's own grids: at level 1 no subclass has a grenade,
+    /// a jump or a Super yet, only what its self-opening nodes give.
+    #[test]
+    fn a_new_guardians_card_has_only_the_abilities_of_level_1() {
+        use crate::investment::snapshot::element as el;
+        let missing: Vec<&str> = ["D1_PKGDIR", "D1_ORACLE", "D1_EBOOT"].into_iter().filter(|k| std::env::var_os(k).is_none()).collect();
+        if !missing.is_empty() {
+            eprintln!("SKIP: set {} to read the subclasses' grids", missing.join(", "));
+            return;
+        }
+        let sources = lab_sources();
+        let striker = read_inventory(sources.inventory.as_deref().unwrap(), 0).remove(0).1;
+        let seed = std::fs::read(fixtures().join("characters/rosters-f0-tutorial/f0t1-d100000000000501.bin")).unwrap();
+        let seed = d1_rsat::decode(0x8080_17FD, &seed).unwrap().object;
+        let rows = |card: &[u8]| (0..5).map(|i| card[0x40 + 68 * i]).collect::<Vec<u8>>();
+        for content in STARTING_SUBCLASS {
+            let mut e = d1_rsat::decode(ITEM_ELEMENT_TAG, &striker).unwrap().object;
+            assert_eq!(el::u16_at(&e, el::CONTENT), 710);
+            set_item_content(&mut e, content);
+            let wire = d1_rsat::encode(ITEM_ELEMENT_TAG, &e).unwrap().payload;
+            let element = created_subclass(&wire, subclass_grid(content).unwrap(), true).unwrap();
+            let card = subclass_onto_card(&crate::perks::ContentCacheLoader, &element, &seed).unwrap();
+            assert!(rows(&seed).iter().all(|r| *r != 0xFF), "the seed has every ability");
+            // Grenade, Super, melee, jump, sprint: the slots the Striker's nodes of grid levels 2 and 7, 4, 0 and 5, 3 and 0 fill.
+            assert_eq!(rows(&card).iter().map(|r| *r != 0xFF).collect::<Vec<_>>(), [false, false, true, false, true], "subclass {content}: {:?}", rows(&card));
+        }
     }
 
     /// Every subclass the table names has a grid that exists in the client's grid table, and the

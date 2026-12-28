@@ -103,6 +103,41 @@ Run cf2 (a Titan, the level-1 look set, the class kit):
 - the client went straight on to the prologue, launched A Guardian Rises (164) itself, and spawned
   (2014) about 6 minutes after creation.
 
+## The starting gear against the live grant (28 December 2026)
+
+The live A Guardian Rises capture (build 51539) is a new Warlock's. After its 501 the server granted 12 items. Ten carry
+the same content index in both builds; the other two were first read in 56578's table, where 4470 is the High Five and
+5981 the bond "Controversial Remains", and taken for account rewards. In 51539's own list
+(`lab/history/ps3-era/research/items-0124.txt`) they are ordinary starting items:
+
+| Granted, 51539 | Item | 56578 |
+| --- | --- | --- |
+| 713, 712 | Voidwalker, Sunsinger | the same |
+| 392, 386, 388, 394, 390 | Born Spark, Potential Bond | the same |
+| 862, 829, 3440 | Generalist Shell, Rune of the Disciple, Default Shader | the same |
+| 4470 | the emote Point | 4445, also in each class's default-gear list |
+| 5981 | A Warlock Rises, first step: Escape the Cosmodrome | 7871 |
+
+There is no weapon, artifact, ship, vehicle or horn. 56578's creation records say the same: none of their nine opens the
+padlock of a weapon, artifact, ship, vehicle or shader slot (completion subs 614 to 616, 1182, 610, 613 and 609).
+
+What a created Guardian had beyond or instead of that, from a store saved by a native run on 28 December:
+- the tutorial fixture's Legendary Sparrow (6386), equipped, and on its card a horn (5357) and a Titan artifact (4286);
+- no emote and no Default Shader;
+- where the talent tool could not run (no Python found), the fixture's lit nodes on both subclasses, and the Striker's
+  grid on the Defender. In the game that level 1 Titan started A Guardian Rises with a grenade, a melee and a charged
+  Super. By the subclasses' own grids only the uncharged melee and the sprint open by themselves; the grenade opens at
+  grid level 2, the jump at 3, the Super at 4 and the charged melee at 5.
+
+All three are changed in the creation path, offline so far.
+
+What the creation screens draw comes from the client's own two default-gear lists per class, not from us. The first is the
+granted armour in its other variant: the same models and dyes, without a talent grid. The second is unnamed armour with
+other models and one set of locked dyes, and a Rare weapon, so a Guardian on a screen that draws it looks different from
+the one who then wakes up. Which screen draws which list is not established.
+
+Not from a capture: which of the granted items were equipped, and a Titan's or Hunter's grant.
+
 ## Open
 
 - **The look can't be seen yet.** The creation screen's Guardian preview is empty, and the character

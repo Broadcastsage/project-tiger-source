@@ -1,23 +1,24 @@
-# The armour and Ghost a new Guardian was granted at creation, for D1_STARTING_KIT=<this file>
-# (d1-responder character_create::parse_kit; player_store::class_kit takes the helmet, gauntlets,
-# chest, legs, class item, Ghost and emblem buckets). class  bucket:content,...  (56578 content indices)
+# What a new Guardian was granted at creation, for D1_STARTING_KIT=<this file> (d1-responder
+# character_create::parse_kit; player_store::class_kit takes the helmet, gauntlets, chest, legs, class
+# item, Ghost, emblem, shader and emote buckets).  class  bucket:content,...  (56578 content indices)
 #
-# Source, Warlock (class 2): the live A Guardian Rises capture (27 October 2026) is a brand-new
-# character. After its 501 create, the server's QueueZ push granted Voidwalker 713 and Sunsinger 712,
-# Born Spark 392 / 386 / 388 / 394 and Potential Bond 390, the Generalist Shell 862 and the emblem
-# 829, among 12 items (51539 content indices name the same items in 56578: these are content-table
-# rows, not build-specific). The content's first default-gear list (starting-kit.tsv, the preload
-# list) names the other variant of each armour piece (385 / 387 / 389 / 391 / 393, same names and
-# tier). Retail granted the even-numbered set.
-# Titan (0) and Hunter (1): the same pairing, inferred. Each class's list has the matching pairs
+# Source, Warlock (class 2): the live A Guardian Rises capture (27 October 2026, build 51539) is a brand-new
+# character. After its 501 create, the server's QueueZ push granted 12 items, by 51539 content index:
+# Voidwalker 713 and Sunsinger 712, Born Spark 392 / 386 / 388 / 394, Potential Bond 390, the Generalist
+# Shell 862, the emblem 829, the Default Shader 3440, 4470 and 5981. The first ten are the same items in
+# 56578; the last two are not, and are read from 51539's own list (lab/history/ps3-era/research/
+# items-0124.txt; PS3 01.24 is build 51539 too, notes/final-build.md): 4470 is the emote Point, 4445 in
+# 56578, and 5981 is the first step of A Warlock Rises, "Escape the Cosmodrome", 7871 in 56578 (given by
+# D1_QUEST_STARTER, not here). No weapon, artifact, ship, vehicle or horn is among the 12.
+# The content's first default-gear list (starting-kit.tsv, the preload list) names the same emblem, Ghost
+# and emote, and the other variant of each armour piece (385 / 387 / 389 / 391 / 393): same name, tier,
+# model and dyes, but no talent grid. Granted is the variant with one.
+# Titan (0) and Hunter (1): no capture of their creation. Each class's preload list has the same pairs
 # (Lightmail 197/198..205/206, Mark of the Risen 201/202; Prototype 0.9 9/10..17/18, Makeshift
-# Scarf 13/14); the even variant is taken as the Warlock capture shows. No capture of their creation.
-# The emblem (bucket 19): each class's own from the content list (Titan 826, Hunter 823, Warlock 829);
-# the Warlock capture's grant above is the same 829. That retail EQUIPPED it at creation is inferred
-# (a Guardian always shows one emblem), not captured; the capture shows the grant only.
-# Not here: the second subclass (Sunsinger for the Warlock: a new item, not a content swap), the
-# Default Shader 3440, and the capture's High Five 4470 and "Controversial Remains" 5981 (those two
-# read as account rewards).
-0	08:198,09:200,0b:202,07:204,0a:206,0e:862,19:826
-1	08:10,09:12,0b:14,07:16,0a:18,0e:862,19:823
-2	08:386,09:388,0b:390,07:392,0a:394,0e:862,19:829
+# Scarf 13/14), one of each with a talent grid: that one, as for the Warlock.
+# The emblem (bucket 19): each class's own from the content list (Titan 826, Hunter 823, Warlock 829).
+# That retail EQUIPPED the emblem and the emote at creation is inferred; the capture shows the grant only.
+# Not here: the second subclass (Sunsinger for the Warlock: player_store::SECOND_SUBCLASS).
+0	08:198,09:200,0b:202,07:204,0a:206,0e:862,19:826,1b:3440,1c:4445
+1	08:10,09:12,0b:14,07:16,0a:18,0e:862,19:823,1b:3440,1c:4445
+2	08:386,09:388,0b:390,07:392,0a:394,0e:862,19:829,1b:3440,1c:4445
