@@ -64,7 +64,8 @@ re-deriving and review before anything here is trusted or wired into the launche
 - **Spawns** (`spawnmap.py`).
   - Learns spawn points (position and facing) from where real players respawn.
   - Bots pick spawns far from enemies and near friends.
-  - At the start of a match each bot is dropped once, so they don't all begin in one spot.
+  - At the start of a match a bot in somebody's way (an enemy within 15 m, or right in a teammate) is dropped once and comes back at one of them.
+  - New bodies are built one at a time, for whoever has been down longest: 10 s apart, 5 s with more than six bots (`CB_REBUILD_GAP`).
   - `spawnscan.py N` finds a map's spawns quickly: it drops you N times and parks an enemy bot on each
     spawn already used.
 - **`noafk.py`** turns off the inactivity kick. It also puts in a guard for a null component read
@@ -325,6 +326,8 @@ The Crucible, strikes and patrols use the same brains. These are not behind a se
   between two frames: the game packs its memory while it runs, and a write from outside once hit memory that had just been used again.
   Without the brains' hook they are made from outside, as before.
 - `guardcac.py` is installed with the other crash guards: a body with no type that leaves the world (0xCAC832) no longer ends the game.
+- `guard5f5.py` as well: some abilities write to a record only the player has when they begin and end (0x5F541A, 0x5F50C3), and a bot that used one ended the
+  game. Seen once, with eleven bots; whether it is every time isn't known.
 - Aiming at the game's own enemies: the lock-on and the check of it read the same body part; one that reads as no place is left out for
   2 s, not for good; how high on each kind of enemy is learned from the damage done there; a bot that lost the lock-on has it back after
   5 s. A bot stays with its enemy unless another one is 8 m better (`CB_STAY_M`).
