@@ -114,13 +114,19 @@ Crucible matchmaking. Bots that join through `d1-mp`/shadnet matchmaking would t
   after a bad run. Until then neither the lock-on nor the trigger works. The aim has an error of its own, which settles on a target. The medians are from
   five matches (56578, d1native on Windows, 27 Dec); all the numbers behind them are ours, not measurements of players.
 - **Name and guns.** The name goes into the record a bot joins with. The guns (`GUNS`) go into its gear list with the item tables' own stats and dyes, and the game's own
-  function makes the body's configuration from it (`phantom.build_own`). They have no perks yet, and armour, class and subclass are still yours. `CB_PEOPLE_GUNS=0`: your guns.
+  function makes the body's configuration from it (`phantom.build_own`). They have no perks yet, and class and subclass are still yours. `CB_PEOPLE_GUNS=0`: your guns.
+- **Armour.** Five pieces and a shader (`looks.py`), drawn by the name's own seed out of pools for each class and kind: a sweat has an exotic of Year 3 with armour of the
+  Trials and the Iron Banner, a sherpa what drops in the raids, a grinder what the Vanguard, the factions and the strikes give, a casual whatever they picked up. Never
+  more than one exotic. The same name always wears the same; only where two in one place would look alike does the later one change (about two in a hundred, with 16 people
+  out of a thousand). `how_many` counts the looks in the pools: 1.2 to 65 million for each kind in each class. It is for your class, the one they all have. `CB_PEOPLE_LOOKS=0`:
+  your armour. How a body comes by its armour was read in the code of 56578 (`phantom.py`, above `SHADER`). Seen in Skirmishes with five of them, all Titans: everybody
+  in armour and colours of their own, after a respawn too. Hunters and Warlocks have not been seen.
 - **What they remember.** Matches with you and against you, in `people.json` in `%LOCALAPPDATA%\matchmaking-bots`. About half of the seats go to people you
   have met, and who has often been on your side turns up more, sits with you more and stays closer. Delete the file and they start over.
 - `people` includes `keys`: the host scores each bot. For the score on the HUD the host has to give each bot a seat of its own (`MatchRegistry::seat_for`): without that they
   all sat on the player's, and it stayed at 0.
 
-Seen in a Skirmish with five of them: names, reactions, teams, guns with their own magazines, and the score. Not seen: strikes and raids with `people`, more than five, and
+Seen in a Skirmish with five of them: names, reactions, teams, guns with their own magazines, armour, and the score. Not seen: strikes and raids with `people`, more than five, and
 whether they feel right to play with.
 
 ## Bots every player sees (`together.py`)
