@@ -433,6 +433,16 @@ static JSValue h_sprint_cooldown(JSContext* c, JSValueConst self, int argc, JSVa
     return JS_UNDEFINED;
 }
 
+/* the way out of a social space; without one (no such host, a mod that was stopped) there is nowhere to go */
+static JSValue h_travel(JSContext* c, JSValueConst self, int argc, JSValueConst* argv) {
+    Mod* m = mod_of(c);
+    int32_t ask, activity;
+    if (JS_ToInt32(c, &ask, argv[0]) || JS_ToInt32(c, &activity, argv[1])) return JS_EXCEPTION;
+    int answer = G.host.travel && !G.interrupted ? G.host.travel(G.host.user, ask, activity) : ask == D1MOD_TRAVEL_MAY ? -1 : 0;
+    if (ask == D1MOD_TRAVEL_GO && answer == 1) say(m->info.id, "asks for activity %d", (int)activity);
+    return answer < 0 ? JS_UNDEFINED : JS_NewBool(c, answer);
+}
+
 /* a bucket: up to burst at once, then rate per second */
 static int allowed(double* left, double* at, double rate, double burst) {
     double t = d1os_clock();
@@ -692,6 +702,7 @@ static void load(Mod* m) {
     function(c, host, "log", h_log, 1);
     function(c, host, "abilityColour", h_ability_colour, 1);
     function(c, host, "sprintCooldown", h_sprint_cooldown, 1);
+    function(c, host, "travel", h_travel, 2);
     JSValue make = JS_Eval(c, k_prelude_js, sizeof k_prelude_js - 1, "prelude.js", JS_EVAL_TYPE_GLOBAL);
     JSValue argv[2] = {host, JS_NewString(c, m->info.id)};
     m->emit = JS_Call(c, make, JS_UNDEFINED, 2, argv);

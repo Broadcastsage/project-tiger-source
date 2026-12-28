@@ -12,6 +12,7 @@
 #include "../src/settings.c"
 #include "../src/d1mods.c"
 #include "../src/d1abilities.c"
+#include "../src/d1travel.c"
 
 static bool keys[512];
 static int panel, shown, typing_on, typing_off;
@@ -156,6 +157,15 @@ int main(void) {
     d1_mods_net_state(1);
     d1_mods_start();
     assert(d1_mods_on());
+
+    // what a mod asks about the way out of the Tower reaches d1travel.c, each question its own function
+    assert(!k_host.travel(NULL, D1MOD_TRAVEL_HERE, 0) && k_host.travel(NULL, D1MOD_TRAVEL_MAY, 93) == -1 && !k_host.travel(NULL, D1MOD_TRAVEL_GO, 93));
+    g_here = 1;
+    g_answer[93] = KNOWN | YES;
+    assert(k_host.travel(NULL, D1MOD_TRAVEL_HERE, 0) == 1 && k_host.travel(NULL, D1MOD_TRAVEL_MAY, 93) == 1);
+    assert(k_host.travel(NULL, D1MOD_TRAVEL_GO, 93) == 1 && g_go == 93);
+    g_here = 0;
+    g_go = -1;
 
     // chat stays shut on the title screen: Enter is the game's
     d1_mods_frame(1920, 1080);

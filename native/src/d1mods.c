@@ -20,6 +20,7 @@
 #include "d1mods.h"
 #include "d1rules.h"
 #include "d1sprint.h"
+#include "d1travel.h"
 #include "ui.h"
 
 static int g_on, g_capture, g_net_up, g_where;
@@ -42,7 +43,10 @@ static void h_capture(void* u, int on) { __atomic_store_n(&g_capture, on, __ATOM
 static int h_join(void* u, const char* session, const char* invitation) { return d1_invite_join(session, invitation); }
 static void h_abilities(void* u, int rgb) { d1_abilities_colour(rgb); }
 static void h_sprint(void* u, int cooldown) { d1_sprint_cooldown(cooldown); }
-static const D1ModHost k_host = {NULL, h_rect, h_text, h_width, h_clip, h_log, h_send, h_capture, h_join, h_abilities, h_sprint};
+static int h_travel(void* u, int ask, int activity) {
+    return ask == D1MOD_TRAVEL_HERE ? d1_travel_here() : ask == D1MOD_TRAVEL_MAY ? d1_travel_may(activity) : d1_travel_go(activity);
+}
+static const D1ModHost k_host = {NULL, h_rect, h_text, h_width, h_clip, h_log, h_send, h_capture, h_join, h_abilities, h_sprint, h_travel};
 
 static int is_folder(const char* path) {
     int kind = d1os_kind(path);
