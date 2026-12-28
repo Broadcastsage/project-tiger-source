@@ -53,6 +53,23 @@ struct Outbox {
     events: Vec<Event>,
     /// This member's game has reported the area it is in.
     arrived: bool,
+    /// The slice set it was last in, and whether it has left that one since and is in no other yet.
+    set: Option<u32>,
+    loads: bool,
+}
+
+impl Outbox {
+    /// What a report says of the slice set the game is in ([`current_set`]). Whether it is back in the one it left, loaded
+    /// anew: to the game everything in it is new then.
+    fn in_set(&mut self, now: Option<u32>) -> bool {
+        let Some(set) = now else {
+            self.loads = self.set.is_some();
+            return false;
+        };
+        let again = self.loads && self.set == Some(set);
+        (self.set, self.loads) = (Some(set), false);
+        again
+    }
 }
 
 /// The slice set of a client's report (udt 21) that it is in an area: a named or public (empty-name
@@ -369,7 +386,7 @@ impl ScriptHandle {
             s.bridge.on_client_message(msg, activity_index, host_id, now);
             if let ClientMessage::JoinRequest { struct_image } = msg {
                 if let Some(o) = s.outboxes.get_mut(&member) {
-                    o.arrived = false; // another activity on the same connection: a new load
+                    (o.arrived, o.set, o.loads) = (false, None, false); // another activity on the same connection: a new load
                 }
                 s.areas.at.remove(&member);
                 if let Some(machine) = struct_image.get(RM::JOIN_REQUEST_IDENTITY..RM::JOIN_REQUEST_IDENTITY + 8) {
@@ -392,6 +409,12 @@ impl ScriptHandle {
                         s.bridge.member_arrived(member);
                         arrived = Some(member);
                     }
+                }
+            }
+            if let ClientMessage::ClientAuthoritativeDataUpdate { struct_image } = msg {
+                let again = current_set(struct_image).is_some_and(|set| s.outboxes.get_mut(&member).is_some_and(|o| o.in_set(set)));
+                if again && arrived.is_none() {
+                    s.bridge.member_reloaded(member);
                 }
             }
             s.areas(arrived);

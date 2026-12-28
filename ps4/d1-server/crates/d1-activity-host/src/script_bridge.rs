@@ -7186,6 +7186,24 @@ impl ScriptBridge {
         }
     }
 
+    /// A member's game has loaded the slice set it was in anew, by itself: so it puts a player back who stays out of the place
+    /// an encounter keeps the party in (the lifetime's quarantine, `0x3F61B0`). Every row of the set waits for its value again,
+    /// and the game takes the area up, and gives the player a body, only when none does (56578 `0x2D1600`). A change to a row
+    /// is not enough for that, and no other list is due: the set is the one on record. A wipe and a move of the host's send
+    /// their own.
+    pub fn member_reloaded(&mut self, member: u64) {
+        let Some(run) = self.run.as_ref() else { return };
+        if self.wipe.is_some() || run.arrival.is_some() || self.rows.full_wanted() || self.copies_wanted.contains(&member) {
+            return;
+        }
+        tracing::info!("⭐ script bridge: member {member}'s game loaded its slice set again by itself; the full list goes out to it again");
+        if self.alone {
+            self.rows.request_full();
+        } else {
+            self.copies_wanted.push_back(member);
+        }
+    }
+
     /// Several clients share this bridge from now on (see `crate::shared_scripts`).
     pub fn set_split_authority(&mut self) {
         self.rows.set_split_authority();
@@ -11301,6 +11319,59 @@ pub(crate) mod tests {
             assert_eq!(step(&[gave_up(3), gave_up(3)], 8), back(3), "once for two reports together");
             assert_eq!(step(&[slice(25)], 8), back(3), "later tables keep it");
         }
+    }
+
+    /// King's Fall, 28 Dec: the Guardian left Golgoroth's arena, the game put it back into the set it was in, and the screen
+    /// stayed black: no list came after that load.
+    #[test]
+    fn a_game_that_loads_its_slice_set_again_by_itself_gets_the_full_list_again() {
+        use crate::shared_scripts::SharedScripts;
+        for members in [1usize, 2] {
+            let shared = Arc::new(Mutex::new(Shared::default()));
+            let reg = SharedScripts::new();
+            let handles: Vec<_> = (0..members).map(|_| reg.join(HOST, || bridge(&shared, false))).collect();
+            let mut t = Instant::now();
+            for (h, n) in handles.iter().zip(7..) {
+                h.on_client_message(&join(n), 165, HOST, t);
+                h.on_client_message(&slice(25), 165, HOST, t);
+            }
+            // The full lists that go out in two seconds after what the last member's game reports, and the frames each member gets.
+            let mut step = |sets: &[u32]| {
+                let fulls = || shared.lock().unwrap().frames.iter().filter(|p| p.full).count();
+                let before = fulls();
+                for set in sets {
+                    handles[members - 1].on_client_message(&slice(*set), 165, HOST, t);
+                }
+                let mut got = vec![0; members];
+                for _ in 0..8 {
+                    t += Duration::from_millis(250);
+                    handles.iter().zip(&mut got).for_each(|(h, n)| *n += h.sensor_due(t).into_iter().count());
+                }
+                (fulls() - before, got)
+            };
+            (0..2).for_each(|_| drop(step(&[25])));
+            handles.iter().for_each(|h| h.client_sensed(Instant::now()));
+            (0..4).for_each(|_| drop(step(&[])));
+            let none = step(&[]);
+            assert_eq!(none.0, 0, "{members}: nothing is due");
+            assert_eq!(step(&[25]).0, 0, "{members}: the same report again");
+            assert_eq!(step(&[0x3FF]).0, 0, "{members}: it loads");
+            let back = step(&[25]);
+            assert_eq!(back.0, 1, "{members}: back in the same set");
+            if members == 2 {
+                assert_eq!(back.1[0], none.1[0], "the other member gets nothing more");
+            }
+            assert_eq!(step(&[25]).0, 0, "{members}: once");
+            assert_eq!(step(&[0x3FF, 25, 0x3FF, 25]).0, 1, "{members}: one list for two loads at once");
+        }
+        // A wipe sends its lists itself.
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        assert!(rig.b.wipe.is_some());
+        rig.b.set_alone(true);
+        rig.b.member_reloaded(0);
+        assert!(!rig.b.rows.full_wanted());
     }
 
     /// Stream O3 (integration review, finding 9): two connections of one shared instance share one
