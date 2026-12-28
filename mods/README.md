@@ -10,9 +10,9 @@ The game stays as it was. Anything extra is a **mod**, and every mod is **off un
   they need to be shut in a process of their own first, so that a bad one can't harm your game or PC.
 - **The files in `mods` are not checked for changes.** Whatever is in that folder runs when you switch it on, so
   don't put files from anyone else there. An update of the game puts its own versions back.
-- A mod only draws on the screen, colours your own ability boxes, reads the keys you press and talks to the server
-  you play on. It cannot read or write your files, start programs or reach the internet on its own. Of your Guardian
-  it is told the name and the element of your subclass, and nothing about enemies or positions.
+- A mod only draws on the screen, colours your own ability boxes, takes the cooldown off your own sprint, reads the keys
+  you press and talks to the server you play on. It cannot read or write your files, start programs or reach the internet on
+  its own. Of your Guardian it is told the name and the element of your subclass, and nothing about enemies or positions.
 - If a mod keeps failing it is switched off until you restart the game, and the game tells you.
 
 ### Chat
@@ -35,6 +35,21 @@ Type `/g `, `/f ` or `/w name ` to switch to global, fireteam or a whisper; `/r 
 
 Your grenade and melee boxes take the colour of your subclass, as in Destiny 2: orange for solar, purple for void, blue
 for arc. Switch it off and they are the game's blue again. Only you see it.
+
+### No sprint cooldown
+
+After about five seconds of sprinting your Guardian is out of breath: once you stop, the next sprint has to wait for a second and a
+half or more. With this mod it doesn't, as with the artifact Memory of Jolder, so you can wear another one. It gives your sprint what the
+artifact gives it and nothing else of the artifact. Switch it off and the game's own rule is back.
+
+- Only your own sprint changes, on your own PC. It isn't any faster.
+- A slide still costs a third of your breath, as it does with the artifact: after three without a pause you have to wait.
+- It runs on **This PC** and the **Test server**. Not on Our servers: there it would change the game for one player in a world shared
+  with others. To work online it needs something on the server's side first, which allows it for everybody in that world or for nobody.
+
+Seen in the game on This PC (build 56578, native): after eight seconds of sprinting the next sprint began 0.2 seconds after the last one
+with the mod, and 1.9 seconds after it without. Not tried yet: beside a real Memory of Jolder, after a death or a change of gear, and on
+the Test server.
 
 ### Item maker
 
@@ -66,6 +81,9 @@ mod.on('draw', () => {
 });
 ```
 
+`servers` in `mod.json` says where a mod may run: `our`, `test`, `this-pc`. One that changes how the game plays leaves out `our`,
+as [No sprint cooldown](no-sprint-cooldown/mod.json) does.
+
 ### The `mod` object (API 1)
 
 | | |
@@ -81,6 +99,7 @@ mod.on('draw', () => {
 | `mod.net.send(object)` | to the server, as `{"mod": your id, ...}`; at most 4 KB, 10 a second |
 | `mod.game` | `{where, activity, player, inMenu, element}`; `where` is `title`, `select`, `orbit`, `loading` or `world`; `element` is your own subclass's, to read only: `arc`, `solar`, `void`, or empty while it isn't known. The event `game` tells of every change |
 | `mod.hud.abilityColour(colour)` | the colour of your own grenade and melee boxes, `0xRRGGBB`; with nothing, the game's own. It is the game's own again when the mod is switched off or stops |
+| `mod.player.sprintCooldown(on)` | `false`: the player's own sprint has no cooldown, as with the artifact Memory of Jolder; `true` or nothing: the game's own rule. That is back once no running mod wants the cooldown away |
 | `mod.join(session, invitation)` | as if the player had accepted that invitation |
 | `mod.log(...)` | a line in the game's log |
 | `mod.textbox({max})` | a one-line editor: `text`, `length`, `caret`, `before`, `selection`, `set`, `insert`, `clear`, `key(ev)` |

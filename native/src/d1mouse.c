@@ -57,6 +57,7 @@
 
 #include "d1.h"
 #include "d1abilities.h"
+#include "d1sprint.h"
 #include "settings.h"
 #include "ui.h"
 
@@ -1214,6 +1215,7 @@ static void on_cui_update(u64* r, float* x) {
     if (mode == D1_UI_MODE_MODAL || mode == D1_UI_MODE_PROMPT)
         clear_motion();
     d1_abilities_frame(mgr);
+    d1_sprint_frame();
 }
 
 static void on_cursor(u64* r, float* x) {

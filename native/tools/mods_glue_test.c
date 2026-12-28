@@ -57,6 +57,9 @@ int d1_render_height(void) { return 1080; }
 void d1_prompts_input(int pad) { (void)pad; }
 int d1_prompts_orbit_visible(void) { return 0; }
 void d1_capture_request(void) {}
+static int cooldown = 1;  // of the sprint (tools/sprint_test.c)
+void d1_sprint_cooldown(int on) { cooldown = on; }
+void d1_sprint_frame(void) {}
 void d1_shot_request(void) {}
 
 static void key(u32 type, u32 sc, int repeat) {
@@ -106,14 +109,37 @@ static void finds_mods(void) {
     assert(d1_mods_find(".", found, sizeof found) && !strcmp(found, "./../mods"));
 }
 
+static void state(const char *json) {
+    FILE *f = fopen("build/mods_glue/mods.json", "w");
+    assert(f);
+    fputs(json, f);
+    fclose(f);
+}
+
+// a mod that isn't for Our servers runs only where the launcher, or D1_MODS_SERVER, says it is somewhere else
+static void servers(void) {
+    static const struct { const char *own, *launcher; int runs; } start[] = {
+        {NULL, "this-pc", 1}, {NULL, "test-this-pc", 1}, {NULL, "test", 1}, {"this-pc", NULL, 1},
+        {NULL, NULL, 0},      {NULL, "ours", 0},         {"our", "this-pc", 0},
+    };
+    state("{\"v\":1,\"on\":{\"no-sprint-cooldown\":true}}");
+    for (size_t i = 0; i < sizeof start / sizeof *start; i++) {
+        if (start[i].own) setenv("D1_MODS_SERVER", start[i].own, 1);
+        else unsetenv("D1_MODS_SERVER");
+        if (start[i].launcher) setenv("D1_LAUNCHER_SERVERS", start[i].launcher, 1);
+        else unsetenv("D1_LAUNCHER_SERVERS");
+        d1_mods_start();
+        assert(cooldown == !start[i].runs);
+        d1_mods_stop();
+        assert(cooldown == 1);
+    }
+}
+
 int main(void) {
     mkdir("build", 0755);
     mkdir("build/mods_glue", 0755);
     finds_mods();
-    FILE *f = fopen("build/mods_glue/mods.json", "w");
-    assert(f);
-    fputs("{\"v\":1,\"on\":{\"chat\":true},\"settings\":{}}", f);
-    fclose(f);
+    state("{\"v\":1,\"on\":{\"chat\":true},\"settings\":{}}");
     // build/ has a folder "mods" of its own (the runtime's objects), so the checkout's are named;
     // the state file is the default one, in the user folder
     setenv("D1_MODS_DIR", "../mods", 1);
@@ -214,6 +240,7 @@ int main(void) {
     assert(!d1_mods_on());
     press(40);
     assert(!d1_mods_captured());
+    servers();
     puts("PASS: mods glue");
     return 0;
 }

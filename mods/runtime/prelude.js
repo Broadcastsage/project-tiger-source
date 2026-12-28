@@ -100,6 +100,12 @@
                 host.abilityColour(rgb);
             },
         },
+        player: {
+            sprintCooldown(on) {
+                if (on !== undefined && typeof on !== 'boolean') throw new Error('sprintCooldown needs true or false');
+                host.sprintCooldown(on !== false);
+            },
+        },
         keyName(setting) {
             const v = Object.prototype.hasOwnProperty.call(mod.settings, setting) ? mod.settings[setting] : setting;
             return host.keyName(String(v));

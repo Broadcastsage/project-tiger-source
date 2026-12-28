@@ -48,6 +48,7 @@ typedef struct {
     JSValue emit;
     double overrun[3];
     int overruns, unhandled, draws;
+    int no_sprint_cooldown; /* it wants none */
     double send_left, send_at, log_left, log_at;
 } Mod;
 
@@ -414,6 +415,24 @@ static JSValue h_ability_colour(JSContext* c, JSValueConst self, int argc, JSVal
     return JS_UNDEFINED;
 }
 
+/* away while any running mod wants it away */
+static int sprint_cooldown(void) {
+    for (int i = 0; i < G.count; i++)
+        if (G.mods[i].no_sprint_cooldown) return 0;
+    return 1;
+}
+
+static void set_sprint_cooldown(Mod* m, int on) {
+    int was = sprint_cooldown();
+    m->no_sprint_cooldown = !on;
+    if (sprint_cooldown() != was && G.host.sprint_cooldown) G.host.sprint_cooldown(G.host.user, !was);
+}
+
+static JSValue h_sprint_cooldown(JSContext* c, JSValueConst self, int argc, JSValueConst* argv) {
+    if (!G.interrupted) set_sprint_cooldown(mod_of(c), JS_ToBool(c, argv[0]));
+    return JS_UNDEFINED;
+}
+
 /* a bucket: up to burst at once, then rate per second */
 static int allowed(double* left, double* at, double rate, double burst) {
     double t = d1os_clock();
@@ -501,6 +520,7 @@ static void unload(Mod* m) {
     if (!m->rt) return;
     release(m);
     if (G.abilities == m) ability_colour(NULL, -1);
+    set_sprint_cooldown(m, 1);
     if (m->ctx) {
         JS_FreeValue(m->ctx, m->emit);
         JS_FreeContext(m->ctx);
@@ -671,6 +691,7 @@ static void load(Mod* m) {
     function(c, host, "join", h_join, 2);
     function(c, host, "log", h_log, 1);
     function(c, host, "abilityColour", h_ability_colour, 1);
+    function(c, host, "sprintCooldown", h_sprint_cooldown, 1);
     JSValue make = JS_Eval(c, k_prelude_js, sizeof k_prelude_js - 1, "prelude.js", JS_EVAL_TYPE_GLOBAL);
     JSValue argv[2] = {host, JS_NewString(c, m->info.id)};
     m->emit = JS_Call(c, make, JS_UNDEFINED, 2, argv);

@@ -55,6 +55,10 @@ static void ability_colour(void* u, int rgb) {
     else printf("abilities %06x\n", (unsigned)rgb);
 }
 
+static void sprint_cooldown(void* u, int on) {
+    printf("sprint cooldown %s\n", on ? "the game's own" : "none");
+}
+
 static int code_of(const char* name) {
     /* the few names a recorded script needs; numbers are SDL scancodes */
     static const struct {
@@ -98,7 +102,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    D1ModHost host = {NULL, rect, text, text_width, clip, line, send_json, capture, join, ability_colour};
+    D1ModHost host = {NULL, rect, text, text_width, clip, line, send_json, capture, join, ability_colour, sprint_cooldown};
     D1ModGame game = {"orbit", "", "You", 0, ""};
     char where[16] = "orbit", element[8] = "";
     float w = 1920, h = 1080;

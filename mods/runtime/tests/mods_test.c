@@ -84,7 +84,10 @@ static int join(void* u, const char* session, const char* invitation) {
 static void ability_colour(void* u, int rgb) {
     note("abilities %d\n", rgb);
 }
-static const D1ModHost host = {NULL, rect, text, text_width, clip, logged, send_json, capture, join, ability_colour};
+static void sprint_cooldown(void* u, int on) {
+    note("sprint cooldown %d\n", on);
+}
+static const D1ModHost host = {NULL, rect, text, text_width, clip, logged, send_json, capture, join, ability_colour, sprint_cooldown};
 
 static void clear(void) {
     out_n = 0;
@@ -208,7 +211,7 @@ enum { ENTER = 40, ESC = 41, BACKSPACE = 42, TAB = 43, HOME = 74, PAGE_UP = 75, 
 static void limits(void) {
     const char* r = folder("limits");
     mod(r, "loop", "mod.on('draw', () => { for (;;) {} });");
-    mod(r, "promises", "mod.on('draw', () => { const f = () => Promise.resolve().then(f); f(); });");
+    mod(r, "promises", "mod.on('draw', () => { const f = () => { Promise.resolve().then(f); }; f(); });");
     mod(r, "forever", "for (;;) {}");
     mod(r, "bomb", "mod.on('draw', () => { 'x'.repeat(1 << 26); });");
     mod(r, "deep", "mod.on('draw', () => { const f = () => f() + 1; f(); });");
@@ -548,6 +551,58 @@ static void ability_colours(void) {
     CHECK(d1mod_set_on("ability-colours", 0));
     CHECK(count("abilities -1") == 1 && count("abilities ") == 1);
     element = "";
+}
+
+/* the cooldown of the player's own sprint: away while a mod wants it away, and back whichever way that mod ends */
+static void sprint(void) {
+    const char* r = folder("sprint");
+    mod(r, "runner", "mod.on('settings', s => mod.player.sprintCooldown(!s.loud));");
+    mod(r, "other", "mod.player.sprintCooldown(false);");
+    mod(r, "asks", "mod.player.sprintCooldown(); mod.player.sprintCooldown(true);");
+    mod(r, "wrong", "mod.player.sprintCooldown(false); mod.on('draw', () => mod.player.sprintCooldown(0));");
+    CHECK(start(r, NULL, "test", "runner asks") == 2);
+    frame(0.1);
+    NOT_SAW("sprint"); /* nobody wants it away */
+    CHECK(d1mod_set_setting("runner", "loud", "true"));
+    SAW("sprint cooldown 0\n");
+    CHECK(d1mod_set_on("other", 1));
+    CHECK(d1mod_set_on("asks", 0));
+    CHECK(d1mod_set_setting("runner", "loud", "false"));
+    CHECK(count("sprint cooldown") == 1); /* the other still does */
+    CHECK(d1mod_set_on("other", 0));
+    CHECK(count("sprint cooldown") == 2);
+    SAW("sprint cooldown 0\nsprint cooldown 1\n");
+    clear();
+    CHECK(d1mod_set_on("wrong", 1));
+    SAW("sprint cooldown 0\n");
+    frame(0.1);
+    SAW("sprintCooldown needs true or false");
+    SAW("sprint cooldown 1\n"); /* it stopped working */
+    CHECK(!info("wrong").running);
+    CHECK(d1mod_set_on("other", 1));
+    clear();
+    d1mod_stop();
+    CHECK(count("sprint cooldown 1") == 1 && count("sprint cooldown") == 1);
+}
+
+/* the mod that takes it away, as it comes with the release */
+static void no_sprint_cooldown(void) {
+    start(mods_dir, NULL, "this-pc", "");
+    CHECK(info("no-sprint-cooldown").name[0] && !info("no-sprint-cooldown").on); /* off until switched on */
+    frame(0.1);
+    NOT_SAW("sprint cooldown");
+    CHECK(d1mod_set_on("no-sprint-cooldown", 1)); /* in the middle of the game */
+    frame(0.1);
+    CHECK(count("sprint cooldown 0") == 1 && count("sprint cooldown") == 1);
+    CHECK(d1mod_set_on("no-sprint-cooldown", 0));
+    CHECK(count("sprint cooldown 1") == 1);
+    CHECK(start(mods_dir, NULL, "test", "no-sprint-cooldown") == 1);
+    /* never on Our servers, switched on or not */
+    CHECK(start(mods_dir, NULL, "our", "no-sprint-cooldown") == 0);
+    CHECK(start(mods_dir, NULL, NULL, "no-sprint-cooldown") == 0);
+    frame(0.1);
+    NOT_SAW("sprint cooldown");
+    CHECK(!info("no-sprint-cooldown").running && !strcmp(info("no-sprint-cooldown").problem, "It doesn't run on these servers."));
 }
 
 /* the example in the documents for mod authors runs, and does what it says */
@@ -1036,6 +1091,8 @@ int main(int argc, char** argv) {
     documented();
     abilities();
     ability_colours();
+    sprint();
+    no_sprint_cooldown();
     chat();
     reviewed();
     d1mod_stop();
