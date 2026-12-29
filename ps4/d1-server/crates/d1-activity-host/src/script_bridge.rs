@@ -2800,8 +2800,8 @@ pub struct ScriptBridge {
     restart_arrived_at: u32,
     /// Who was in the activity when the restart began: whoever joins later loads the new world by itself.
     restart_party: std::collections::BTreeSet<Option<[u8; 8]>>,
-    /// The squads and named members the scripts wrote in this phase: a wipe takes them away.
-    phase_enemies: std::collections::BTreeSet<RowKey>,
+    /// The squads and named members the scripts wrote in this phase, and the objects they made in it: a wipe takes them away.
+    phase_placed: std::collections::BTreeSet<RowKey>,
     /// The last wipe's world restart, for the membership ([`WorldRestart`]).
     restart: Option<WorldRestart>,
     /// The darkness zone is off until this tick ([`Self::wipe_light_on`]).
@@ -3271,7 +3271,7 @@ impl ScriptBridge {
             restart_arrivals: Default::default(),
             restart_arrived_at: 0,
             restart_party: Default::default(),
-            phase_enemies: Default::default(),
+            phase_placed: Default::default(),
             restart: None,
             wipe_armed: false,
             wipe_dead: 0,
@@ -4897,7 +4897,7 @@ impl ScriptBridge {
         self.wipe = None;
         self.restart = None;
         self.rows.restart_generation(self.config.gen);
-        self.phase_enemies.clear();
+        self.phase_placed.clear();
         self.wipe_armed = false;
         self.wipe_dead = 0;
         self.dead_players.clear();
@@ -6177,7 +6177,7 @@ impl ScriptBridge {
         let key = wipe_incident_key(self.host_id);
         let tick = self.rows.tick(now);
         if w.step == 0 && tick >= w.start + WIPE_TAKE_AWAY {
-            for k in &self.phase_enemies {
+            for k in &self.phase_placed {
                 if let Some(row) = self.encoders.take_away(k) {
                     self.rows.set(*k, row);
                 }
@@ -6185,7 +6185,7 @@ impl ScriptBridge {
             // A frame still being encoded holds the removal up, and the reset list would then replace it (lab kf160rh:
             // the boss stood in the new world): the wipe waits for it to go out.
             let encoding = |k: &RowKey| self.in_flight.as_ref().is_some_and(|p| p.entries.iter().any(|(key, _)| key == k));
-            let unsent = self.phase_enemies.iter().any(|k| self.rows.is_dirty(k) || encoding(k));
+            let unsent = self.phase_placed.iter().any(|k| self.rows.is_dirty(k) || encoding(k));
             let hold = (tick - w.start - WIPE_TAKE_AWAY).min(WIPE_HOLD - w.held).min(self.wipe_latest_start().saturating_sub(w.start));
             if unsent && hold > 0 {
                 w.start += hold;
@@ -6227,7 +6227,7 @@ impl ScriptBridge {
                     // The reset list, generation + 1, lifetime 0.
                     let mut changed = self.rows.wipe_reset();
                     // The game builds its new world from this list: in it they were never placed, as at the start.
-                    for k in std::mem::take(&mut self.phase_enemies) {
+                    for k in std::mem::take(&mut self.phase_placed) {
                         self.encoders.forget(&k);
                         changed += usize::from(self.rows.reset(k));
                     }
@@ -6394,7 +6394,7 @@ impl ScriptBridge {
             SidecarMsg::Phase { index, name, name_hash, slice_hash, region } => {
                 // While a wipe runs they are still to be taken away.
                 if self.wipe.is_none() {
-                    self.phase_enemies.clear();
+                    self.phase_placed.clear();
                 }
                 let name_hash = name_hash
                     .as_ref()
@@ -7031,7 +7031,17 @@ impl ScriptBridge {
             if self.wipe.is_some_and(|w| w.step < WIPE_STEPS.len() && ctx.stamp_tick >= w.start + WIPE_TAKE_AWAY) {
                 return; // from the scripts a wipe is about to start again: nobody joins the world it empties
             }
-            self.phase_enemies.insert(key);
+            self.phase_placed.insert(key);
+        }
+        // An object that was there before this phase stays, as the scripts' own reset leaves it.
+        let made = key.kind == crate::row_encoders::KIND_OBJECT
+            && c.state.get("present").and_then(Value::as_bool) == Some(true)
+            && self.encoders.object_up(&key).is_none();
+        if made {
+            if self.wipe.is_some_and(|w| w.step < WIPE_STEPS.len() && ctx.stamp_tick >= w.start + WIPE_TAKE_AWAY) {
+                return;
+            }
+            self.phase_placed.insert(key);
         }
         if key.kind == crate::row_encoders::KIND_PLAYER_OBJECTIVE {
             self.note_event((c.item.bundle, c.item.type_index), &c.state);
@@ -13744,6 +13754,35 @@ pub(crate) mod tests {
         assert!(matches!(rows(&rig.b), (Some((_, 1)), Some((_, 1)))), "started again they are placed");
     }
 
+    /// King's Fall, 28 Dec: six sacks hung over Golgoroth four seconds after the party had died. They hung in the next fight
+    /// as well, whole, and no shot at them was ever reported.
+    #[test]
+    fn a_wipe_takes_the_objects_made_in_the_phase_away_before_the_world_restarts() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        let object = |index, incarnation: u32, present: bool| SidecarMsg::Rows { changes: vec![change("object", index, 4, serde_json::json!({"incarnation": incarnation, "present": present}))] };
+        // Its incarnation and whether it is there; None is the client's default.
+        let row = |b: &ScriptBridge, index| b.rows.rows().find(|(k, _)| k.kind == 4 && k.index == index).and_then(|(_, r)| r.a.clone()).map(|(_, i)| (le(&i, 0), i[8]));
+        rig.b.apply(object(20, 1, true), rig.t); // a door from the phase before
+        rig.b.phase_placed.clear();
+        rig.b.apply(object(21, 3, true), rig.t);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.b.apply(object(22, 1, true), rig.t); // the scripts go on while the wipe counts down
+        let start = rig.b.wipe.map(|w| w.start).unwrap();
+        while rig.tick() < start + WIPE_TAKE_AWAY {
+            rig.step(0.1, &shared);
+        }
+        assert_eq!([20, 21, 22].map(|i| row(&rig.b, i)), [Some((1, 1)), Some((4, 0)), Some((2, 0))], "gone while the old world stands, but for the door");
+        rig.b.apply(object(23, 1, true), rig.t);
+        assert_eq!(row(&rig.b, 23), None, "the old scripts make nothing any more");
+        rig.step(1.0, &shared);
+        assert_eq!([20, 21, 22].map(|i| row(&rig.b, i)), [Some((1, 1)), None, None], "never made, in the list the new world is built from");
+        rig.step(3.0, &shared);
+        rig.b.apply(object(21, 4, false), rig.t); // what the scripts' own reset says
+        rig.b.apply(object(21, 5, true), rig.t);
+        assert_eq!(row(&rig.b, 21), Some((5, 1)), "started again they make it anew");
+    }
+
     #[test]
     fn a_wipe_waits_until_the_removal_of_its_enemies_went_out() {
         let shared = Arc::new(Mutex::new(Shared::default()));
@@ -13764,7 +13803,7 @@ pub(crate) mod tests {
             }
             rig.b.in_flight = None;
             rig.step(0.1, &shared);
-            let (sent, key) = (rig.tick(), *rig.b.phase_enemies.first().unwrap());
+            let (sent, key) = (rig.tick(), *rig.b.phase_placed.first().unwrap());
             assert!(!rig.b.rows.is_dirty(&key), "the removal went out");
             // Another frame on its way doesn't hold it up again.
             rig.b.in_flight = Some(FramePlan { gen, full: false, init: false, authority: None, entries: vec![] });
@@ -13902,7 +13941,7 @@ pub(crate) mod tests {
         rig.b.apply(squad, rig.t);
         rig.step(1.0, &shared);
         let row = |b: &ScriptBridge| b.rows.rows().find(|(k, _)| k.kind == 1 && k.index == 9).and_then(|(_, r)| r.a.clone()).expect("the squad").1;
-        let (placed, enemies) = (row(&rig.b), rig.b.phase_enemies.clone());
+        let (placed, enemies) = (row(&rig.b), rig.b.phase_placed.clone());
         shared.lock().unwrap().sent.clear();
         rig.out.clear();
         rig.b.on_client_message(&incident(566, None), 165, HOST, rig.t);
@@ -13910,7 +13949,7 @@ pub(crate) mod tests {
         rig.step(30.0, &shared);
         assert!(rig.incidents().is_empty());
         assert!(rig.frames().iter().all(|f| !f.3), "no second reset list");
-        assert_eq!((row(&rig.b), &rig.b.phase_enemies), (placed, &enemies), "nothing taken away or forgotten");
+        assert_eq!((row(&rig.b), &rig.b.phase_placed), (placed, &enemies), "nothing taken away or forgotten");
         assert!(!shared.lock().unwrap().sent.contains(&HostMsg::HardWipe), "the scripts are not started again");
         assert_eq!(held_image(&rig.b, 34)[..2], [1, 1], "armed, its countdown stopped");
     }

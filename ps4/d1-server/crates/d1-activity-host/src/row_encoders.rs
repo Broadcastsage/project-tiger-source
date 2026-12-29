@@ -1589,9 +1589,12 @@ impl RowEncoders {
         self.object_timers.clear();
     }
 
-    /// The row that takes away who stands of a squad or a named member the scripts placed, just before a wipe starts the
-    /// world again. The client's own default would leave them.
+    /// The row that takes away who stands of a squad or a named member the scripts placed, or the object they made, just
+    /// before a wipe starts the world again. The client's own default would leave them.
     pub fn take_away(&mut self, key: &RowKey) -> Option<Row> {
+        if let Some(incarnation) = self.objects_up.remove(key) {
+            return Some(Row { has_a: true, has_b: false, a: Some((TAG_OBJECT, object_at(incarnation.wrapping_add(1), 0, false))), b: None });
+        }
         if let Some(w) = self.squads.get(key).filter(|w| !w.empty) {
             let mut image = squad_default();
             put_u32(&mut image, 0x2C, 1); // one count, of nobody: without one the client takes the content's own
