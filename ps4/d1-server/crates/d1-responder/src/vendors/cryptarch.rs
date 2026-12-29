@@ -27,7 +27,7 @@ use crate::tables::{ItemAction, Tables};
 use crate::vendor::Sale;
 
 /// Engram items (manifest itemType 8).
-const ITEM_TYPE_ENGRAM: u8 = 8;
+pub(crate) const ITEM_TYPE_ENGRAM: u8 = 8;
 
 /// The candidates an engram of `tier` for `bucket` decodes into, for `class`.
 pub fn pool(t: &Tables, bucket: u8, tier: u8, class: u8) -> Vec<u16> {
@@ -198,6 +198,34 @@ mod tests {
         assert_eq!((r.bucket, r.tier), (0x03, 5), "a Legendary special weapon");
         assert_ne!(r.item_type, 8, "not an engram");
         assert_eq!(count(&s, Owner::Character(CHR), 0x03, 4739), 0);
+    }
+
+    /// #1513: no vendor sells an engram that can then not be decrypted: it opens as it is bought, or a Cryptarch takes it.
+    #[test]
+    fn every_engram_a_vendor_sells_can_be_opened() {
+        use crate::store::owner_of;
+        let m = market();
+        let engram = |c: u16| m.t.items.get(&c).is_some_and(|r| r.item_type == ITEM_TYPE_ENGRAM);
+        let (mut opened, mut sealed) = (0, 0);
+        for (&(vendor, sale), sold) in m.sales.iter().filter(|(_, s)| engram(s.item) && !s.costs.iter().any(|c| engram(c.0))) {
+            if m.vendor(vendor).is_some_and(|v| v.inhibit_buying) {
+                continue; // a package's contents, not a sale
+            }
+            let mut s = crate::store::tests::memory();
+            for &(cost, n, bucket) in sold.costs.iter().filter(|c| c.1 > 0) {
+                give(&mut s, owner_of(bucket, CHR), bucket, Item::stack(cost, n), 0).unwrap();
+            }
+            let options = BuyOptions { check_stock: false, ..Default::default() };
+            let p = buy(&mut s, &m, CHR, vendor, sale, Clock { unix: WEDNESDAY, stamp: 1 }, options).unwrap_or_else(|e| panic!("sale {vendor}.{sale}: {}", e.why));
+            if engram(p.item.content) {
+                assert!(m.t.sealed_engrams.values().any(|c| *c == p.item.content), "sale {vendor}.{sale}: engram {} opens nowhere", p.item.content);
+                sealed += 1;
+            } else {
+                assert_eq!(p.bucket, sold.bucket, "sale {vendor}.{sale}");
+                opened += 1;
+            }
+        }
+        assert!(opened > 24 && sealed > 0, "{opened} opened (three Cryptarchs' eight for Legendary Marks among them), {sealed} sealed (Xûr's)");
     }
 
     #[test]
