@@ -2012,6 +2012,12 @@ impl ActivityInstance {
         table.get(&hash).map(|&i| (hash, i))
     }
 
+    /// The index of the strike or story playlist this instance was launched from.
+    fn launched_playlist(&self) -> Option<u16> {
+        let (hash, _) = self.followed.filter(|(h, _)| self.strike_playlists.contains_key(h))?;
+        self.launched_hashes.iter().find(|(_, h)| **h == hash).map(|(i, _)| *i)
+    }
+
     pub fn set_sensor_phase_file(
         &mut self,
         path: std::path::PathBuf,
@@ -2422,7 +2428,10 @@ impl ActivityInstance {
         // ⭐⭐ The field rung 33 gates on. See `GlobalActivityState::ACTIVITY_INDEX`.
         s.set_activity_index(self.activity_index);
         // a Private Match game type is also the playlist the client takes the mode from
-        name_playlist(&mut s, self.launched_mode.unwrap_or(self.activity_index), std::env::var("D1_AH_PLAYLIST_ACTIVITIES").ok().as_deref(), public_ambient(), own_rules());
+        let env = |k: &str| std::env::var(k).unwrap_or_default();
+        let own = own_rules_for(&env("D1_AH_OWN_RULES"), &env("D1_AH_SCRIPTS_ROWS_ACTIVITIES"), self.activity_index, &self.activity_name)
+            .then(|| self.launched_playlist());
+        name_playlist(&mut s, self.launched_mode.unwrap_or(self.activity_index), std::env::var("D1_AH_PLAYLIST_ACTIVITIES").ok().as_deref(), public_ambient(), own);
         // ⭐⭐ The field that aborts rung 33's world transition when it disagrees with content.
         s.set_activity_checksum(self.activity_checksum);
         // ⭐⭐ The bubble count + unchosen bytes that FUN_002A0320 validates right after. Bounded
@@ -4539,20 +4548,30 @@ impl ActivityInstance {
 /// the activity's options and the extras the client adds to a player by them (`0x7DDC60`), and those of activity 0 are the
 /// Tower's.
 ///
-/// `own_rules` (`D1_AH_OWN_RULES=1`): any other activity names no playlist (`0xFFFF`, the client's own word for none, written at
-/// `0x78E09B`), so the client takes the activity's own mode (`0x3DD21A` reads the launched record's `+0xA4`): a raid's
-/// respawn rules and scoreboard instead of the Tower's.
-fn name_playlist(s: &mut GlobalActivityState, index: u16, knob: Option<&str>, ambient: bool, own_rules: bool) {
+/// `own` ([`own_rules_for`]): any other activity names the strike or story playlist it was launched from, or no playlist
+/// (`0xFFFF`, the client's own word for none, written at `0x78E09B`), so the client takes the playlist's or the activity's
+/// own mode (`0x3DD21A` reads the record's `+0xA4`): a mission's 5 s before one stands up again, a raid's respawn rules
+/// and scoreboard, instead of the Tower's. The client's list of modifiers in an activity reads the playlist here too
+/// (`0x78E080`).
+fn name_playlist(s: &mut GlobalActivityState, index: u16, knob: Option<&str>, ambient: bool, own: Option<Option<u16>>) {
     if playlist_named(index, knob, ambient) {
         s.set_playlist(index, 0);
-    } else if own_rules {
-        s.set_playlist(u16::MAX, 0);
+    } else if let Some(playlist) = own {
+        s.set_playlist(playlist.unwrap_or(u16::MAX), 0);
     }
 }
 
-/// `D1_AH_OWN_RULES=1`, see [`name_playlist`].
+/// `D1_AH_OWN_RULES=1`: every activity runs under its own rules, see [`name_playlist`].
 pub fn own_rules() -> bool {
     std::env::var("D1_AH_OWN_RULES").as_deref() == Ok("1")
+}
+
+/// Whether the activity `index` in `world` runs under its own rules: with `D1_AH_OWN_RULES` 1 every one, with `missions`
+/// every one outside the Crucible but those whose darkness zones hold the dead (`holds`, `D1_AH_SCRIPTS_ROWS_ACTIVITIES`;
+/// empty = everywhere). Those are the raids: by their own rules nobody stands up again there, not even after the wipe.
+fn own_rules_for(knob: &str, holds: &str, index: u16, world: &str) -> bool {
+    let held = holds.trim().is_empty() || holds.split(',').any(|t| t.trim().parse() == Ok(index));
+    knob == "1" || knob == "missions" && !held && !world.starts_with("pvp_")
 }
 
 /// Whether the `D1_AH_PLAYLIST_ACTIVITIES` list names `index`, or `ambient` is on and it is a patrol.
@@ -5103,23 +5122,45 @@ mod tests {
         };
         for knob in [None, Some(""), Some("400,402"), Some("junk")] {
             let mut s = base();
-            name_playlist(&mut s, 401, knob, true, false);
+            name_playlist(&mut s, 401, knob, true, None);
             assert_eq!(s.blob, base().blob, "knob {knob:?}: byte-identical");
         }
         let mut s = base();
-        name_playlist(&mut s, 401, Some("400, 401"), false, true);
+        name_playlist(&mut s, 401, Some("400, 401"), false, Some(None));
         let at = GlobalActivityState::ACTIVITY_INDEX + 2;
         let diff: Vec<usize> = s.blob.iter().zip(&base().blob).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
         assert!(diff.iter().all(|i| (at..at + 6).contains(i)), "only +0x682..+0x688 change: {diff:?}");
         assert_eq!(u16::from_le_bytes([s.blob[at], s.blob[at + 1]]), 401);
         // With its own rules an activity that is on no list names no playlist.
         let mut s = base();
-        name_playlist(&mut s, 15, Some("400, 401"), false, true);
+        name_playlist(&mut s, 15, Some("400, 401"), false, Some(None));
         assert_eq!(s.blob[at..at + 6], [0xFF, 0xFF, 0, 0, 0, 0]);
+        // Launched from a playlist, it names that.
+        let mut s = base();
+        name_playlist(&mut s, 15, None, false, Some(Some(627)));
+        assert_eq!(s.blob[at..at + 6], [0x73, 0x02, 0, 0, 0, 0]);
         // the patrols are listed only with D1_AH_PUBLIC_AMBIENT on
         for index in PATROL_PLAYLISTS {
             assert!(playlist_named(index, None, true) && !playlist_named(index, Some("400,401"), false), "{index}");
         }
+    }
+
+    /// `D1_AH_OWN_RULES=missions`: missions and strikes, not the raids nor the Crucible; 1 is everything, nothing is nothing.
+    #[test]
+    fn missions_and_strikes_run_under_their_own_rules() {
+        let of = |knob: &str, index, world: &str| own_rules_for(knob, "12, 13,160", index, world);
+        assert!(of("missions", 164, "act_cosmo_m0_highway") && of("missions", 564, "strike_oyster"));
+        assert!(!of("missions", 13, "venus_raid_1") && !of("missions", 131, "pvp_anomaly"));
+        assert!(!own_rules_for("missions", "", 164, "act_cosmo_m0_highway"), "the zones hold everywhere");
+        assert!(of("1", 13, "venus_raid_1") && !of("", 164, "act_cosmo_m0_highway"));
+        // The strike's instance knows its playlist.
+        let (mut i, _) = instance();
+        i.set_strike_playlists([(0xA085_18F5, vec![564])].into_iter().collect());
+        i.set_launched_hashes([(627, 0xA085_18F5), (564, 0xFD91_2996)].into_iter().collect());
+        i.followed = Some((0xA085_18F5, 564));
+        assert_eq!(i.launched_playlist(), Some(627));
+        i.followed = Some((0xFD91_2996, 564));
+        assert_eq!(i.launched_playlist(), None, "launched by itself");
     }
 
     /// Tests that set the public-threshold knobs own the process environment one at a time.
