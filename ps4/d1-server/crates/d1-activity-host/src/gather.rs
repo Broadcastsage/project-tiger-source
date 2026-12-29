@@ -11,8 +11,10 @@ use crate::open_world::Destination;
 /// `gather_material` (0x7a0fd954).
 const GATHER_MATERIAL: u32 = 1851;
 /// Opened with Glimmer and material in the captures (Moon and Cosmodrome 0x7c4067d2, Venus 0x9c385120 and 0xe0b355e5, Mars
-/// 0xa618ca58), and the one 56578 clients report for a gold chest in the Cosmodrome (0xcb7fe037, not in the captures).
-const CHESTS: [u32; 5] = [1879, 2402, 3451, 2545, 3123];
+/// 0xa618ca58), the one 56578 clients report for a gold chest in the Cosmodrome (0xcb7fe037, not in the captures), and the
+/// Hive chest of the Dreadnaught (0x567f0bad, 9 of its 11). An object names its incident itself (56578: at +0x674 of the
+/// interactable's definition): every chest and node of the six ambient worlds has one of these or of [`NODES`].
+const CHESTS: [u32; 6] = [1879, 2402, 3451, 2545, 3123, 1292];
 /// The tutorial's weapon cache is paid on its own way (F49).
 const TUTORIAL_CACHE: u32 = 1131;
 /// Paid material and no Glimmer in the captures (Venus, Moon, Mars, Cosmodrome).
@@ -81,15 +83,16 @@ pub fn pays(opened: Opened, destination: Option<Destination>, roll: u64) -> Vec<
     out
 }
 
-/// The planetary material of `destination`.
+/// The planetary material of `destination`. The Plaguelands have the Cosmodrome's: their nodes are its Spinmetal nodes, by
+/// name and by the incident they send (3418).
 pub fn material_of(destination: Option<Destination>) -> Option<u32> {
     match destination {
-        Some(Destination::Earth) => Some(2_882_093_969), // Spinmetal
+        Some(Destination::Earth | Destination::Plaguelands) => Some(2_882_093_969), // Spinmetal
         Some(Destination::Moon) => Some(1_797_491_610),  // Helium Filaments
         Some(Destination::Venus) => Some(2_254_123_540), // Spirit Bloom
         Some(Destination::Mars) => Some(3_242_866_270),  // Relic Iron
         Some(Destination::Dreadnaught) => Some(3_164_836_592), // Wormspore
-        _ => None,
+        None => None,
     }
 }
 
@@ -109,6 +112,12 @@ mod tests {
             assert!((37..=50).contains(&chest[0].1) && (1..=2).contains(&chest[1].1), "{chest:?}");
         }
         assert_eq!(pays(Opened::Node, Some(Destination::Venus), 0), [(2_254_123_540, 1)]);
+        // #1321: the Dreadnaught's Hive chest, and every destination has a material.
+        assert_eq!(opened(&[1851, 1292]), Some(Ok(Opened::Chest)));
+        assert_eq!(pays(Opened::Chest, Some(Destination::Dreadnaught), 0).last(), Some(&(3_164_836_592, 2)), "Wormspore");
+        for d in Destination::ALL {
+            assert_eq!(pays(Opened::Node, Some(d), 0).len(), 1, "{d:?}");
+        }
         assert_eq!(pays(Opened::Node, None, 0), []);
     }
 }
