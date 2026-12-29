@@ -226,6 +226,7 @@ class Brain:
         self.heavy_at, self.heavy_until = time.time() + random.uniform(20, 40), 0.0               # player -> last time this bot fired at him (kill credit)            # aim / fight knobs; the learner sets them per life
         self.trigger_time = 0.0          # seconds of trigger since the last reload
         self.reload_until = 0.0
+        self.saw_t = -9.0                   # when somebody was last in sight and in range (may_run)
         self.melee_at, self.melee_step = 0.0, 0
         self.grenade_at, self.grenade_until = 0.0, 0.0
         self.crouch_until = 0.0
@@ -612,6 +613,13 @@ class Brain:
             SC['pit_stops'] = SC.get('pit_stops', 0) + 1
             over += [(0x20, 0.0), (0x24, 0.0)]
         over.append((0x38, int(mv_.get(0x38, 0)) & ~1))
+
+    def may_run(self, forward, sideways, seen, now):
+        """On the way to somewhere: straight on, half a second after the last sight of somebody (or they would take it up again at every corner), and not
+        with the hands on the magazine, which running would break off."""
+        if seen:
+            self.saw_t = now
+        return forward >= 0.7 and abs(sideways) < 0.4 and now - self.saw_t > 0.5 and now >= self.reload_until
 
     def hazard_guard(self, me, over):
         """The clamp only moved ROUTE goals, so fights, hunts, the nav planner's path and strafes still walked into the
@@ -2504,6 +2512,12 @@ class Brain:
                      (hs_ is None and RAID is not None and RAID.hurry(self.i, me)) or \
                      (self.gets_you_up() and math.dist(me[:2], YOU_DOWN['pos'][:2]) > 4.0)
             if fw_s >= 0.7 and abs(st_s) < 0.4 and not seen_s and going_:
+                sprint_ = 1
+                SC['travel_sprint_steps'] = SC.get('travel_sprint_steps', 0) + 1
+        # the Crucible has no route and nobody to follow, so whoever was only getting somewhere walked all the way
+        if RUN and STREAMER and not STRIKE_ROUTE and not FOLLOW:
+            mv_s = dict(over)
+            if self.may_run(mv_s.get(0x20, 0.0), mv_s.get(0x24, 0.0), tgt and not hidden_ and dist < far_m_, now) and not sprint_:
                 sprint_ = 1
                 SC['travel_sprint_steps'] = SC.get('travel_sprint_steps', 0) + 1
         if firing or (tgt and not hidden_ and dist < far_m_ and now >= self.react_at):
@@ -5211,6 +5225,7 @@ TRAP_DROP_S = float(os.environ.get('CB_TRAP_DROP_S', '8'))   # 16 Dec: seconds i
 NADE_LOB = float(os.environ.get('CB_NADE_LOB', '0.08'))   # 15 Dec: grenade aim lift, m per m of distance
 NADE_FWD = float(os.environ.get('CB_NADE_FWD', '0.8'))   # 15 Dec: eye this far ahead while throwing a grenade   # 12:25 aimlab: eye at the head (no forward offset), lead 0.1 s
 STREAMER = os.environ.get('CB_STREAMER', '1') != '0'
+RUN = os.environ.get('CB_RUN', '0') == '1'            # run between the fights of the Crucible (Brain.may_run). Off: not seen in the game yet
 STREAM_K = 0.9            # fraction of the torso half-size the real crosshair must be inside to fire
 HIT_YOU = {}
 # The scorecard (what makes the bots streamer-level; STATUS 'The bar'). Filled during a run, printed at the end.
