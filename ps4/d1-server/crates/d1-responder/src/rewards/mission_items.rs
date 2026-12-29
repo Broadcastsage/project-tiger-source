@@ -43,6 +43,15 @@ pub fn due(completed: impl Fn(u16) -> bool, given: &[u32]) -> Vec<u32> {
 /// Bungie's manifest, and their twins (hash +1, or -1 for Nightstalker) name none.
 const THIRD_SUBCLASS: [(u16, u32); 3] = [(248, 21_395_672), (247, 4_143_670_657), (249, 1_256_644_900)];
 
+/// The character attribute that keeps the quest missions played as far as the film that gives the subclass: `[index, ..]`.
+/// It is given there, before the last fight, also to a Guardian who then leaves.
+pub const ATTR_EARNED: &str = "rewards.subclass_earned";
+
+/// Whether `activity` is one of the quest missions.
+pub fn gives_subclass(activity: u16) -> bool {
+    THIRD_SUBCLASS.iter().any(|(a, _)| *a == activity)
+}
+
 /// The third subclasses of the completed missions that were never given, whatever the Guardian's class.
 pub fn subclasses_due(completed: impl Fn(u16) -> bool, given: &[u32]) -> Vec<u32> {
     THIRD_SUBCLASS.into_iter().filter(|(a, s)| completed(*a) && !given.contains(s)).map(|(_, s)| s).collect()

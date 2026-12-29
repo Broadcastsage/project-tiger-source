@@ -1119,6 +1119,7 @@ impl Store {
         c.lockouts.clear();
         c.next_activity = None;
         c.attributes.remove(crate::rewards::mission_items::ATTR_GIVEN);
+        c.attributes.remove(crate::rewards::mission_items::ATTR_EARNED);
     }
 
     /// A 501 answered with no look thread (the D1_INV_BODY_501 path): mark created and save at once.
@@ -7583,6 +7584,9 @@ pub enum Command {
     /// `ended CHARACTER ACTIVITY_HASH`: a cinematic-only activity ended (its 8); field [6] = `ffff`
     /// if it still names that activity, pushed with the reply to the client's next 104 (run fg2j).
     Ended(crate::rewards::remote::GrantTarget, u32),
+    /// `subclass CHARACTER ACTIVITY_HASH`: the quest mission is past the film that gives the class's third subclass
+    /// ([`crate::rewards::mission_items`]).
+    Subclass(crate::rewards::remote::GrantTarget, u32),
     /// `start-over`: every character leaves the record and creation is offered again (`D1_CREATE_IF_NEW`).
     StartOver,
     /// D1 `talent SOID NODE`: choose a talent node (a weapon's sight, scope or perk; a subclass's
@@ -7664,7 +7668,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
         }
         Some("grant") => Command::Grant(crate::rewards::remote::parse(&f[1..]).map_err(|e| anyhow::anyhow!("{line:?}: {e:#}"))?),
         Some("handoff") => Command::HandOff(crate::rewards::remote::parse_handoff(&f[1..]).map_err(|e| anyhow::anyhow!("{line:?}: {e:#}"))?),
-        Some(word @ ("completed" | "started" | "ended" | "uncompleted" | "recompleted")) => {
+        Some(word @ ("completed" | "started" | "ended" | "uncompleted" | "recompleted" | "subclass")) => {
             let (who, hash, aside) = match (word, f.as_slice()) {
                 (_, [_, who, hash]) => (who, hash, false),
                 ("completed", [_, who, hash, "aside"]) => (who, hash, true),
@@ -7676,6 +7680,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             match word {
                 "completed" => Command::Completed(target, hash, aside),
                 "started" => Command::Started(target, hash),
+                "subclass" => Command::Subclass(target, hash),
                 "uncompleted" => Command::Uncompleted(target, hash),
                 "recompleted" => Command::Recompleted(target, hash),
                 _ => Command::Ended(target, hash),
@@ -7789,7 +7794,7 @@ fn played_store(cmd: &Command) -> Option<&'static Mutex<Store>> {
         Command::Grant(g) => target_store(&g.target).ok().map(|(m, _)| m),
         Command::HandOff(h) => target_store(&h.target).ok().map(|(m, _)| m),
         Command::Kill(t, _) | Command::Drop(t, ..) => target_store(t).ok().map(|(m, _)| m),
-        Command::Completed(t, ..) | Command::Started(t, ..) | Command::Ended(t, ..) => target_store(t).ok().map(|(m, _)| m),
+        Command::Completed(t, ..) | Command::Started(t, ..) | Command::Ended(t, ..) | Command::Subclass(t, ..) => target_store(t).ok().map(|(m, _)| m),
         Command::As(..) => None, // the command inside marks its own store
         _ => current_store(),
     }
@@ -7892,6 +7897,12 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
                 }
                 run_command(Command::Activity(index)).map(|w| format!("activity {index} ({hash:#010x}) served at the join: {w}"))
             });
+        }
+        Command::Subclass(target, hash) => {
+            let (m, who) = target_store(target)?;
+            let index = activity_index_of(*hash).filter(|a| crate::rewards::mission_items::gives_subclass(*a))
+                .ok_or_else(|| anyhow::anyhow!("activity {hash:#010x} gives no subclass"))?;
+            return crate::players::run_as(who, || note_subclass_earned(m, index));
         }
         Command::Ended(target, hash) => {
             let (m, who) = target_store(target)?;
@@ -8965,6 +8976,21 @@ fn run_recompleted(m: &Mutex<Store>, hash: u32) -> anyhow::Result<String> {
     drop(s);
     crate::vendor::hand_out_mission_items(crate::players::current());
     Ok(format!("activity {index} ({hash:#010x}) recompleted: {w}"))
+}
+
+/// The current player's quest mission `index` is past the film that gives the subclass: kept, and given from there on.
+fn note_subclass_earned(m: &Mutex<Store>, index: u16) -> anyhow::Result<String> {
+    use crate::rewards::mission_items::{given, ATTR_EARNED};
+    let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+    let mut earned = given(s.chr().attributes.get(ATTR_EARNED));
+    if !earned.contains(&index.into()) {
+        earned.push(index.into());
+        s.set_character_attribute(ATTR_EARNED, earned.into());
+        s.save(&format!("activity {index}: the subclass is earned"))?;
+    }
+    drop(s);
+    crate::vendor::hand_out_mission_items(crate::players::current());
+    Ok(format!("activity {index}: the subclass is earned"))
 }
 
 /// [`Store::completed_this_run`] on a locked store.
@@ -12580,6 +12606,29 @@ mod tests {
         let r = open(&d.0, &lab_sources());
         assert_eq!(r.character_attribute(ATTR_GIVEN), Some(&serde_json::json!([token])));
         assert_eq!(r.chr().profile_object.as_ref(), Some(&w.profile));
+    }
+
+    /// It is due from the film on, before the mission ends, once, and is kept for a Guardian who leaves there.
+    #[test]
+    fn the_third_subclass_is_earned_at_the_film() {
+        use crate::rewards::mission_items::{gives_subclass, ATTR_GIVEN};
+        let d = tempdir("subclass-film");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &lab_sources()))));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        crate::vendor::HAND_OUTS.with(|h| h.borrow_mut().clear());
+        note_subclass_earned(m, 247).unwrap();
+        let revision = m.lock().unwrap().record.revision;
+        note_subclass_earned(m, 247).unwrap();
+        assert_eq!(m.lock().unwrap().record.revision, revision, "said twice: nothing more to keep");
+        m.lock().unwrap().set_character_attribute(ATTR_GIVEN, serde_json::json!([4_143_670_657u32]));
+        note_subclass_earned(m, 247).unwrap();
+        TEST_STORE.with(|t| t.set(None));
+        let due = crate::vendor::HAND_OUTS.with(|h| h.borrow().clone());
+        assert_eq!(due, [vec![4_143_670_657u32], vec![4_143_670_657], vec![]], "Nightstalker, until it was given");
+        assert!(m.lock().unwrap().chr().completions.is_empty(), "the mission is not done");
+        assert!(open(&d.0, &lab_sources()).character_attribute(crate::rewards::mission_items::ATTR_EARNED).is_some());
+        assert!(gives_subclass(247) && !gives_subclass(164));
+        assert!(matches!(parse_command("subclass 0xd100000000000101 0x6eaf0959").unwrap(), Command::Subclass(_, 0x6EAF_0959)));
     }
 
     /// The third subclass arrives once, for its own class, beside the two held ones, and is saved; without a free slot

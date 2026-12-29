@@ -1606,6 +1606,10 @@ pub(crate) fn pve_counts(incidents: &IncidentCatalog, image: &[u8], n: u32) -> M
     }
 }
 
+/// The subclass quests' missions (A Ranger Found, Bound by Fire, Bottle the Arc) and the phase that follows the film which
+/// gives the subclass: the last fight, as the mission's own phase rows are named (`scripts/56578/mission_marathon_*`).
+const SUBCLASS_PHASES: [(u16, &str); 3] = [(247, "phase_longshot_kill"), (248, "phase_solarforge_kill"), (249, "unleash_arc_03_phase")];
+
 /// F49: the loot cache opened: each of `players` gets their class's special weapon and a chest's Glimmer (three recordings of the
 /// original show 48, 51 and 51 with the weapon; how it is rolled is not known, so it is what a chest pays). The callers (a
 /// script run here, a step-driven instance in `state.rs`) hold it to once a run.
@@ -6442,6 +6446,15 @@ impl ScriptBridge {
                 if let Some(status) = self.status.as_mut() {
                     status.set_phase(index, name.as_deref());
                 }
+                if SUBCLASS_PHASES.iter().any(|(a, p)| *a == run.activity.index && Some(*p) == name.as_deref()) {
+                    if let Ok(mut rewards) = self.config.rewards.lock() {
+                        for c in &self.players {
+                            if let Err(e) = rewards.subclass_earned(c, run.activity.hash) {
+                                tracing::warn!("subclass for {c:?}: {e}");
+                            }
+                        }
+                    }
+                }
                 let begins_here = index > 0
                     && run.mission_phase.is_none()
                     && self.start_phase.get(&run.activity.index) == Some(&index);
@@ -8438,6 +8451,12 @@ pub(crate) mod tests {
             let mut s = self.0.lock().unwrap();
             let at = s.frames.len();
             s.lifecycle.push(("ended", hash, at));
+            Ok(())
+        }
+        fn subclass_earned(&mut self, _: &CharacterRef, hash: u32) -> Result<(), String> {
+            let mut s = self.0.lock().unwrap();
+            let at = s.frames.len();
+            s.lifecycle.push(("subclass", hash, at));
             Ok(())
         }
         fn patrol_mission(&mut self, c: &CharacterRef, reputation: u32, glimmer: u32, xp: u32) -> Result<(), String> {
@@ -14249,6 +14268,34 @@ pub(crate) mod tests {
         assert_eq!(v["assist_count"], 1);
         assert_eq!(v["assists"], serde_json::json!([line]));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A subclass quest's mission says so when its last fight begins, right after the film; no other phase and no other
+    /// activity's does.
+    #[test]
+    fn a_subclass_quest_earns_the_subclass_after_its_film() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge_delayed(&shared, false, false, profile_reveal(true), Duration::ZERO);
+        let mut t0 = Instant::now();
+        b.on_client_message(&join(7), 165, HOST, t0);
+        run_for(&mut b, &mut t0, 0.2, &mut Vec::new());
+        let hash = b.run.as_ref().unwrap().activity.hash;
+        let earned = |shared: &Arc<Mutex<Shared>>| shared.lock().unwrap().lifecycle.iter().filter(|l| l.0 == "subclass").map(|l| l.1).collect::<Vec<_>>();
+        b.apply(phase(2, "phase_longshot_kill"), t0);
+        assert!(earned(&shared).is_empty(), "the phase of a mission that is no subclass quest");
+        b.run.as_mut().unwrap().activity.index = 247;
+        b.apply(phase(1, "phase_longshot_cinematic"), t0);
+        assert!(earned(&shared).is_empty(), "the film is still to come");
+        b.apply(phase(2, "phase_longshot_kill"), t0);
+        assert_eq!(earned(&shared), [hash]);
+        let scripts = [
+            include_str!("../../../../scripts/56578/mission_marathon_hunter/es/mission_marathon_hunter/mission_marathon_hunter.es"),
+            include_str!("../../../../scripts/56578/mission_marathon_titan/es/mission_marathon_titan/mission_marathon_titan.es"),
+            include_str!("../../../../scripts/56578/mission_marathon_warlock/es/mission_marathon_warlock/mission_marathon_warlock.es"),
+        ];
+        for ((activity, phase), script) in SUBCLASS_PHASES.iter().zip(scripts) {
+            assert!(script.contains(&format!("@phase(\"{phase}\"")), "{activity}: its script has no {phase}");
+        }
     }
 
     #[test]

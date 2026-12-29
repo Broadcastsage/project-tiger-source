@@ -500,6 +500,10 @@ impl crate::rewards::ActivityRewards for GrantForwarder {
         tracing::info!("rewards: {activity_hash:#010x} ended for {character:?}: the store resets the current activity");
         self.send(lifecycle_line("ended", &target_of(character), activity_hash)?)
     }
+    fn subclass_earned(&mut self, character: &crate::rewards::CharacterRef, activity_hash: u32) -> Result<(), String> {
+        tracing::info!("rewards: {activity_hash:#010x}: {character:?} has earned the subclass");
+        self.send(lifecycle_line("subclass", &target_of(character), activity_hash)?)
+    }
     fn tutorial_special_weapon(&mut self, character: &crate::rewards::CharacterRef) -> Result<(), String> {
         tracing::info!("rewards: the loot cache: {character:?}'s class special weapon (F49)");
         self.send(special_weapon_line(&target_of(character))?)
