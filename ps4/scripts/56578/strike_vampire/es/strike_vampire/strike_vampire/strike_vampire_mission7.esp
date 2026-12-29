@@ -3,8 +3,8 @@
 #
 # es\strike_vampire\strike_vampire\strike_vampire_mission7.esp
 #
-# Phase 7, phase_moonbay_boss: the boss fight: the escorts and the boss's tank at the boss volume,
-# then the final boss.
+# Phase 7, phase_moonbay_boss: the boss fight: Taniks at the boss volume, the right side when he
+# first leaves the middle and the left side when he leaves it again.
 
 strike_vampire_objective kill_bay_generic_objective
 object depot_entrance_door_object
