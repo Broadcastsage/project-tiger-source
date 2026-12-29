@@ -43,6 +43,11 @@
 //                  table is clear. A map-placed door (the Exclusion Zone's garage, the first door of The Coming War)
 //                  stays shut for good that way. The jumps become nops: the order reaches every device.
 //                  D1_DEVICE_ORDERS_ALL=0 keeps the skip.
+//   session result 0x2B6294 mov edi,0x13; mov esi,4: a tick job asks a session request "done well?" (no), then "still running?"
+//                  (no), and takes that for a failure. The main thread can mark the request finished between the two (0x23AB7B).
+//                  The error the job then asks for (0x2BC970) is 0 only when the request is done well: that goes to the
+//                  function's end, and the next tick finds it done. Left alone, a new session now and then "fails" on a good
+//                  answer, and the player is back at the title (error.platform_session_not_failed).
 // D1_CRASH_GUARDS=0 leaves them all out. Each logs the first time and every 100th time it catches one.
 #define _GNU_SOURCE
 #include <stdlib.h>
@@ -52,13 +57,14 @@
 #include "d1rules.h"
 
 static u64* g_counts;  // near the eboot (the stubs count with rip-relative increments)
-#define NGUARDS 11
+#define NGUARDS 12
 static u64 g_seen[NGUARDS];
 static const char* k_names[NGUARDS] = {"entity bucket (eboot+0x4cd7ea)", "handle slot loop (eboot+0x336b67)",
                                        "handle slot object (eboot+0xd2348)", "ground-probe result store (eboot+0x20f34f)",
                                        "render object lookup (eboot+0x833411)", "stale render node (eboot+0x935322)",
                                        "handle unhook (eboot+0x7d6aa6)", "slice mask (eboot+0x3458d3)", "stack walk (eboot+0x5d2ef)",
-                                       "record of an absent entity (eboot+0xb579f6)", "physics pair without an object (eboot+0xff87c3)"};
+                                       "record of an absent entity (eboot+0xb579f6)", "physics pair without an object (eboot+0xff87c3)",
+                                       "session result (eboot+0x2b6294)"};
 
 // 56578: the job dispatched at 0x83943C walks handles at [rbx+0x18C].
 // The -1 branch skips empty entries, but during world cleanup a queued
@@ -181,6 +187,14 @@ static int null_guards(void) {
         if (good[i > 3] && !d1_pointer_guard(s[i].site, s[i].code, s[i].n, s[i].reg, NULL, 0, s[i].code, s[i].n, s[i].site + s[i].n,
                                             filtered, i == 5 ? sizeof filtered : 0, s[i].skip, &g_counts[i > 3 ? 10 : 9])) good[i > 3] = 0;
     return good[0] | good[1] << 1;
+}
+
+static int session_result(u64* count) {
+    static const u8 ask[] = {0x48, 0x8B, 0x07, 0x48, 0x8D, 0xB5, 0x70, 0xFE, 0xFF, 0xFF, 0xFF, 0x50, 0x28};  // the call for the error
+    static const u8 span[] = {0xBF, 0x13, 0, 0, 0, 0xBE, 4, 0, 0, 0}, end[] = {0x48, 0x8B, 0x05, 0x01, 0x88, 0x3B, 0x02, 0x48, 0x85, 0xC0};
+    const u64 site = 0x2B6294;
+    return !memcmp((void*)(0x400000 + site - sizeof ask), ask, sizeof ask) && !memcmp((void*)(0x400000 + 0x2B6430), end, sizeof end) &&
+           d1_pointer_guard(site, span, sizeof span, D1_GUARD_RAX, NULL, 0, span, sizeof span, site + sizeof span, NULL, 0, 0x2B6430, count);
 }
 
 // -1: other bytes there, 1: kept, 0: left out
@@ -307,6 +321,7 @@ void d1_guards_install(void) {
            ok & 1 ? "on" : "NOT FOUND", ok & 2 ? "on" : "NOT FOUND", ok & 4 ? "on" : "NOT FOUND",
            ok & 8 ? "cast at once" : ok & 16 ? "background jobs (D1_GROUND_CAST_INLINE=0)" : "NOT FOUND", ok & 32 ? "on" : "NOT FOUND",
            ok & 64 ? "on" : "NOT FOUND");
+    d1_log("[guard] session result: %s", session_result(&g_counts[11]) ? "on" : "NOT FOUND");
     int r = render_guards();
     d1_log("[guard] render guards: stale node %s, handle unhook %s, slice mask %s, stack walk %s",
            r & 1 ? "on" : "NOT FOUND", r & 2 ? "on" : "NOT FOUND", r & 4 ? "on" : "NOT FOUND", r & 8 ? "on" : "NOT FOUND");
@@ -322,6 +337,8 @@ void d1_guards_poll(void) {
         g_seen[i] = n;
         if (i == 4)
             d1_log("[guard] %s: skipped %llu stale handles so far", k_names[i], (unsigned long long)n);
+        else if (i == 11)
+            d1_log("[guard] %s: a request ended while the game asked about it (%llu so far); it asks again next tick", k_names[i], (unsigned long long)n);
         else
             d1_log("[guard] %s: caught a bad pointer (%llu so far); the game skipped that step instead of crashing", k_names[i],
                    (unsigned long long)n);

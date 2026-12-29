@@ -74,6 +74,54 @@ static void test_null_guards(u8* code) {
     assert(g_calls == 6 && g_counts[10] == 4);
 }
 
+// The poll of the session requests (0x2B60F0) on a request that the main thread marks finished between the poll's two questions,
+// with the game's own answers to them.
+#define GAME_ABI __attribute__((sysv_abi))
+static u8 g_request[0x80];
+static int g_marks, g_ends, g_told, g_well;
+static GAME_ABI u8 done_well(void* request) {
+    u8 yes = ((GAME_ABI u8 (*)(void*))(0x400000ull + 0x2BA0B0))(request);
+    if (g_marks) *(u32*)(g_request + 0x10) = 3;  // 0x23AB7B
+    return yes;
+}
+static GAME_ABI void ends(void* request) { (void)request; g_ends++; }
+static GAME_ABI void told(u32 msi, u32 well) { g_told += msi == 5; g_well = (int)well; }
+static void poll_request(u32 state, u32 status, int marks) {
+    static u64 canary;
+    static void* table[6];
+    u8* code = (u8*)0x400000;
+    table[0] = (void*)ends; table[2] = code + 0x2BA0A0; table[4] = (void*)done_well; table[5] = code + 0x2BC970;
+    static const u32 pages[] = {0xE4000, 0x23A000, 0x2B6000, 0x2BA000, 0x2BC000, 0x2C1000};  // the poll and what it calls
+    for (int i = 0; i < 6; i++) assert(!mprotect(code + pages[i], 4096, PROT_READ | PROT_EXEC));
+    *(u64**)(code + 0x1A1F100) = &canary;
+    if (state) {
+        memset(g_request, 0, sizeof g_request);
+        *(void**)g_request = table;
+        *(u32*)(g_request + 0x10) = state;   // 2: running, 3: finished
+        *(u64*)(g_request + 0x60) = 0x10000; // the web request
+        *(u32*)(g_request + 0x70) = status;
+        *(u32*)(code + 0x266EC48) = 2;       // the operation: not the update, whose failures the game forgives
+        *(void**)(code + 0x266EC50) = g_request;
+        *(void**)(code + 0x266EC58) = (void*)told;
+        *(u32*)(code + 0x266EC60) = 5;
+        g_ends = g_told = g_well = 0;
+    }
+    g_marks = marks;
+    ((GAME_ABI void (*)(void))(code + 0x2B60F0))();
+}
+static void test_session_result(void) {
+    poll_request(2, 201, 1);  // it ends well between the two questions
+    assert(!g_told && !g_ends && g_counts[11] == 1);
+    poll_request(0, 0, 0);    // the next tick
+    assert(g_told == 1 && g_well == 1 && g_ends == 1);
+    poll_request(2, 201, 0);  // still running: nothing yet
+    assert(!g_told && !g_ends);
+    poll_request(3, 500, 0);  // a real failure stays one
+    assert(g_told == 1 && !g_well && g_ends == 1);
+    poll_request(2, 500, 1);  // also when it fails between the two questions
+    assert(g_told == 1 && !g_well && g_ends == 1 && g_counts[11] == 1);
+}
+
 int main(void) {
     test_print_stack();
     const char* path = getenv("D1_EBOOT");
@@ -171,7 +219,9 @@ int main(void) {
     assert(out[0] == (0x1234 ^ 0x5678) && out[5] == out[0]);
     assert(!out[1] && !out[2] && !out[3] && !out[4]);
     test_null_guards(code);
+    test_session_result();
     puts("56578 null guards passed: absent entity in all three passes, two of four physics pairs without an object");
+    puts("56578 session result passed: a good answer between two questions waits a tick, real failures are told at once");
     puts("56578 render guard passed: two live, one empty, two retired, one recycled, full loop completed");
     return 0;
 }
