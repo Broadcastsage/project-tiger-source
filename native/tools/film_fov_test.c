@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The custom field of view over the game's own cameras: play and aiming get the player's, a film keeps its scene's
-// from its first view to its last, and the player's comes back after it.
+// from its first view to its last, and the player's comes back after it. A Sparrow begun in a scope doesn't keep its zoom.
 #define _GNU_SOURCE
 #ifdef NDEBUG
 #error This standalone regression requires assertions; compile with -UNDEBUG.
@@ -32,34 +32,46 @@ void d1_abilities_frame(u64 mgr) { (void)mgr; }
 void d1_sprint_frame(void) {}
 void d1_travel_frame(void) {}
 void d1_code_poke(u64 addr, const void* bytes, u32 n) { memcpy((void*)addr, bytes, n); g_pokes++; }
+static void (*g_before_cameras)(u64*, float*), (*g_at_the_view)(u64*, float*);
 int d1_detour(u64 va, const u8* span, u32 len, void (*cb)(u64* regs, float* xmm)) {
-    (void)va; (void)span; (void)len; (void)cb;
+    (void)span; (void)len;
+    if (va == 0x8E3290) g_before_cameras = cb;
+    if (va == 0x8F0300) g_at_the_view = cb;
     return 1;
 }
 
-enum { FIRST_PERSON = 0x194A430, FILM = 0x1949DF0, AUTHORED = 0x1949BA0 };  // c_first_person_camera, c_cinematic_camera, c_authored_camera
+// c_first_person_camera, c_cinematic_camera, c_authored_camera, c_following_camera (behind a Sparrow, a super, a vehicle)
+enum { FIRST_PERSON = 0x194A430, FILM = 0x1949DF0, AUTHORED = 0x1949BA0, FOLLOWING = 0x194A5F0 };
+#define DEFAULT -1.0f  // the camera has the flag, but takes the default (0x526FE0)
 #define RAD 0.017453292f
 #define GAME 77.0f  // the camera settings' own, 1.3439035 rad where the game has no tag
 
 static u8 g_observer[0xA58], g_command[0x1F0];
 static u64 g_director[0x3D0 / 8];
 
-// One camera update: the camera writes its command (fov 0: it leaves the field of view to the game), then 0x8F0300..0x8F036E
-// as the game has it. Returns the field of view that is drawn, in degrees.
+static float game_default(void) {  // 0x526FE0
+    float over = *(float*)(EB + 0x18DCA70);
+    return over > 0 ? over * RAD : *(float*)(EB + 0x26B0818);
+}
+
+// One camera update (0x4CCA40): the camera writes its command (fov 0: it leaves the field of view to the game), then
+// 0x8F0300..0x8F036E as the game has it. Returns the field of view that is drawn, in degrees.
 static float view(u64 camera, float fov, float px) {
-    float pos[3] = {px, 2, 3}, fwd[3] = {0, 1, 0}, rad = fov * RAD, *slot = (float*)(EB + 0x18DCA70);
+    float pos[3] = {px, 2, 3}, fwd[3] = {0, 1, 0}, rad;
+    u64 r[16] = {0};
     g_director[2] = EB + camera;
+    if (g_before_cameras) g_before_cameras(r, NULL);
+    rad = fov == DEFAULT ? game_default() : fov * RAD;
     g_command[0] = 1;
-    g_command[1] = fov > 0 ? 0x80 : 0;
-    if (fov > 0) memcpy(g_command + 0x30, &rad, 4);
+    g_command[1] = fov ? 0x80 : 0;
+    if (fov) memcpy(g_command + 0x30, &rad, 4);
     memcpy(g_observer + 0x794, g_command + 0x30, 4);
     memcpy(g_observer + 0x768, pos, 12);
     memcpy(g_observer + 0x494, fwd, 12);
-    u64 r[16] = {0};
     r[3] = (u64)(uintptr_t)g_observer;
-    on_fov(r, NULL);
+    g_at_the_view(r, NULL);
     if (!(g_command[1] & 0x80) || memcmp((void*)(EB + 0x8F0308), k_jne, 2)) {
-        rad = *slot > 0 ? *slot * RAD : *(float*)(EB + 0x26B0818);  // 0x526FE0
+        rad = game_default();
         memcpy(g_command + 0x30, &rad, 4);
         memcpy(g_observer + 0x794, &rad, 4);
     }
@@ -80,6 +92,8 @@ int main(void) {
     *(u64*)(EB + 0x273C150) = (u64)(uintptr_t)g_director;
     *(u64*)(g_observer + 8) = (u64)(uintptr_t)g_command;
     float* slot = (float*)(EB + 0x18DCA70);
+    d1_mouse_install();
+    assert(d1_fov_available());
 
     // no field of view of the player's: nothing is touched, in play or in a film
     assert(is(view(FIRST_PERSON, GAME, 0), GAME) && is(view(FILM, 34, 50), 34) && !g_pokes && *slot == -1);
@@ -87,6 +101,17 @@ int main(void) {
     // play and aiming: the player's, and the scope keeps its zoom
     g_set.fov = 110;
     assert(is(view(FIRST_PERSON, GAME, 0), 110) && is(view(FIRST_PERSON, GAME / 2, 0), 55) && is(view(FIRST_PERSON, GAME, 0), 110));
+
+    // a Sparrow or a super begun in a scope: the player's from its first view on, a vehicle's own in proportion, the scope's again after
+    assert(is(view(FIRST_PERSON, GAME / 4, 0), 27.5f));
+    for (int i = 0; i < 20; i++) assert(is(view(FOLLOWING, DEFAULT, 0), 110));
+    assert(is(view(FOLLOWING, GAME / 2, 0), 55) && is(view(FOLLOWING, DEFAULT, 0), 110) && is(view(FIRST_PERSON, GAME / 4, 0), 27.5f));
+
+    // the player's number is the game's own: a zoom is still a zoom, however long it is held
+    g_set.fov = GAME;
+    for (int i = 0; i < 5; i++) assert(is(view(FIRST_PERSON, GAME / 2, 0), GAME / 2));
+    assert(is(view(FOLLOWING, DEFAULT, 0), GAME) && is(view(FIRST_PERSON, GAME, 0), GAME));
+    g_set.fov = 110;
 
     // a film: every shot and every zoom is the scene's, from the first view on, even when it starts out of a scope
     assert(is(view(FIRST_PERSON, GAME / 4, 0), 27.5f));
@@ -129,6 +154,6 @@ int main(void) {
     g_set.fov = 110;
     g_film_own = 0;
     assert(is(view(FILM, 35, 1), 50) && is(view(FIRST_PERSON, GAME, 1), 110));
-    puts("PASS: films keep their own field of view; play, aiming and the way back have the player's");
+    puts("PASS: films keep their own field of view; play, aiming, rides and the way back have the player's");
     return 0;
 }

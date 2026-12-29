@@ -47,7 +47,8 @@
 //   pitch spring    0x921F6F vmovss xmm3,[rbp-0x260]: neutralizes soft pitch-limit spring rate for
 //                   player 0 under KBM while preserving the engine's hard clamp (+-1.4922565).
 //   field of view   0x18DCA70: engine FOV override in degrees (-1: camera's own); 0x8F0300 / 0x8F0308.
-//                   A film keeps its scene's own (0x8E07E0): the override is out while the film camera has the view.
+//                   A film keeps its scene's own (0x8E07E0): the override is out while the film camera has the view, and
+//                   while the game asks any camera (0x8E3290), so that one without its own gets the game's, not our last.
 #define _GNU_SOURCE
 #include <math.h>
 #include <pthread.h>
@@ -1752,6 +1753,14 @@ static void film_over(u64 cam) {
     d1_log("[fov] the film is over: back to the player's %.0f degrees%s", g_set.fov, goes_on ? ", opening from the film's" : "");
 }
 
+// Before the game asks its cameras (0x8E3290; on_fov comes right after). One without a field of view of its own, a Sparrow's or a
+// super's (c_following_camera, 0x8EA56D), takes the default. While our override is in, that is our last number, zoom of a scope
+// included, and the ride kept it to its end. So the override is out while the game asks.
+static void on_cameras(u64* r, float* x) {
+    (void)r; (void)x;
+    if (g_jne_nopped) *(float*)(EB + 0x18DCA70) = -1;
+}
+
 static void on_fov(u64* r, float* x) {
     (void)x;
     float custom = g_set.fov;
@@ -1820,6 +1829,7 @@ void d1_mouse_install(void) {
     static const u8 s_recenter[12]= {0xC5, 0xF8, 0x57, 0xC0, 0xC5, 0xFA, 0x10, 0x8D, 0x80, 0xFD, 0xFF, 0xFF};
     static const u8 s_spring[8]   = {0xC5, 0xFA, 0x10, 0x9D, 0xA0, 0xFD, 0xFF, 0xFF};
     static const u8 s_fov[8]      = {0x49, 0x8B, 0x45, 0x08, 0xF6, 0x40, 0x01, 0x80};
+    static const u8 s_cameras[11] = {0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x20};
     static const u8 s_set_vis[12] = {0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54};
 
     const char* film_fov = getenv("D1_FILM_FOV");
@@ -1835,7 +1845,8 @@ void d1_mouse_install(void) {
                    memcmp((const void*)(EB + 0x98D150ull), s_set_vis, sizeof s_set_vis) == 0;
     g_cui_set_visible_fn = g_cui_vis_ok ? cui_set_visible_eboot : NULL;
     g_kbm_gp_ok = kg && gpl;
-    g_fov_ok = !memcmp((void*)(EB + 0x8F0308), k_jne, 2) && d1_detour(0x8F0300, s_fov, 8, on_fov);
+    g_fov_ok = !memcmp((void*)(EB + 0x8F0308), k_jne, 2) && d1_detour(0x8E3290, s_cameras, 11, on_cameras) &&
+               d1_detour(0x8F0300, s_fov, 8, on_fov);
     if (!d1_interp_enabled()) {
         int rates = d1_detour(0x91C7DC, s_look, 7, on_look_rates);
         g_installed = c && rates;
