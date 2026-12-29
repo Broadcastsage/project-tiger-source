@@ -175,8 +175,9 @@ async function replay(level, { wipeAt, filmAfter } = {}) {
           // A twist's progress update sends its active objective again: one token per objective step.
           const token = `obj:${name.replace(/^phase_prison_(main|treasure_room)\./, "").replace(/\._player_objective(_vip)?$/, "")}`;
           if (tokens.at(-1)?.token !== token) tokens.push({ at, token });
-        } else if (c.kind === "squad" && c.state.placedAt !== undefined) placed.push({ at, name, objective: c.state.objective, task: c.state.task });
-        else if (c.kind === "object" && c.state.present === true && (/\.o_twist_disarm_[a-z]$/.test(name) || /destroy[a-z_]*\._objects\[\d+\]$/.test(name))) {
+        } else if (c.kind === "squad" && c.state.placedAt !== undefined) {
+          if (c.state.bodies !== 0) placed.push({ at, name, objective: c.state.objective, task: c.state.task, placedAt: c.state.placedAt });
+        } else if (c.kind === "object" && c.state.present === true && (/\.o_twist_disarm_[a-z]$/.test(name) || /destroy[a-z_]*\._objects\[\d+\]$/.test(name))) {
           // The stand-in player: a twist's mine or object it is shown is disarmed or destroyed 10 s later, which the client
           // reports as the object no longer alive.
           standIn.push({ at: at + 10, bundle: c.item.bundle, type_index: c.item.typeIndex });
@@ -331,6 +332,21 @@ describe("the orders of Prison of Elders' squads", () => {
         const has = objective !== undefined && Number.isInteger(task) && task >= 0;
         assert.equal(has, !/cloud/.test(name), `${level.dest}: ${name} task ${task}`);
       }
+    }
+  });
+});
+
+describe("a squad that several rounds place", { skip: skipReplay }, () => {
+  // placedAt is the moment a squad's bodies last went up: place() on one that has them already leaves it, and the client brings nobody.
+  // Clouds and snipers apart: no wait asks for them, so the assist never says of one that it stood.
+  it("comes each time", async () => {
+    for (const level of LEVELS) {
+      const wanted = new Map(), came = new Map();
+      const all = expectedPlacements(SPECS.find((s) => s.dest === level.dest)).flat();
+      for (const name of all.filter((n) => !/cloud|sniper/.test(n))) wanted.set(name, (wanted.get(name) ?? 0) + 1);
+      for (const { name, placedAt } of (await replay(level)).placed) came.set(name, (came.get(name) ?? new Set()).add(placedAt));
+      const short = [...wanted].filter(([name, n]) => came.get(name)?.size !== n).map(([name, n]) => `${name}: ${came.get(name)?.size} of ${n}`);
+      assert.deepEqual(short, [], level.dest);
     }
   });
 });

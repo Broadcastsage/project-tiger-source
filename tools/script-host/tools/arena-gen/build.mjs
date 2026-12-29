@@ -67,6 +67,9 @@ function withOrders(helpers, objective, refs) {
   const orders = `# The task of a squad (ours, by its name): without one it stays in the room it is placed in.\ndef order_squad(sq):\n${body.map((l) => `    ${l}`).join("\n")}`;
   return helpers.replace(arm, `${arm}    order_squad(sq)\n`).replace(/^(def arm_squad\(sq\):\n(?: {4}.*\n)+)/m, `$1\n${orders}\n`);
 }
+// Several rounds place the same squads. place() alone asks for the bodies the squad already has, and the client counts the dead ones in:
+// nobody comes. Taken away first, it is a new squad to the client.
+const comesAgain = (helpers) => helpers.replace("def arm_squad(sq):\n", "$&    if sq.was_reported_alive() and sq.alive_count() == 0:\n        sq.remove()  # dead since an earlier round: place() alone brings nobody a second time\n");
 const base = (ref) => ref.replace(/\[\d+\]$/, "");
 const list = (refs) => `[${refs.join(", ")}]`;
 const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10));
@@ -289,7 +292,7 @@ def finish():
     if (kit) classes.set(className(dest), waitClass(dest));
     const ob = e.objective();
     const noTasks = !!ob && !Array.isArray(ob.tasks);
-    const helpers = withOrders(armedHelpers(ob, noTasks, kit), ob, [...used]);
+    const helpers = comesAgain(withOrders(armedHelpers(ob, noTasks, kit), ob, [...used]));
     const what = mine.map((r) => `round ${r.n} (${r.boss ? "boss" : r.twist ? `${r.twist} twist` : "no twist"})`).join(", ");
     const header = `${HDR.trim()}\n#\n# es\\${dest}\\${dest}\\${handle(fac)}.es\n#\n${comment(`The ${fac} encounter of ${spec.title} (level ${spec.level}), in the bundle ${hex(BUNDLE[fac])} (slice set 8; no name found for it): the rounds that use it are ${what}. The squads each wave places, the twist and the boss are the live captures' for this level (order and row identity; the offsets are ours, see the phase). Each squad's wait is the shared rule of carry.mjs (${dest}_squadwait.esu): a squad counts as fallen once the client reported it alive and its count held at 0 for 3 s; one the client never reports is carried on after 60 s, except a boss and the last fight of the level, which are never carried on. Not written: the hop-ons (ho_teleport_${fac}, ho_${fac}area), the performances (the machine cues of the bosses), the mines, the field doors and blocks, the warden's gift, the AI objectives and nav points of the vip twist, the squad groups and the firing areas. Ours: the exit teleports (teleport_2..5) are made when a round is cleared, as the capture shows them touched then; the door is opened a few seconds before the cue.`)}\n`;
     bundleText.set(fac, `${header}\n@activity_bundle(${hex(BUNDLE[fac])})\n${e.emitDecls([...instances, ...(kit ? [kit.decls] : [])])}\n\n${helpers}\n\n${body}\n`);

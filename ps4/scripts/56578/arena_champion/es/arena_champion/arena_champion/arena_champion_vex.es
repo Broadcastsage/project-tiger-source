@@ -53,6 +53,8 @@ arena_champion_squadwait cw_12
 arena_champion_squadwait cw_13
 
 def arm_squad(sq):
+    if sq.was_reported_alive() and sq.alive_count() == 0:
+        sq.remove()  # dead since an earlier round: place() alone brings nobody a second time
     sq.set_objective(main_objective)
     main_objective.add_squad(sq)
     order_squad(sq)

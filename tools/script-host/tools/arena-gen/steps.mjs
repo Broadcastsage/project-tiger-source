@@ -90,7 +90,7 @@ function factionBossKill(src) {
 
 // A squad the script arms joins its objective (the objective's slot goes active).
 function factionArm(src) {
-  return src.replace("def arm_squad(sq):\n    sq.set_objective(main_objective)\n", "def arm_squad(sq):\n    sq.set_objective(main_objective)\n    main_objective.add_squad(sq)\n");
+  return src.replace(/^def arm_squad\(sq\):\n(?: {4}.*\n)*? {4}sq\.set_objective\(main_objective\)\n/m, "$&    main_objective.add_squad(sq)\n");
 }
 
 // The vip twist's thread: the VIP placed with the twist, then sent on by the twist itself.
