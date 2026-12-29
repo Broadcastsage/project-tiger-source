@@ -119,7 +119,7 @@ obj_ascend_mountain.finish()`,
       name: "phase_mountain_top",
       region: "peak",
       short: "clear the top, kill the worshippers, kill Sepiks",
-      comment: `the top. Four objectives in the order of their names (ours): obj_mountain_clear (no trigger of its own; done once the stealth intro squads and the mid squads are dead), obj_sepiks_investigate (a volume with its own trigger; done when it has fired, inferred; in game this wait would stall if the trigger never fires), obj_kill_worshippers (done once the reinforcement, dropship and top squads and the worshippers of the other bundle (${SET}) are dead) and obj_sepiks_kill (done once Sepiks's squad is dead). The three AI objectives of the phase (the top, the reinforcements and the mid) are not written. The phase's nine triggers are declared and not waited on.`,
+      comment: `the top. Four objectives in the order of their names (ours): obj_mountain_clear (no trigger of its own; done once the stealth intro squads and the mid squads are dead), obj_sepiks_investigate (a volume with its own trigger; done when it has fired, inferred; in game this wait would stall if the trigger never fires), obj_kill_worshippers (done once the reinforcement, dropship and top squads and the worshippers of the other bundle (${SET}) are dead) and obj_sepiks_kill (done once the party is at the way into the boss's arena, pt_top_070_10, or after 60 s: ours). Footage of the original (one run) has Sepiks over the temple as obj_kill_worshippers comes up and gone before the place is clear; obj_sepiks_kill comes up after that and its marker (nav_sepiks) stands in the arena. The three AI objectives of the phase (the top, the reinforcements and the mid) are not written. The phase's other eight triggers are declared and not waited on.`,
       objectives: ["obj_mountain_clear", "obj_sepiks_investigate", "obj_kill_worshippers", "obj_sepiks_kill"],
       decls: sq(
         "sq_intro_stealth", "sq_intro_stealth_1", "sq_intro_stealth_2", "sq_intro_stealth_3", "sq_intro_stealth_4", "sq_intro_stealth_5", "sq_reinforce_intro", "sq_reinforce_intro_2",
@@ -141,19 +141,22 @@ place_group(${G("sq_reinforce_intro", "sq_reinforce_intro_2")})
 place_group(${G("sq_dropship_top_1", "sq_dropship_top_2", "sq_dropship_top_3", "sq_dropship_top_4")})
 place_group(${G("sq_mountain_top_1", "sq_mountain_top_2")})
 ${SET}.begin_worshippers()
+${SET}.begin_sepiks()
 sleep_until(group_dead(${G(...WORSHIP)}))
 sleep_until(${SET}.worshippers_cleared())
+${SET}.send_sepiks_off()
+sleep_until(${SET}.sepiks_cleared())
 obj_kill_worshippers.finish()
 obj_sepiks_kill.announce()
-${SET}.begin_sepiks()
-sleep_until(${SET}.sepiks_cleared())
+pt_top_070_10.reset()
+sleep_until_timeout(pt_top_070_10.is_triggered(), 60)  # ours: the walk took about 10 s in footage; he comes to the arena all the same
 obj_sepiks_kill.finish()`,
     },
     {
       name: "phase_boss_fight",
       region: "peak",
       short: "the boss fight",
-      comment: `the boss fight. One objective, obj_kill_sepiks (no trigger of its own), done once the last Sepiks squad is dead (ours: inferred from the names). The boss dropships and the four pairs of reinforcement squads of the other bundle (${SET}) are placed in the order of their names, each group once the one before is dead (ours), as it starts. The phase's boss-fight trigger, its volumes and its upper-ground monitor are not written (the trigger is declared).`,
+      comment: `the boss fight. One objective, obj_kill_sepiks (no trigger of its own), done once the last Sepiks squad is dead. In footage of the original (one run) he is in the arena as the party comes, his Fallen come while he fights, and his death ends the mission. The boss dropships and the four pairs of reinforcement squads of the other bundle (${SET}) come in the order of their names as his health falls (the marks are ours). The phase's boss-fight trigger, its volumes and its upper-ground monitor are not written (the trigger is declared).`,
       objectives: ["obj_kill_sepiks"],
       trigs: ["pt_boss_fight"],
       encs: [SET],
@@ -179,12 +182,18 @@ sleep_until(bookend_cine_230_cav.done())`,
     {
       bundle: SET,
       id: 0x85519f31,
-      header: `The other squads: the bundle 0x85519f31 (served in every slice set of the world; no name found for it). Written: the 27 squads of it (the dropships, the Sepiks and worshipper squads, the boss dropships and reinforcement squads and the two gondola squads) and the climb and the Sepiks intro triggers (pt_climb_dropship, pt_sepiks_intro_front and pt_sepiks_intro_side), declared, the tram (o_gondola) and its device row (d_gondola). Which phase each belongs to is inferred from the names (ours). Not written: the siva clouds, the gondola shoot and boss door objects, the stim and signal objects, the iron tower gate and the two objectives: nothing says what places them.`,
+      header: `The other squads: the bundle 0x85519f31 (served in every slice set of the world; no name found for it). Written: the 27 squads of it (the dropships, the Sepiks and worshipper squads, the boss dropships and reinforcement squads and the two gondola squads) and the climb and the Sepiks intro triggers (pt_climb_dropship, pt_sepiks_intro_front and pt_sepiks_intro_side), declared, the tram (o_gondola) and its device row (d_gondola), and Sepiks's two sets of places (ps_boss_teleport00 and ps_final_boss_teleport00). The first set's places 0 to 2 are around the temple, 3 and 4 in the arena; the second's 0 to 3 are in the arena and 4 is far above it, while sq_sepiks_final's own spawn is about 50 m above the temple: so he leaves the temple for the arena, and the last Sepiks has to be sent there. The order that sends him is the Templar's (venus_raid_1). Which phase each belongs to is inferred from the names (ours). Not written: the siva clouds, the gondola shoot and boss door objects, the stim and signal objects, the iron tower gate and the two objectives: nothing says what places them.`,
       body(e) {
         e.obj("o_gondola");
         e.decl("device", "d_gondola");
         e.trig("pt_climb_dropship", "pt_sepiks_intro_front", "pt_sepiks_intro_side");
         e.bools.push("worshippers_done = false", "sepiks_done = false", "boss_done = false");
+        e.member("sq_sepiks__sepiks");
+        e.member("sq_sepiks_final__sepiks");
+        e.decl("action_point", "ps_boss_teleport00");
+        e.decl("action_point", "ps_final_boss_teleport00");
+        e.bools.push("top_clear = false");
+        const calls = [["sq_boss_reinforce_1", "sq_boss_reinforce_1b"], ["sq_boss_reinforce_2", "sq_boss_reinforce_2b"], ["sq_boss_reinforce_3", "sq_boss_reinforce_3b"], ["sq_boss_reinforce_4", "sq_boss_reinforce_4b"]];
         const st = (list) => list.map((s) => `    ${e.P(...s)}\n    sleep_until(${e.D(...s)})`).join("\n");
         return `def place_gondola():
     o_gondola.create()
@@ -219,9 +228,25 @@ def worshippers_cleared():
 def begin_sepiks():
     sc_sepiks.wake()
 
+command_script cs_sepiks_to(place):
+    point_targeted_ability("teleport", "command_script", ps_boss_teleport00, place)
+
+command_script cs_final_to(place):
+    point_targeted_ability("teleport", "command_script", ps_final_boss_teleport00, place)
+
+# He stands over the temple while his Fallen fight, and is off to the arena at half his health (footage of the original: his bar is at
+# half there and in the arena; one run) or once they are dead, whichever is first (ours).
 script sc_sepiks():
-${st([["sq_sepiks"]])}
+    ${e.P("sq_sepiks")}
+    sleep_until(top_clear or sq_sepiks.was_reported_alive() and sq_sepiks__sepiks.get_health_fraction() <= 0.5)
+    if sq_sepiks.alive_count() > 0:
+        sq_sepiks__sepiks.execute(cs_sepiks_to(3))
+        sleep(3)  # open value: ours
+        sq_sepiks.remove()
     sepiks_done = true
+
+def send_sepiks_off():
+    top_clear = true
 
 def sepiks_cleared():
     return sepiks_done
@@ -230,10 +255,28 @@ def begin_boss():
     sc_boss.wake()
 
 script sc_boss():
-${st([["sq_boss_dropship_1", "sq_boss_dropship_2", "sq_boss_dropship_3", "sq_boss_dropship_4"], ["sq_boss_reinforce_1", "sq_boss_reinforce_1b"], ["sq_boss_reinforce_2", "sq_boss_reinforce_2b"], ["sq_boss_reinforce_3", "sq_boss_reinforce_3b"], ["sq_boss_reinforce_4", "sq_boss_reinforce_4b"]])}
     ${e.P("sq_worshippers_final", "sq_sepiks_final")}
+    sc_boss_places.wake()
+    sc_boss_calls.wake()
     sleep_until(${e.D("sq_sepiks_final")})  # Sepiks alone ends it, whoever else still stands
     boss_done = true
+
+# He goes from place to place in the arena, which footage of the original shows; the seconds are ours. Place 4 is far above it: left out.
+script sc_boss_places():
+    sleep_until_timeout(sq_sepiks_final.was_reported_alive(), 10)
+    while not boss_done:
+        for place in [0, 1, 2, 3]:
+            if not boss_done:
+                sq_sepiks_final__sepiks.execute(cs_final_to(place))
+                sleep(15)
+
+# His Fallen come while he stands, as his health falls (the marks are ours); nothing waits on them.
+script sc_boss_calls():
+    ${e.P("sq_boss_dropship_1", "sq_boss_dropship_2", "sq_boss_dropship_3", "sq_boss_dropship_4")}
+    sleep_until(boss_done or sq_sepiks_final.was_reported_alive())
+${calls.map((list, i) => `    sleep_until(boss_done or sq_sepiks_final__sepiks.get_health_fraction() <= ${(0.8 - i * 0.2).toFixed(1)})
+    if not boss_done and sq_sepiks_final__sepiks.get_health_fraction() > 0:
+        ${e.P(...list)}`).join("\n")}
 
 def boss_cleared():
     return boss_done`;

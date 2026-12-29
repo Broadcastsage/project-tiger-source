@@ -119,6 +119,7 @@ const STRIKES = [
       "phase_boss_fight.obj_kill_sepiks",
     ],
     encounters: { bundle_85519f31: 0x85519f31 },
+    byHealth: /^sq_boss_reinforce_/,
     devices: 1,  // the tram's device row is ordered once (#1291)
     regions: { peak: [8,9,10] },
     minMembers: 10,
@@ -302,8 +303,8 @@ function declaredMembersProblems(bs, scripts, activity, content, phaseBundle, ba
         if (type === "activity_flag") continue;
         // a listener is the script's own; a scan gives it its ghost link by bundle and name (src/ghost_scans.mjs)
         if (type === "interactable_incident_listener") continue;
-        // an order sheet is the script's own (strike-gen/ships.mjs)
-        if (type === "c_command_script") continue;
+        // an order sheet is the script's own (strike-gen/ships.mjs), and so are the orders written in it
+        if (/^(c_)?command_script$/.test(type)) continue;
         const want = NATIVE_ROW_TYPE[type] ? types[NATIVE_ROW_TYPE[type]] : undefined;
         if (want === undefined) {
           problems.push(`${where}: ${name} has the type ${type}, which has no row type`);

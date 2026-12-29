@@ -7,15 +7,20 @@
 # for it). Written: the 27 squads of it (the dropships, the Sepiks and worshipper squads, the boss
 # dropships and reinforcement squads and the two gondola squads) and the climb and the Sepiks
 # intro triggers (pt_climb_dropship, pt_sepiks_intro_front and pt_sepiks_intro_side), declared,
-# the tram (o_gondola) and its device row (d_gondola). Which phase each belongs to is inferred
-# from the names (ours). Not written: the siva clouds, the gondola shoot and boss door objects,
-# the stim and signal objects, the iron tower gate and the two objectives: nothing says what
-# places them.
+# the tram (o_gondola) and its device row (d_gondola), and Sepiks's two sets of places
+# (ps_boss_teleport00 and ps_final_boss_teleport00). The first set's places 0 to 2 are around the
+# temple, 3 and 4 in the arena; the second's 0 to 3 are in the arena and 4 is far above it, while
+# sq_sepiks_final's own spawn is about 50 m above the temple: so he leaves the temple for the
+# arena, and the last Sepiks has to be sent there. The order that sends him is the Templar's
+# (venus_raid_1). Which phase each belongs to is inferred from the names (ours). Not written: the
+# siva clouds, the gondola shoot and boss door objects, the stim and signal objects, the iron
+# tower gate and the two objectives: nothing says what places them.
 
 @activity_bundle(0x85519f31)
 bool worshippers_done = false
 bool sepiks_done = false
 bool boss_done = false
+bool top_clear = false
 object o_gondola
 device d_gondola
 trigger_volume tv_climb_dropship
@@ -24,6 +29,10 @@ trigger_volume tv_sepiks_intro_front
 player_trigger pt_sepiks_intro_front bind(tv_sepiks_intro_front)
 trigger_volume tv_sepiks_intro_side
 player_trigger pt_sepiks_intro_side bind(tv_sepiks_intro_side)
+squad_member sq_sepiks__sepiks
+squad_member sq_sepiks_final__sepiks
+action_point ps_boss_teleport00
+action_point ps_final_boss_teleport00
 squad sq_gondola_1
 squad sq_gondola_2
 squad sq_dropship_gondola_destroy
@@ -37,6 +46,8 @@ squad sq_dropship_5
 squad sq_worshippers
 squad sq_worshippers_reinforce
 squad sq_sepiks
+squad sq_worshippers_final
+squad sq_sepiks_final
 squad sq_boss_dropship_1
 squad sq_boss_dropship_2
 squad sq_boss_dropship_3
@@ -49,8 +60,6 @@ squad sq_boss_reinforce_3
 squad sq_boss_reinforce_3b
 squad sq_boss_reinforce_4
 squad sq_boss_reinforce_4b
-squad sq_worshippers_final
-squad sq_sepiks_final
 squad_member sq_dropship_1__pilot
 squad_member sq_dropship_2__pilot
 squad_member sq_dropship_3__pilot
@@ -78,19 +87,6 @@ mission_pug_squadwait cw_5
 mission_pug_squadwait cw_6
 mission_pug_squadwait cw_7
 mission_pug_squadwait cw_8
-mission_pug_squadwait cw_9
-mission_pug_squadwait cw_10
-mission_pug_squadwait cw_11
-mission_pug_squadwait cw_12
-mission_pug_squadwait cw_13
-mission_pug_squadwait cw_14
-mission_pug_squadwait cw_15
-mission_pug_squadwait cw_16
-mission_pug_squadwait cw_17
-mission_pug_squadwait cw_18
-mission_pug_squadwait cw_19
-mission_pug_squadwait cw_20
-mission_pug_squadwait cw_21
 
 # The wait on a squad (ours, see mission_pug_squadwait.esu): a squad named in a squads_dead() list has a wait instance; any other squad keeps the plain count.
 def carry_mark(sq):
@@ -110,34 +106,8 @@ def carry_mark(sq):
         cw_6.mark()
     if sq == sq_worshippers_reinforce:
         cw_7.mark()
-    if sq == sq_sepiks:
-        cw_8.mark()
-    if sq == sq_boss_dropship_1:
-        cw_9.mark()
-    if sq == sq_boss_dropship_2:
-        cw_10.mark()
-    if sq == sq_boss_dropship_3:
-        cw_11.mark()
-    if sq == sq_boss_dropship_4:
-        cw_12.mark()
-    if sq == sq_boss_reinforce_1:
-        cw_13.mark()
-    if sq == sq_boss_reinforce_1b:
-        cw_14.mark()
-    if sq == sq_boss_reinforce_2:
-        cw_15.mark()
-    if sq == sq_boss_reinforce_2b:
-        cw_16.mark()
-    if sq == sq_boss_reinforce_3:
-        cw_17.mark()
-    if sq == sq_boss_reinforce_3b:
-        cw_18.mark()
-    if sq == sq_boss_reinforce_4:
-        cw_19.mark()
-    if sq == sq_boss_reinforce_4b:
-        cw_20.mark()
     if sq == sq_sepiks_final:
-        cw_21.mark()
+        cw_8.mark()
     pass
 
 def squad_gone(sq):
@@ -157,34 +127,8 @@ def squad_gone(sq):
         return cw_6.gone(sq_worshippers, "sq_worshippers", false, "")
     if sq == sq_worshippers_reinforce:
         return cw_7.gone(sq_worshippers_reinforce, "sq_worshippers_reinforce", false, "")
-    if sq == sq_sepiks:
-        return cw_8.gone(sq_sepiks, "sq_sepiks", false, "")
-    if sq == sq_boss_dropship_1:
-        return cw_9.skip("sq_boss_dropship_1")
-    if sq == sq_boss_dropship_2:
-        return cw_10.skip("sq_boss_dropship_2")
-    if sq == sq_boss_dropship_3:
-        return cw_11.skip("sq_boss_dropship_3")
-    if sq == sq_boss_dropship_4:
-        return cw_12.skip("sq_boss_dropship_4")
-    if sq == sq_boss_reinforce_1:
-        return cw_13.gone(sq_boss_reinforce_1, "sq_boss_reinforce_1", false, "")
-    if sq == sq_boss_reinforce_1b:
-        return cw_14.gone(sq_boss_reinforce_1b, "sq_boss_reinforce_1b", false, "")
-    if sq == sq_boss_reinforce_2:
-        return cw_15.gone(sq_boss_reinforce_2, "sq_boss_reinforce_2", false, "")
-    if sq == sq_boss_reinforce_2b:
-        return cw_16.gone(sq_boss_reinforce_2b, "sq_boss_reinforce_2b", false, "")
-    if sq == sq_boss_reinforce_3:
-        return cw_17.gone(sq_boss_reinforce_3, "sq_boss_reinforce_3", false, "")
-    if sq == sq_boss_reinforce_3b:
-        return cw_18.gone(sq_boss_reinforce_3b, "sq_boss_reinforce_3b", false, "")
-    if sq == sq_boss_reinforce_4:
-        return cw_19.gone(sq_boss_reinforce_4, "sq_boss_reinforce_4", true, "in the last fight of this world, before its end")
-    if sq == sq_boss_reinforce_4b:
-        return cw_20.gone(sq_boss_reinforce_4b, "sq_boss_reinforce_4b", true, "in the last fight of this world, before its end")
     if sq == sq_sepiks_final:
-        return cw_21.gone(sq_sepiks_final, "sq_sepiks_final", true, "in the last fight of this world, before its end")
+        return cw_8.gone(sq_sepiks_final, "sq_sepiks_final", true, "in the last fight of this world, before its end")
     return sq.alive_count() == 0
 
 @startup()
@@ -196,66 +140,27 @@ script carry_clock():
         held = cw_0.observe(sq_worshippers_intro, "sq_worshippers_intro", false, "") or held
         held = cw_6.observe(sq_worshippers, "sq_worshippers", false, "") or held
         held = cw_7.observe(sq_worshippers_reinforce, "sq_worshippers_reinforce", false, "") or held
-        held = cw_8.observe(sq_sepiks, "sq_sepiks", false, "") or held
-        held = cw_13.observe(sq_boss_reinforce_1, "sq_boss_reinforce_1", false, "") or held
-        held = cw_14.observe(sq_boss_reinforce_1b, "sq_boss_reinforce_1b", false, "") or held
-        held = cw_15.observe(sq_boss_reinforce_2, "sq_boss_reinforce_2", false, "") or held
-        held = cw_16.observe(sq_boss_reinforce_2b, "sq_boss_reinforce_2b", false, "") or held
-        held = cw_17.observe(sq_boss_reinforce_3, "sq_boss_reinforce_3", false, "") or held
-        held = cw_18.observe(sq_boss_reinforce_3b, "sq_boss_reinforce_3b", false, "") or held
-        held = cw_19.observe(sq_boss_reinforce_4, "sq_boss_reinforce_4", true, "in the last fight of this world, before its end") or held
-        held = cw_20.observe(sq_boss_reinforce_4b, "sq_boss_reinforce_4b", true, "in the last fight of this world, before its end") or held
-        held = cw_21.observe(sq_sepiks_final, "sq_sepiks_final", true, "in the last fight of this world, before its end") or held
+        held = cw_8.observe(sq_sepiks_final, "sq_sepiks_final", true, "in the last fight of this world, before its end") or held
         if held:
             n = n + 1
             if n >= 60:
                 n = 0
                 print("mission_pug: no squad report from the game yet in this world: waits hold")
-        if cw_0.pending() or cw_6.pending() or cw_7.pending() or cw_8.pending() or cw_13.pending() or cw_14.pending() or cw_15.pending() or cw_16.pending() or cw_17.pending() or cw_18.pending() or cw_19.pending() or cw_20.pending():
-            if idle_after([sq_worshippers_intro, sq_worshippers, sq_worshippers_reinforce, sq_sepiks, sq_boss_reinforce_1, sq_boss_reinforce_1b, sq_boss_reinforce_2, sq_boss_reinforce_2b, sq_boss_reinforce_3, sq_boss_reinforce_3b, sq_boss_reinforce_4, sq_boss_reinforce_4b, sq_sepiks_final], []) > 0:
+        if cw_0.pending() or cw_6.pending() or cw_7.pending():
+            if idle_after([sq_worshippers_intro, sq_worshippers, sq_worshippers_reinforce, sq_sepiks_final], []) > 0:
                 cw_0.give_up("sq_worshippers_intro", sq_worshippers_intro, true)
                 cw_6.give_up("sq_worshippers", sq_worshippers, false)
                 cw_7.give_up("sq_worshippers_reinforce", sq_worshippers_reinforce, true)
-                cw_8.give_up("sq_sepiks", sq_sepiks, true)
-                cw_13.give_up("sq_boss_reinforce_1", sq_boss_reinforce_1, true)
-                cw_14.give_up("sq_boss_reinforce_1b", sq_boss_reinforce_1b, true)
-                cw_15.give_up("sq_boss_reinforce_2", sq_boss_reinforce_2, false)
-                cw_16.give_up("sq_boss_reinforce_2b", sq_boss_reinforce_2b, true)
-                cw_17.give_up("sq_boss_reinforce_3", sq_boss_reinforce_3, false)
-                cw_18.give_up("sq_boss_reinforce_3b", sq_boss_reinforce_3b, true)
-                cw_19.give_up("sq_boss_reinforce_4", sq_boss_reinforce_4, false)
-                cw_20.give_up("sq_boss_reinforce_4b", sq_boss_reinforce_4b, true)
-            elif (cw_0.met(sq_worshippers_intro) or cw_6.met(sq_worshippers) or cw_7.met(sq_worshippers_reinforce) or cw_8.met(sq_sepiks) or cw_13.met(sq_boss_reinforce_1) or cw_14.met(sq_boss_reinforce_1b) or cw_15.met(sq_boss_reinforce_2) or cw_16.met(sq_boss_reinforce_2b) or cw_17.met(sq_boss_reinforce_3) or cw_18.met(sq_boss_reinforce_3b) or cw_19.met(sq_boss_reinforce_4) or cw_20.met(sq_boss_reinforce_4b)) and fight_quiet([sq_worshippers_intro, sq_worshippers, sq_worshippers_reinforce, sq_sepiks, sq_boss_reinforce_1, sq_boss_reinforce_1b, sq_boss_reinforce_2, sq_boss_reinforce_2b, sq_boss_reinforce_3, sq_boss_reinforce_3b, sq_boss_reinforce_4, sq_boss_reinforce_4b, sq_sepiks_final]):
+            elif (cw_0.met(sq_worshippers_intro) or cw_6.met(sq_worshippers) or cw_7.met(sq_worshippers_reinforce)) and fight_quiet([sq_worshippers_intro, sq_worshippers, sq_worshippers_reinforce, sq_sepiks_final]):
                 cw_0.leave_out("sq_worshippers_intro", sq_worshippers_intro)
                 cw_6.leave_out("sq_worshippers", sq_worshippers)
                 cw_7.leave_out("sq_worshippers_reinforce", sq_worshippers_reinforce)
-                cw_8.leave_out("sq_sepiks", sq_sepiks)
-                cw_13.leave_out("sq_boss_reinforce_1", sq_boss_reinforce_1)
-                cw_14.leave_out("sq_boss_reinforce_1b", sq_boss_reinforce_1b)
-                cw_15.leave_out("sq_boss_reinforce_2", sq_boss_reinforce_2)
-                cw_16.leave_out("sq_boss_reinforce_2b", sq_boss_reinforce_2b)
-                cw_17.leave_out("sq_boss_reinforce_3", sq_boss_reinforce_3)
-                cw_18.leave_out("sq_boss_reinforce_3b", sq_boss_reinforce_3b)
-                cw_19.leave_out("sq_boss_reinforce_4", sq_boss_reinforce_4)
-                cw_20.leave_out("sq_boss_reinforce_4b", sq_boss_reinforce_4b)
 
 # Ours: a squad of one member, reported alive and still up, is never released by idle time
 def lone(sq):
     if sq == sq_worshippers_intro:
         return sq.was_reported_alive() and sq.alive_count() > 0
     if sq == sq_worshippers_reinforce:
-        return sq.was_reported_alive() and sq.alive_count() > 0
-    if sq == sq_sepiks:
-        return sq.was_reported_alive() and sq.alive_count() > 0
-    if sq == sq_boss_reinforce_1:
-        return sq.was_reported_alive() and sq.alive_count() > 0
-    if sq == sq_boss_reinforce_1b:
-        return sq.was_reported_alive() and sq.alive_count() > 0
-    if sq == sq_boss_reinforce_2b:
-        return sq.was_reported_alive() and sq.alive_count() > 0
-    if sq == sq_boss_reinforce_3b:
-        return sq.was_reported_alive() and sq.alive_count() > 0
-    if sq == sq_boss_reinforce_4b:
         return sq.was_reported_alive() and sq.alive_count() > 0
     if sq == sq_sepiks_final:
         return sq.was_reported_alive() and sq.alive_count() > 0
@@ -280,26 +185,8 @@ def squad_still(sq):
         return cw_6.still_for()
     if sq == sq_worshippers_reinforce:
         return cw_7.still_for()
-    if sq == sq_sepiks:
-        return cw_8.still_for()
-    if sq == sq_boss_reinforce_1:
-        return cw_13.still_for()
-    if sq == sq_boss_reinforce_1b:
-        return cw_14.still_for()
-    if sq == sq_boss_reinforce_2:
-        return cw_15.still_for()
-    if sq == sq_boss_reinforce_2b:
-        return cw_16.still_for()
-    if sq == sq_boss_reinforce_3:
-        return cw_17.still_for()
-    if sq == sq_boss_reinforce_3b:
-        return cw_18.still_for()
-    if sq == sq_boss_reinforce_4:
-        return cw_19.still_for()
-    if sq == sq_boss_reinforce_4b:
-        return cw_20.still_for()
     if sq == sq_sepiks_final:
-        return cw_21.still_for()
+        return cw_8.still_for()
     return -1
 
 # the seconds without a change after which this fight counts as idle, once it has had them; 0 before
@@ -426,10 +313,25 @@ def worshippers_cleared():
 def begin_sepiks():
     sc_sepiks.wake()
 
+command_script cs_sepiks_to(place):
+    point_targeted_ability("teleport", "command_script", ps_boss_teleport00, place)
+
+command_script cs_final_to(place):
+    point_targeted_ability("teleport", "command_script", ps_final_boss_teleport00, place)
+
+# He stands over the temple while his Fallen fight, and is off to the arena at half his health (footage of the original: his bar is at
+# half there and in the arena; one run) or once they are dead, whichever is first (ours).
 script sc_sepiks():
     place_squads([sq_sepiks], [])
-    sleep_until(squads_dead([sq_sepiks], []))
+    sleep_until(top_clear or sq_sepiks.was_reported_alive() and sq_sepiks__sepiks.get_health_fraction() <= 0.5)
+    if sq_sepiks.alive_count() > 0:
+        sq_sepiks__sepiks.execute(cs_sepiks_to(3))
+        sleep(3)  # open value: ours
+        sq_sepiks.remove()
     sepiks_done = true
+
+def send_sepiks_off():
+    top_clear = true
 
 def sepiks_cleared():
     return sepiks_done
@@ -438,22 +340,40 @@ def begin_boss():
     sc_boss.wake()
 
 script sc_boss():
+    place_squads([sq_worshippers_final, sq_sepiks_final], [])
+    sc_boss_places.wake()
+    sc_boss_calls.wake()
+    sleep_until(squads_dead([sq_sepiks_final], []))  # Sepiks alone ends it, whoever else still stands
+    boss_done = true
+
+# He goes from place to place in the arena, which footage of the original shows; the seconds are ours. Place 4 is far above it: left out.
+script sc_boss_places():
+    sleep_until_timeout(sq_sepiks_final.was_reported_alive(), 10)
+    while not boss_done:
+        for place in [0, 1, 2, 3]:
+            if not boss_done:
+                sq_sepiks_final__sepiks.execute(cs_final_to(place))
+                sleep(15)
+
+# His Fallen come while he stands, as his health falls (the marks are ours); nothing waits on them.
+script sc_boss_calls():
     sc_fly_sq_boss_dropship_1.wake()
     sc_fly_sq_boss_dropship_2.wake()
     sc_fly_sq_boss_dropship_3.wake()
     sc_fly_sq_boss_dropship_4.wake()
-    sleep_until(squads_dead([sq_boss_dropship_1, sq_boss_dropship_2, sq_boss_dropship_3, sq_boss_dropship_4], []))
-    place_squads([sq_boss_reinforce_1, sq_boss_reinforce_1b], [])
-    sleep_until(squads_dead([sq_boss_reinforce_1, sq_boss_reinforce_1b], []))
-    place_squads([sq_boss_reinforce_2, sq_boss_reinforce_2b], [])
-    sleep_until(squads_dead([sq_boss_reinforce_2, sq_boss_reinforce_2b], []))
-    place_squads([sq_boss_reinforce_3, sq_boss_reinforce_3b], [])
-    sleep_until(squads_dead([sq_boss_reinforce_3, sq_boss_reinforce_3b], []))
-    place_squads([sq_boss_reinforce_4, sq_boss_reinforce_4b], [])
-    sleep_until(squads_dead([sq_boss_reinforce_4, sq_boss_reinforce_4b], []))
-    place_squads([sq_worshippers_final, sq_sepiks_final], [])
-    sleep_until(squads_dead([sq_sepiks_final], []))  # Sepiks alone ends it, whoever else still stands
-    boss_done = true
+    sleep_until(boss_done or sq_sepiks_final.was_reported_alive())
+    sleep_until(boss_done or sq_sepiks_final__sepiks.get_health_fraction() <= 0.8)
+    if not boss_done and sq_sepiks_final__sepiks.get_health_fraction() > 0:
+        place_squads([sq_boss_reinforce_1, sq_boss_reinforce_1b], [])
+    sleep_until(boss_done or sq_sepiks_final__sepiks.get_health_fraction() <= 0.6)
+    if not boss_done and sq_sepiks_final__sepiks.get_health_fraction() > 0:
+        place_squads([sq_boss_reinforce_2, sq_boss_reinforce_2b], [])
+    sleep_until(boss_done or sq_sepiks_final__sepiks.get_health_fraction() <= 0.4)
+    if not boss_done and sq_sepiks_final__sepiks.get_health_fraction() > 0:
+        place_squads([sq_boss_reinforce_3, sq_boss_reinforce_3b], [])
+    sleep_until(boss_done or sq_sepiks_final__sepiks.get_health_fraction() <= 0.2)
+    if not boss_done and sq_sepiks_final__sepiks.get_health_fraction() > 0:
+        place_squads([sq_boss_reinforce_4, sq_boss_reinforce_4b], [])
 
 def boss_cleared():
     return boss_done

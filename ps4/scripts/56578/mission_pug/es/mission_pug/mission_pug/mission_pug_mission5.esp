@@ -8,9 +8,12 @@
 # are dead), obj_sepiks_investigate (a volume with its own trigger; done when it has fired,
 # inferred; in game this wait would stall if the trigger never fires), obj_kill_worshippers (done
 # once the reinforcement, dropship and top squads and the worshippers of the other bundle
-# (bundle_85519f31) are dead) and obj_sepiks_kill (done once Sepiks's squad is dead). The three AI
-# objectives of the phase (the top, the reinforcements and the mid) are not written. The phase's
-# nine triggers are declared and not waited on.
+# (bundle_85519f31) are dead) and obj_sepiks_kill (done once the party is at the way into the
+# boss's arena, pt_top_070_10, or after 60 s: ours). Footage of the original (one run) has Sepiks
+# over the temple as obj_kill_worshippers comes up and gone before the place is clear;
+# obj_sepiks_kill comes up after that and its marker (nav_sepiks) stands in the arena. The three
+# AI objectives of the phase (the top, the reinforcements and the mid) are not written. The
+# phase's other eight triggers are declared and not waited on.
 
 mission_pug_objective obj_mountain_clear
 mission_pug_goto_nav obj_sepiks_investigate
@@ -383,12 +386,15 @@ script main():
     place_group([sq_dropship_top_1, sq_dropship_top_2, sq_dropship_top_3, sq_dropship_top_4])
     place_group([sq_mountain_top_1, sq_mountain_top_2])
     bundle_85519f31.begin_worshippers()
+    bundle_85519f31.begin_sepiks()
     sleep_until(group_dead([sq_reinforce_intro, sq_reinforce_intro_2, sq_dropship_top_1, sq_dropship_top_2, sq_dropship_top_3, sq_dropship_top_4, sq_mountain_top_1, sq_mountain_top_2]))
     sleep_until(bundle_85519f31.worshippers_cleared())
+    bundle_85519f31.send_sepiks_off()
+    sleep_until(bundle_85519f31.sepiks_cleared())
     obj_kill_worshippers.finish()
     obj_sepiks_kill.announce()
     obj_sepiks_kill._player_objective.nav_point_activate(nav_sepiks)  # waypoint: by analogy (ours)
-    bundle_85519f31.begin_sepiks()
-    sleep_until(bundle_85519f31.sepiks_cleared())
+    pt_top_070_10.reset()
+    sleep_until_timeout(pt_top_070_10.is_triggered(), 60)  # ours: the walk took about 10 s in footage; he comes to the arena all the same
     obj_sepiks_kill._player_objective.nav_point_clear()  # waypoint: by analogy (ours)
     obj_sepiks_kill.finish()

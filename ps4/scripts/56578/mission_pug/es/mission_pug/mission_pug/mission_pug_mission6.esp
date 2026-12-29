@@ -4,11 +4,12 @@
 # es\mission_pug\mission_pug\mission_pug_mission6.esp
 #
 # Phase 6, phase_boss_fight: the boss fight. One objective, obj_kill_sepiks (no trigger of its
-# own), done once the last Sepiks squad is dead (ours: inferred from the names). The boss
-# dropships and the four pairs of reinforcement squads of the other bundle (bundle_85519f31) are
-# placed in the order of their names, each group once the one before is dead (ours), as it starts.
-# The phase's boss-fight trigger, its volumes and its upper-ground monitor are not written (the
-# trigger is declared).
+# own), done once the last Sepiks squad is dead. In footage of the original (one run) he is in the
+# arena as the party comes, his Fallen come while he fights, and his death ends the mission. The
+# boss dropships and the four pairs of reinforcement squads of the other bundle (bundle_85519f31)
+# come in the order of their names as his health falls (the marks are ours). The phase's
+# boss-fight trigger, its volumes and its upper-ground monitor are not written (the trigger is
+# declared).
 
 mission_pug_objective obj_kill_sepiks
 encounter_handle bundle_85519f31

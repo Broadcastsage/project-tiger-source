@@ -59,8 +59,8 @@ Order is inferred (above): the phase names. The objectives of a phase are listed
 | 2 | `phase_intro_to_gondola` | `peak` | `obj_goto_gondola` | none | the shank and dreg squads, the gondola defence once the approach trigger fired (inferred); the gondola trigger (inferred) |
 | 3 | `phase_gondola` | `peak` | `obj_start_gondola`, `obj_ride_the_gondola`, `obj_escape_gondola` | `bundle_85519f31` | the interactable object; the tram ordered up (d_gondola to position 1, ours; seen in the game once, solo, build 56578, 26 Dec 2026); the ridgeline squads; the escape trigger (inferred); a 10 s ride wait (open value, ours) |
 | 4 | `phase_mountain_climb` | `peak` | `obj_ascend_mountain` | `bundle_85519f31` | the campfire squads; the climb dropship once its trigger fired (inferred); the objective's trigger (inferred) |
-| 5 | `phase_mountain_top` | `peak` | `obj_mountain_clear`, `obj_sepiks_investigate`, `obj_kill_worshippers`, `obj_sepiks_kill` | `bundle_85519f31` | the stealth, mid, reinforcement, dropship and top squads; the worshippers and Sepiks; done once dead (ours) |
-| 6 | `phase_boss_fight` | `peak` | `obj_kill_sepiks` | `bundle_85519f31` | the boss dropships and four pairs of reinforcements, in steps (ours) |
+| 5 | `phase_mountain_top` | `peak` | `obj_mountain_clear`, `obj_sepiks_investigate`, `obj_kill_worshippers`, `obj_sepiks_kill` | `bundle_85519f31` | the stealth, mid, reinforcement, dropship and top squads; the worshippers, with Sepiks over them until half his health or their death; then the way to the arena |
+| 6 | `phase_boss_fight` | `peak` | `obj_kill_sepiks` | `bundle_85519f31` | Sepiks in the arena; the boss dropships and four pairs of reinforcements as his health falls (ours); done once he is dead |
 | 7 | `phase_post_mountain_clear` | `peak` | none (inferred) | none | `set_activity_complete()`, the cinematic `bookend_cine_230_cav`, the lifetime's `end_game(30)` |
 
 Regions: every phase is in `peak`, the one region of the world.
