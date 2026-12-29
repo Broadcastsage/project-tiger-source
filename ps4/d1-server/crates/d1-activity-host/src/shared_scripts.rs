@@ -515,6 +515,16 @@ impl ScriptHandle {
         self.with(|s| s.bridge.set_served_start(region));
     }
 
+    /// See [`ScriptBridge::set_spawn_transitions`].
+    pub fn set_spawn_transitions(&self, on: bool) {
+        self.with(|s| s.bridge.set_spawn_transitions(on));
+    }
+
+    /// See [`ScriptBridge::set_public_regions`].
+    pub fn set_public_regions(&self, regions: &[u32]) {
+        self.with(|s| s.bridge.set_public_regions(regions));
+    }
+
     /// [`Shared::give_back`] for a social space, whose rows do not come through [`Self::sensor_due`].
     pub fn give_back(&self, now: Instant) {
         self.with(|s| s.give_back(now));

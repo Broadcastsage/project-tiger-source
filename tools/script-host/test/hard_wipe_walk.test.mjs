@@ -5,7 +5,7 @@
 // phase the play-through does not reach, at two moments of the phase. A wipe restarts the
 // encounters that wrote in the phase, so what an earlier phase set up is gone unless the script sets it up again. Checked after the
 // wipe: a squad placed again has the objective it had (and a task if it had one), and a door, gate, cage or console that was there
-// and open on the way in is still there and open. Needs the private content export (D1_BUNDLES_DIR) and skips without it. Offline.
+// and open on the way in is still there and open; a door's own commands keep rising stamps, or the client ignores them. Needs the private content export (D1_BUNDLES_DIR) and skips without it. Offline.
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
@@ -13,10 +13,12 @@ import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBullshcript } from "../src/bullshcript.mjs";
+import { darknessZones } from "../src/darkness_zones.mjs";
 import { IncidentTable } from "../src/incidents.mjs";
 import { ScriptSet, synthesiseLifetimeBinders } from "../src/scripts.mjs";
 import { ActivitySession, bundlesPathFor, readBundlesFile } from "../src/session.mjs";
 
+for (const knob of ["D1_SCRIPTS_DARKNESS_ZONES", "D1_AH_SCRIPTS_DEVICE_ROWS", "D1_AH_SCRIPTS_OBJECT_STATES", "D1_AH_SCRIPTS_CARRIERS"]) process.env[knob] = "1";
 const SCRIPTS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../ps4/scripts/56578");
 const WIPE_AFTER_S = [4, 25]; // into the phase
 const SETTLE_S = 40; // after the wipe
@@ -30,29 +32,35 @@ async function walk(world, start, after, limit = 1500) {
   const bs = await loadBullshcript();
   const bundles = readBundlesFile(bundlesPathFor(world, process.env));
   const scripts = ScriptSet.fromDir(bs.api, join(SCRIPTS, world));
-  if (!scripts.files.some((f) => JSON.stringify(f).includes("@hard_wipe()"))) return { lost: [], zones: [], wiped: [] };
+  if (!darknessZones(world).length && !scripts.files.some((f) => JSON.stringify(f).includes("@hard_wipe()"))) return { lost: [], zones: [], wiped: [] };
   const synth = synthesiseLifetimeBinders(scripts, bundles);
   const session = await ActivitySession.create({
     activity: world,
     assist: { kinds: new Set(["squad", "trigger", "interactable", "cinematic", "ready", "destructible"]), seconds: 5 },
-    bs, bundles, emit: () => undefined, incidents: IncidentTable.load(), phaseIndex: start, scripts: synth.scripts,
+    bs, bundles, defaultObjective: "1", emit: () => undefined, incidents: IncidentTable.load(), phaseIndex: start, scripts: synth.scripts,
   });
   const names = new Map();
   for (const b of bundles.bundles) for (const r of b.rows) names.set(`${b.bundle >>> 0}:${r.typeIndex}`, r.name ?? `${b.bundle.toString(16)}/${r.typeIndex}`);
   const state = { squad: new Map(), object: new Map() };
+  const devices = new Map(); // door row -> its last command
   const placed = new Map(); // squad -> what it had when first placed
   const lost = new Set();
   let armed = false, done = false, phase, since = 0, atEntry, wiped, t = 0;
   // a thing there, with its device position
-  const open = () => new Map([...state.object].filter(([k, s]) => /door|gate|cage|console|placement/i.test(names.get(k)) && s.present !== false).map(([k, s]) => [k, s.device?.position ?? 0]));
+  const open = () => new Map([...state.object].filter(([k, s]) => /door|gate|cage|console|placement/i.test(names.get(k)) && s.present !== false).map(([k, s]) => [k, s.device?.position ?? 0])
+    .concat([...devices].map(([k, s]) => [k, s.position])));
   const take = (messages) => {
     for (const m of messages) {
       if (m.type === "phase") { phase = m.name; since = t; atEntry = open(); }
       if (m.type === "hard_wipe_armed") armed = m.armed;
       if (m.type === "activity_complete" || m.type === "ended") done = true;
       for (const c of m.type === "rows" ? m.changes : []) {
-        if (c.kind !== "squad" && c.kind !== "object") continue;
         const k = `${c.item.bundle >>> 0}:${c.item.typeIndex}`;
+        if (c.kind === "device") {
+          if (c.state.revision <= devices.get(k)?.revision) lost.add(`${phase}: ${names.get(k)} commanded with an old stamp`);
+          devices.set(k, c.state);
+        }
+        if (c.kind !== "squad" && c.kind !== "object") continue;
         const last = state[c.kind].get(k);
         state[c.kind].set(k, c.state);
         if (c.kind !== "squad" || c.state.placedAt === undefined || c.state.placedAt === last?.placedAt) continue;
@@ -74,10 +82,11 @@ async function walk(world, start, after, limit = 1500) {
   if (!zones.length) return { lost: [], zones, wiped: [] };
   const seen = new Set();
   const gone = () => {
-    const now = open();
+    const now = wiped.back;
     for (const [k, position] of wiped.things) {
       if (!now.has(k)) lost.add(`${wiped.phase}: ${names.get(k)} was there, gone after the wipe`);
-      else if (position >= 1 && now.get(k) < 1) lost.add(`${wiped.phase}: ${names.get(k)} was open, closed after the wipe`);
+      // a console is at 1 only while it is being used
+      else if (position >= 1 && now.get(k) < 1 && !/placement|console/i.test(names.get(k))) lost.add(`${wiped.phase}: ${names.get(k)} was open, closed after the wipe`);
     }
     wiped.things = undefined;
   };
@@ -90,24 +99,20 @@ async function walk(world, start, after, limit = 1500) {
       seen.add(phase);
       // what was there on the way in and still is at the wipe
       const now = open();
-      wiped = { phase, at: t, things: new Map([...(atEntry ?? [])].filter(([k]) => now.has(k)).map(([k]) => [k, now.get(k)])) };
+      wiped = { phase, at: t, things: new Map([...(atEntry ?? [])].filter(([k]) => now.has(k))), back: new Map() };
       reached.push(session.runtime.phaseIndex);
       send({ type: "hard_wipe" });
       send({ key: "0", type: "player_spawned" });
     }
+    // at any time since: the step may open it and take it away again
+    if (wiped?.things && t > wiped.at) for (const [k, position] of open()) wiped.back.set(k, Math.max(position, wiped.back.get(k) ?? 0));
     if (wiped?.things && t - wiped.at >= SETTLE_S) gone();
   }
   if (wiped?.things) gone();
+  if (!done && wiped?.phase === phase && t - wiped.at > 150) console.log(`# ${world}: ${phase} not over ${Math.round(t - wiped.at)} s after its wipe at ${after} s`);
   return { lost: [...lost], zones, wiped: reached };
 }
 
-// Known, not fixed: the two hand-written raid scripts (no generator) drop an earlier section's doors when its script is built again.
-// arena_angelfish: no loss, the round's own step: the airlock shuts behind the party once it is in.
-const KNOWN = {
-  arena_angelfish: ["phase_prison_angelfish_round2: field_1_door_object was open, closed after the wipe", "phase_prison_angelfish_round3: field_2_door_object was open, closed after the wipe"],
-  moon_raid_1: ["raid1_lens_bridge_phase: o_door_device_controller was there, gone after the wipe", "raid1_lens_council_phase: no_door_device was there, gone after the wipe"],
-  venus_raid_1: ["throne_phase01: o_obvious_door was there, gone after the wipe", "throne_phase01: o_vault_door was there, gone after the wipe"],
-};
 const skip = worlds.length ? false : "no content export (set D1_BUNDLES_DIR)";
 
 describe("A hard wipe keeps what the party left", { skip }, () => {
@@ -123,7 +128,7 @@ describe("A hard wipe keeps what the party left", { skip }, () => {
         if (never.length) console.log(`# ${world}: phases ${never.join(", ")} not wiped at ${after} s`);
         for (const r of runs) for (const l of r.lost) lost.add(l);
       }
-      assert.deepEqual([...lost], KNOWN[world] ?? []);
+      assert.deepEqual([...lost], []);
     });
   }
 });

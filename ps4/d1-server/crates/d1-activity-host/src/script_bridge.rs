@@ -2830,6 +2830,13 @@ pub struct ScriptBridge {
     /// Deaths reported (2079) and not yet answered by a respawn.
     wipe_dead: u32,
     /// The players whose own connection reported the death (a leaver's goes with it).
+    /// The world's public slice sets, and who is in one (the hard wipe leaves them alone).
+    public_regions: Vec<u32>,
+    spawn_transitions: bool,
+    /// Slice set -> the spawn point the last player to head for it named: the entrance the party came in by. An area with
+    /// neither an unnamed nor a `default` set (Crota's Abyss) gets nobody back up at a restart that names none.
+    entrances: HashMap<u32, u32>,
+    in_public: std::collections::BTreeSet<Option<[u8; 8]>>,
     dead_players: std::collections::BTreeSet<[u8; 8]>,
     /// The players who left (they keep their slot in `players`; a player who joins again is back).
     left_players: std::collections::BTreeSet<[u8; 8]>,
@@ -3194,7 +3201,9 @@ impl ScriptBridge {
             // LAB ONLY: the assist knob, only when it is set.
             env.extend(assist_env.clone().unwrap_or_default());
             let rows = std::env::var("D1_AH_SCRIPTS_ROWS_ACTIVITIES").ok();
-            env.extend(crate::row_encoders::rows_sidecar_env(rows.as_deref(), u32::from(a.index)));
+            if !crate::row_encoders::rows_everywhere_knob() {
+                env.extend(crate::row_encoders::rows_sidecar_env(rows.as_deref(), u32::from(a.index)));
+            }
             // Internal: kill() and remove() count in every activity (named_members.mjs), where the knob itself is blanked too.
             if std::env::var("D1_AH_SCRIPTS_SQUAD_GENERATION").is_ok_and(|v| v.trim() == "1") {
                 env.push(("D1_AH_SCRIPTS_SQUAD_LEAVES".to_string(), "1".to_string()));
@@ -3291,6 +3300,10 @@ impl ScriptBridge {
             restart: None,
             wipe_armed: false,
             wipe_dead: 0,
+            public_regions: Vec::new(),
+            spawn_transitions: false,
+            entrances: HashMap::new(),
+            in_public: Default::default(),
             dead_players: Default::default(),
             left_players: Default::default(),
             wipe_pin: None,
@@ -3625,6 +3638,16 @@ impl ScriptBridge {
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_HARD_WIPE`).
+    /// `D1_AH_SPAWN_TRANSITIONS`: a restart names the area's spawn point as a move does ([`crate::spawn_transitions`]).
+    pub fn set_spawn_transitions(&mut self, on: bool) {
+        self.spawn_transitions = on;
+    }
+
+    /// The served world's public slice sets: no hard wipe while a member is in one.
+    pub fn set_public_regions(&mut self, regions: &[u32]) {
+        self.public_regions = regions.to_vec();
+    }
+
     pub fn set_hard_wipe(&mut self, on: bool) {
         self.hard_wipe = on;
         self.encoders.set_hard_wipe(on);
@@ -4339,7 +4362,15 @@ impl ScriptBridge {
                             self.relist_phase_slice(region);
                         }
                     }
+                    if let Some((set, name)) = target_of(struct_image) {
+                        self.entrances.insert(set, name);
+                    }
                     if let Some(Some(set)) = crate::shared_scripts::current_set(struct_image) {
+                        self.in_public.remove(&None);
+                        self.in_public.remove(&self.reporter);
+                        if self.public_regions.contains(&set) {
+                            self.in_public.insert(self.reporter);
+                        }
                         self.resend_on_arrival(set);
                     }
                 }
@@ -4969,7 +5000,9 @@ impl ScriptBridge {
         if self.encoders.for_activity(u32::from(activity_index)) {
             tracing::info!("script bridge: activity {activity_index}: objectives go out without their nav point (#805; D1_AH_OBJECTIVE_NO_NAV / _ACTIVITIES)");
         }
-        let here = self.encoders.rows_here(u32::from(activity_index));
+        let here = self.encoders.rows_hold(u32::from(activity_index));
+        self.in_public.clear();
+        self.entrances.clear();
         (self.object_states, self.hard_wipe) = (self.rows_wanted.0 && here, self.rows_wanted.1 && here);
         self.encoders.set_hard_wipe(self.hard_wipe);
         // A patrol's collect missions are its enemies' drops.
@@ -6071,6 +6104,7 @@ impl ScriptBridge {
             return;
         }
         self.left_players.insert(player);
+        self.in_public.remove(&Some(player));
         if self.dead_players.remove(&player) {
             self.wipe_dead = self.wipe_dead.saturating_sub(1);
         }
@@ -6108,6 +6142,12 @@ impl ScriptBridge {
             return;
         }
         if !self.run.as_ref().is_some_and(|r| r.started && !r.ended && r.halted.is_none()) {
+            return;
+        }
+        // Out in a public area the game gets its player up by itself, and a restart, which ends the area's public session, leaves
+        // it in the black screen (lab run of a strike's Rocketyard, 29 December 2026).
+        if !self.in_public.is_empty() {
+            tracing::info!("script bridge: a member died in a public area: no hard wipe");
             return;
         }
         let start = self.rows.tick(now) + WIPE_ROW_DELAY;
@@ -6151,7 +6191,12 @@ impl ScriptBridge {
     /// Where the party starts again: the scripts' respawn point, else the phase's area.
     fn restart_area(&self) -> Option<(u32, u32)> {
         let run = self.run.as_ref()?;
-        run.respawn_point.flatten().or(run.phase_region.map(|r| (r, crate::spawn_transitions::UNNAMED)))
+        let named = |region| {
+            let world = &run.activity.world;
+            let phase = self.phase_name_hash().and_then(|p| crate::spawn_transitions::phase(world, p));
+            phase.or_else(|| crate::spawn_transitions::area(world, region)).or_else(|| self.entrances.get(&region).copied()).filter(|_| self.spawn_transitions)
+        };
+        run.respawn_point.flatten().or(run.phase_region.map(|r| (r, named(r).unwrap_or(crate::spawn_transitions::UNNAMED))))
     }
 
     /// Move the restart to the step that is due (see [`RESTART_STEPS`]).
@@ -7633,6 +7678,13 @@ const WIPE_LIST_GAP: u32 = 5;
 /// `(deciseconds after the restart's tick, state)`. Six recorded raid wipes: state 1 with the wipe's incidents, 2 with
 /// the reset list, 3 with that list's repeat (1.8-3.2 s after the reset), 4 at 6.4-6.7 s, 0 at 7.0-7.5 s.
 pub const RESTART_STEPS: [(u32, u8); 5] = [(0, 1), (2, 2), (20, 3), (67, 4), (73, 0)];
+
+/// The slice set a player heads for and the spawn point its game names there (udt 21 `+0x158`), if it names one.
+fn target_of(image: &[u8]) -> Option<(u32, u32)> {
+    let u = |o: usize| image.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let (set, name) = (u(0x158)? & 0x3FF, u(0x15C)?);
+    (set != 0x3FF && name != 0 && name != crate::spawn_transitions::UNNAMED).then_some((set, name))
+}
 
 /// A wipe's world restart as the membership carries it. The client throws away every row list whose generation is not
 /// this epoch, so a reset list without it leaves the old world standing.
@@ -13543,6 +13595,40 @@ pub(crate) mod tests {
         lit.b.apply(SidecarMsg::HardWipeArmed { armed: false }, lit.t);
         lit.b.on_client_message(&incident(2079, None), 165, HOST, lit.t);
         assert_eq!(lit.b.wipe, None);
+    }
+
+    /// A death in a public area starts none, by a report or by the scripts; back in the mission's own area one does.
+    #[test]
+    fn nobody_in_a_public_area_is_wiped() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.set_public_regions(&[56]);
+        rig.b.in_public.insert(None);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.b.apply(SidecarMsg::AllDead { dead: true }, rig.t);
+        assert_eq!(rig.b.wipe, None);
+        rig.b.on_client_message(&incident(3615, None), 165, HOST, rig.t);
+        rig.b.on_client_message(&slice(25), 165, HOST, rig.t);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        assert!(rig.b.wipe.is_some());
+        rig.b.on_client_message(&slice(56), 165, HOST, rig.t);
+        assert!(!rig.b.in_public.is_empty());
+    }
+
+    /// A restart names the spawn point the party's area was entered by; without the setting, or where none was named, none.
+    #[test]
+    fn a_restart_names_the_entrance() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        let region = rig.b.run.as_ref().and_then(|r| r.phase_region).unwrap_or(25);
+        rig.b.run.as_mut().unwrap().phase_region = Some(region);
+        let ClientMessage::ClientAuthoritativeDataUpdate { mut struct_image } = slice(25) else { unreachable!() };
+        struct_image[0x158..0x15C].copy_from_slice(&region.to_le_bytes());
+        struct_image[0x15C..0x160].copy_from_slice(&0x3b7e_f6f6u32.to_le_bytes());
+        rig.b.on_client_message(&ClientMessage::ClientAuthoritativeDataUpdate { struct_image }, 165, HOST, rig.t);
+        assert_eq!(rig.b.restart_area(), Some((region, crate::spawn_transitions::UNNAMED)));
+        rig.b.set_spawn_transitions(true);
+        assert_eq!(rig.b.restart_area(), Some((region, 0x3b7e_f6f6)));
     }
 
     /// The scripts' own `all_dead` starts it too (when the client's reports did not).
