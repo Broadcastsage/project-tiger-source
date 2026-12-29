@@ -80,6 +80,9 @@ extern const D1Action d1_actions[D1_NACT];
 enum { SPARE_L2, SPARE_R2, SPARE_TRIANGLE };
 u16 d1_spare_key(int button);  // a key for a pad button that may have none (L2 and R2: in menus only); 0 when it is taken
 
+enum { D1_UP_OFF, D1_UP_FSR1, D1_UP_FSR3, D1_UP_FSR4, D1_UP_KINDS };
+int d1_up_kind(const char* name);  // off, fsr1, fsr3, fsr4; -1: none of them
+const char* d1_up_name(int kind);
 typedef struct {
     int fps, fps_guard;           // frame rate (-1 not set, 0 "Max" with interpolation); guard: 0 to 2 (D1_FPS_GUARD, d1rate.c)
     int interp;                   // interpolated rendering (d1interp.c), taken at start
@@ -90,6 +93,7 @@ typedef struct {
     int resolution;               // height the scene is drawn at: 720, 864, 1080, 1440 or 2160; more than the display's is taken at start (see d1_settings_resolution)
     int display;                  // height the interface is drawn for and the scene is scaled to: 0 as the scene's (1080 at least), 1080, 1440, 2160; taken at start
     int fsr;                      // FSR 1 when the window is larger than the picture
+    int upscale;                  // D1_UP_*: what makes the display's picture of a smaller scene (d1upscale.c); 3.1 and 4 count only where they run
     float fsr_sharp;              // RCAS stops: 0 sharpest
     float fov;                    // degrees, 0 = the game's own
     int mouse;                    // mouse look, buttons and menu cursor

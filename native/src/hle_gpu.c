@@ -14,6 +14,7 @@
 
 #include "d1.h"
 #include "render_int.h"
+#include "d1upscale.h"
 
 static atomic_ullong g_submits, g_eops, g_flips, g_flip_wait_ns;
 static int d1_flip_ahead_cfg(void) {
@@ -451,6 +452,11 @@ static void exec_packet(u32 op, u32 count, const u32* b, u64 irq_id, const u32**
         if (di.count) d1_render_draw(g_ctx, g_sh, g_uc, &di);
         break;
     }
+    case OP_NOP:
+        if (count + 1 != D1_UP_MARK_WORDS || b[0] != D1_UP_MARK) break;  // one of ours (d1upscale.c)
+        if (d1_split) memcpy(dq_put(d1_split, DM_UPSCALE, sizeof(D1UpMark)), b, sizeof(D1UpMark));
+        else d1_draw_upscale((const D1UpMark*)b);
+        break;
     case 0x15: d1_render_dispatch(g_sh, b[0], b[1], b[2], 0); break;  // DISPATCH_DIRECT
     case 0x16: d1_render_dispatch(g_sh, 0, 0, 0, 1); break;           // DISPATCH_INDIRECT
     case OP_IB:
@@ -868,6 +874,7 @@ static void recorder_run(u32 kind, void* body) {
         break;
     }
     case DM_DMA: dma_data(body); break;
+    case DM_UPSCALE: d1_draw_upscale(body); break;
     case DM_FLUSH: d1_render_flush_why(*(int*)body); break;
     case DM_REGION: d1_draw_region(*(u32*)body); break;
     case DM_WORK: atomic_store_explicit(&g_work_running, *(u64*)body, memory_order_relaxed); break;

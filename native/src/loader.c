@@ -28,6 +28,7 @@
 #include "d1precomp.h"
 #include "d1scene.h"
 #include "settings.h"
+#include "d1upscale.h"
 #include "ui.h"
 
 Module g_modules[MAX_MODULES];
@@ -1432,6 +1433,7 @@ int main(int argc, char** argv) {
     apply_resolution();
     d1_scene_boot();
     { int fixed; d1_scene_want(d1_settings_resolution(&fixed)); }
+    d1_upscale_boot();
     d1_guards_install();
     d1_rate_boot();
     d1_precomp_boot();

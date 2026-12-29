@@ -642,7 +642,7 @@ static int legacy_key_taken(u16 sc, int exclude_act) {
 
 // The settings both the launcher's environment and F10 set (d1_env_value). settings.ini has the value in force,
 // "env.<name>": the launcher's at the last start ("-": none), and "was.<name>": the value before the launcher's.
-enum { E_FPS, E_FPS_GUARD, E_INTERP, E_PACE, E_MOUSE_REFRESH, E_FSR, E_FSR_SHARP, E_LOOK, E_ADS, E_INVERT, E_MOUSE, E_STATS, E_PROMPTS, E_FULLSCREEN, E_N };
+enum { E_FPS, E_FPS_GUARD, E_INTERP, E_PACE, E_MOUSE_REFRESH, E_FSR, E_UPSCALE, E_FSR_SHARP, E_LOOK, E_ADS, E_INVERT, E_MOUSE, E_STATS, E_PROMPTS, E_FULLSCREEN, E_N };
 static const struct { const char *name, *env, *env2; size_t at; int real; } k_env[E_N] = {
 #define F(f) offsetof(D1Settings, f)
     [E_FPS] = {"fps", "D1_FPS", NULL, F(fps), 0},
@@ -652,6 +652,7 @@ static const struct { const char *name, *env, *env2; size_t at; int real; } k_en
     [E_PACE] = {"pace", "D1_PRESENT_PACE", NULL, F(pace), 0},
     [E_MOUSE_REFRESH] = {"mouse_refresh", "D1_MOUSE_REFRESH", NULL, F(mouse_refresh), 0},
     [E_FSR] = {"fsr", "D1_FSR", NULL, F(fsr), 0},
+    [E_UPSCALE] = {"upscale", "D1_UPSCALE", NULL, F(upscale), 0},
     [E_FSR_SHARP] = {"fsr_sharpness", "D1_FSR_SHARPNESS", NULL, F(fsr_sharp), 1},
     [E_LOOK] = {"look_sensitivity", "D1_MOUSE_LOOK_SENS", "D1_MOUSE_SENS", F(look_sens), 1},
     [E_ADS] = {"ads_multiplier", "D1_MOUSE_ADS_SENS", NULL, F(ads_mult), 1},
@@ -671,6 +672,12 @@ static void put_setting(D1Settings* s, int i, float v) {
     char* p = (char*)s + k_env[i].at;
     if (k_env[i].real) *(float*)p = v; else *(int*)p = (int)v;
 }
+static const char* const k_up[D1_UP_KINDS] = {"off", "fsr1", "fsr3", "fsr4"};
+const char* d1_up_name(int kind) { return kind >= 0 && kind < D1_UP_KINDS ? k_up[kind] : "?"; }
+int d1_up_kind(const char* name) {
+    for (int i = 0; name && i < D1_UP_KINDS; i++) if (!strcasecmp(name, k_up[i])) return i;
+    return -1;
+}
 static float from_env(int i, const char* e, float was) {
     int on = *e != '0';
     switch (i) {
@@ -678,6 +685,7 @@ static float from_env(int i, const char* e, float was) {
     case E_FPS_GUARD: return *e == '2' ? 2 : (float)on;
     case E_PACE: return *e >= '1' && *e <= '3' && !e[1] ? (float)(*e - '0') : 0;
     case E_MOUSE_REFRESH: return !strcmp(e, "1");
+    case E_UPSCALE: { int k = d1_up_kind(e); return k >= 0 ? (float)k : was; }
     case E_FSR_SHARP: case E_LOOK: case E_ADS: return (float)atof(e);
     case E_STATS: return !on ? 0 : was ? was : 2;
     // off is the controller's buttons; on is the choice made in F10 (or, when that was the controller, the last used)
@@ -701,6 +709,7 @@ void d1_settings_load(void) {
     g_set.resolution = 1080;
     g_set.display = 0;
     g_set.fsr = 1;
+    g_set.upscale = D1_UP_FSR1;
     g_set.fsr_sharp = 0.25f;
     g_set.fov = 0;
     g_set.volume = 100;
@@ -736,6 +745,7 @@ void d1_settings_load(void) {
             else if (!strcmp(k, "resolution")) g_set.resolution = atoi(v);
             else if (!strcmp(k, "display")) g_set.display = atoi(v);
             else if (!strcmp(k, "fsr")) g_set.fsr = atoi(v);
+            else if (!strcmp(k, "upscale")) { int u = d1_up_kind(v); if (u >= 0) g_set.upscale = u; }
             else if (!strcmp(k, "fsr_sharpness")) g_set.fsr_sharp = (float)atof(v);
             else if (!strcmp(k, "fov")) g_set.fov = (float)atof(v);
             else if (!strcmp(k, "mouse")) g_set.mouse = atoi(v);
@@ -846,6 +856,7 @@ void d1_settings_load(void) {
     if (!(g_set.teleport_distance >= 1 && g_set.teleport_distance <= 30)) g_set.teleport_distance = 8;
     if (g_set.resolution != 720 && g_set.resolution != 864 && g_set.resolution != 1440 && g_set.resolution != 2160) g_set.resolution = 1080;
     if (g_set.display != 1080 && g_set.display != 1440 && g_set.display != 2160) g_set.display = 0;
+    if (g_set.upscale < 0 || g_set.upscale >= D1_UP_KINDS) g_set.upscale = D1_UP_FSR1;
     if (g_set.volume < 0) g_set.volume = 0;
     if (g_set.volume > 100) g_set.volume = 100;
     if (g_set.prompts < 0 || g_set.prompts > 2) g_set.prompts = 0;
@@ -859,7 +870,7 @@ void d1_settings_load(void) {
 }
 
 // D1_RESOLUTION wins (the launcher's render size): 720p, 864p, 1080p, 1440p, 4k, or a size such as 2560x1440. The two below the
-// console's 1080p have a width the GPU's tiles divide (128 pixels), as the others do; the game scales them to the display (d1scene.c).
+// console's 1080p have a width the GPU's tiles divide (128 pixels), as the others do; the game or an upscaler brings them to the display's size (d1scene.c, d1upscale.c).
 int d1_settings_resolution(int* fixed) {
     static const struct { const char* name; int height; } sizes[] = {
         {"720p", 720}, {"1280x720", 720}, {"864p", 864}, {"1536x864", 864}, {"1080p", 1080}, {"1920x1080", 1080}, {"1440p", 1440}, {"2560x1440", 1440}, {"4k", 2160}, {"2160p", 2160}, {"3840x2160", 2160}};
@@ -899,7 +910,7 @@ static void write_ini(void) {
     if (g_set.interp) fprintf(f, "interp = 1\n");
     fprintf(f, "pace = %d\nmouse_refresh = %d\n", g_set.pace, g_set.mouse_refresh);
     fprintf(f, "teleport_distance = %.3f\nresolution = %d\ndisplay = %d\n", g_set.teleport_distance, g_set.resolution, g_set.display);
-    fprintf(f, "fps_guard = %d\nfsr = %d\nfsr_sharpness = %.2f\nfov = %.0f\n", g_set.fps_guard, g_set.fsr, g_set.fsr_sharp, g_set.fov);
+    fprintf(f, "fps_guard = %d\nfsr = %d\nupscale = %s\nfsr_sharpness = %.2f\nfov = %.0f\n", g_set.fps_guard, g_set.fsr, d1_up_name(g_set.upscale), g_set.fsr_sharp, g_set.fov);
     fprintf(f, "mouse = %d\nlook_sensitivity = %.3f\nads_multiplier = %.3f\ncursor_speed = %.3f\ninvert_y = %d\n", g_set.mouse,
             g_set.look_sens, g_set.ads_mult, g_set.cursor_sens, g_set.invert_y);
     fprintf(f, "volume = %d\nstats = %d\nprompts = %d\n", g_set.volume, g_set.stats, g_set.prompts);

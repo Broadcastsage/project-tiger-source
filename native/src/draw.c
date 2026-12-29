@@ -31,6 +31,7 @@
 #include "vk_int.h"
 #include "target_pick.h"
 #include "tex_stage.h"
+#include "upscale_pass.h"
 #include "gcn_tile.h"
 #include <stdatomic.h>
 
@@ -512,7 +513,7 @@ static void gp_collect(int slot) {
 }
 // Copies between passes, by what they are for: the mark before one is its own, the next one is "outside" again.
 static const char* const g_gp_names[] = {"-", "the game's DMA", "inline write", "same memory, another format", "layers added", "target grown",
-                                         "corner of a target", "the game's copy_rect", "target as 3D", "target row as 1D", "texture upload", "stencil for reading", "target back to memory"};
+                                         "corner of a target", "the game's copy_rect", "target as 3D", "target row as 1D", "texture upload", "stencil for reading", "target back to memory", "upscaling"};
 static void gp_copy(int what) {
     if (!g_gp.mode) return;
     GpKey q = {.id = {(u64)what, 0, ~0ull}};
@@ -4935,6 +4936,134 @@ static int view_on_drawn(const GcnResource* r, const u32 t[8]) {
     return r->strict;
 }
 
+// ---- upscaling: a scene smaller than the display (d1upscale.c says where it happens in a frame) ----
+static struct {
+    D1UpMark aa;        // the last mark before the anti-aliasing; what 0: used up
+    u64 from;           // reading this surface gets the large picture instead: the draw that scales it
+    u64 to, small;      // the display's surface until something was drawn into it, and what is to be scaled
+    int used;           // a draw has read the large picture
+    D1UpResult big;
+    VkImageView view;   // with a texture's channel selects
+    VkImage view_of;
+    u32 view_key;
+} g_up;
+static int g_up_aa_done;  // its draw came, or was replaced
+static int g_up_bias;     // mip levels to go down for the scene's textures, in 1/256: a temporal upscaler finds detail that one small picture can't show
+static Target* up_target(u32 at, int depth, u32 w, u32 h) {  // the newest that holds at least that much
+    Target* best = NULL;
+    for (int i = at ? tg_at((u64)at << 8, 0) : -1; i >= 0; i = tg_at((u64)at << 8, i + 1))
+        if (D.tg[i].depth == depth && !D.tg[i].fresh && D.tg[i].w >= w && D.tg[i].h >= h && (!best || D.tg[i].stamp > best->stamp)) best = &D.tg[i];
+    return best;
+}
+static VkImageView up_view(u32 d3, u32 swap) {
+    u32 key = swap_sel(d3, swap) & 0xfff;
+    if (key == 0xfac) return g_up.big.view;
+    if (g_up.view && g_up.view_of == g_up.big.img && g_up.view_key == key) return g_up.view;
+    retire_view(g_up.view);
+    VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, g_up.big.img, VK_IMAGE_VIEW_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT,
+                                {tex_sel(key), tex_sel(key >> 3), tex_sel(key >> 6), tex_sel(key >> 9)}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (vkCreateImageView(D.dev, &vi, NULL, &g_up.view)) { g_up.view = VK_NULL_HANDLE; return g_up.big.view; }
+    g_up.view_of = g_up.big.img;
+    g_up.view_key = key;
+    return g_up.view;
+}
+// The anti-aliasing's draw (its first target is where the mark said): a temporal upscaler gets the picture as it was before. 1: copied, and not drawn
+static int up_instead_of_aa(Target* to) {
+    u32 w, h;
+    if (!d1_scene_small(&w, &h)) return 0;
+    Target* from = up_target(g_up.aa.color, 0, w, h);
+    if (!from || from == to || to->w < w || to->h < h) return 0;
+    end_rendering();
+    if (to->fresh) { image_barrier(to->img, 0); to->fresh = 0; }
+    memory_barrier();
+    VkImageSubresourceLayers l = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    if (from->fmt == to->fmt) {
+        VkImageCopy c = {l, {0, 0, 0}, l, {0, 0, 0}, {w, h, 1}};
+        vkCmdCopyImage(D.cb, from->img, VK_IMAGE_LAYOUT_GENERAL, to->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    } else {
+        VkImageBlit c = {l, {{0, 0, 0}, {(s32)w, (s32)h, 1}}, l, {{0, 0, 0}, {(s32)w, (s32)h, 1}}};
+        vkCmdBlitImage(D.cb, from->img, VK_IMAGE_LAYOUT_GENERAL, to->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c, VK_FILTER_NEAREST);
+    }
+    memory_barrier();
+    to->gen++;
+    to->wstamp = ++D.wctr;
+    return 1;
+}
+// The first draw into the display's surface was not the game's scaling (its shader is still being built, or isn't there: the console never needed it): done here
+static void up_to_display(Target* to) {
+    u32 w, h;
+    Target* from = up_target((u32)(g_up.small >> 8), 0, 1, 1);
+    if (!d1_scene_small(&w, &h) || (!g_up.from && !from)) return;
+    static int said;
+    if (!said++) d1_log("[up] the game's own scaling pass didn't draw: done here, without its film grain");
+    end_rendering();
+    D.pass_same_targets = 0;
+    if (to->fresh) { image_barrier(to->img, 0); to->fresh = 0; }
+    memory_barrier();
+    VkImageSubresourceLayers l = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    s32 W = d1_render_width(), H = d1_render_height();
+    VkImageBlit c = {l, {{0, 0, 0}, {g_up.from ? W : (s32)w, g_up.from ? H : (s32)h, 1}}, l, {{0, 0, 0}, {W, H, 1}}};
+    if ((s32)to->w >= W && (s32)to->h >= H)
+        vkCmdBlitImage(D.cb, g_up.from ? g_up.big.img : from->img, VK_IMAGE_LAYOUT_GENERAL, to->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c, g_up.from ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+    memory_barrier();
+    to->gen++;
+    to->wstamp = ++D.wctr;
+}
+static int up_bias(u32 w) {  // D1_UPSCALE_MIP: another number than AMD's, 0 for none
+    static float asked = 1;
+    if (asked == 1) { const char* e = getenv("D1_UPSCALE_MIP"); asked = e && *e ? fminf((float)atof(e), 0) : 2; }
+    return (int)(256 * (asked <= 0 ? asked : d1_up_mip_bias(w, (u32)d1_render_width())));
+}
+void d1_draw_upscale(const D1UpMark* m) {
+    if (!D.ok) return;
+    u32 w, h;
+    int kind = d1_upscale_kind();
+    pthread_mutex_lock(&D.m);
+    __atomic_store_n(&g_holder, thread_id(), __ATOMIC_RELAXED);
+    g_up.from = g_up.to = 0;
+    g_up.used = 0;
+    if (m->what == D1_UP_AA) {
+        if (g_up.aa.what) d1_up_picture_missed();  // the last frame had no scaling
+        g_up.aa = *m;
+        g_up_aa_done = 0;
+        goto out;
+    }
+    const char* why = NULL;
+    static const char* said;
+    D1UpMark aa = g_up.aa;
+    g_up.aa.what = 0;
+    g_up_bias = 0;
+    if (m->what != D1_UP_SCALE || !d1_scene_small(&w, &h)) goto out;
+    // (with nothing drawn where the anti-aliasing should have put it, the scene is still where it was before)
+    u32 at = aa.what && aa.to == m->color && !g_up_aa_done ? aa.color : m->color;
+    g_up.to = (u64)m->to << 8;
+    g_up.small = (u64)at << 8;
+    if (kind == D1_UP_OFF) goto out;
+    begin_batch();
+    if (!D.recording) goto out;
+    Target *color = up_target(at, 0, w, h), *depth = aa.what && aa.to == m->color ? up_target(aa.depth, 1, w, h) : NULL;
+    if (!color) why = "the finished scene isn't among what was drawn";
+    else {
+        D1UpTarget c = {color->img, color->view, color->fmt, color->w, color->h}, z = {0};
+        if (depth) z = (D1UpTarget){depth->img, depth->view, depth->fmt, depth->w, depth->h, depth->sview, D.ph_uview};
+        else if (kind >= D1_UP_FSR3) why = "the scene's depth isn't among what was drawn: FSR 1 for this frame";
+        end_rendering();
+        memory_barrier();
+        gp_copy(13);
+        if (d1_up_picture(D.cb, kind, &c, depth ? &z : NULL, w, h, (u32)d1_render_width(), (u32)d1_render_height(), aa.cam, &g_up.big)) g_up.from = (u64)m->color << 8;
+        if (kind >= D1_UP_FSR3 && depth) g_up_bias = up_bias(w);
+        gp_mark(0);
+        D.bar_tail = 0;
+        memory_barrier();
+        rec_reset(&g_rec, D.cb);  // it bound things of its own
+    }
+    if (why && why != said) d1_log("[up] %s", why);
+    if (why) said = why;
+out:
+    __atomic_store_n(&g_holder, 0, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&D.m);
+}
+
 static VkImageView texture_view(const GcnResource* r, const u32 t[8]) {
     if (g_cap_on) note_texture(r->type, t);
     u32 type = r->type;
@@ -4942,6 +5071,7 @@ static VkImageView texture_view(const GcnResource* r, const u32 t[8]) {
     if (ph == 1) {
         u64 base = ((u64)t[0] | (u64)(t[1] & 0xff) << 32) << 8;
         Target* tg = sampled_target(base, t);
+        if (g_up.from && base == g_up.from && (!tg || !tg->depth)) { g_up.used = 1; return up_view(t[3], tg ? tg->swap : 0); }
         if (tg && !tg->fresh) sample_sync(tg);
         if (tg && !tg->fresh) return target_swizzled(tg, target_region_view(tg, (t[2] & 0x3fff) + 1, ((t[2] >> 14) & 0x3fff) + 1), t[3]);
     }
@@ -5771,6 +5901,14 @@ static u32 feedback_bits(const u32* ctx, Target* const* col, const Target* dep, 
 }
 
 // Records a draw. m: it came through the queue; else the registers sh and uc and the images img are read here.
+static int up_reads(const ShaderEnt* vs, const ShaderEnt* ps, const DrawMsg* m, const DrawImages* img, u64 at) {  // does the pixel shader sample it?
+    const u32* in = m ? m->data + (vs ? stage_images(vs) * 8 + stage_samplers(vs) * 4 : 0) : NULL;
+    for (int i = 0; i < stage_images(ps); i++) {
+        const u32* t = in ? in + i * 8 : img->t[1][i];
+        if (((u64)t[0] | (u64)(t[1] & 0xff) << 32) << 8 == at) return 1;
+    }
+    return 0;
+}
 static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, ShaderEnt* vs, ShaderEnt* ps, const DrawInfo* di, const DrawImages* img, const DrawMsg* m) {
     if (!D.ok) return;
     pthread_mutex_lock(&D.m);
@@ -5817,6 +5955,11 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
     }
     int any_color = 0;
     for (int i = 0; i < 8; i++) any_color |= col[i] != NULL;
+    if (g_up.aa.what && !g_up.from && col[0] && col[0]->addr == (u64)g_up.aa.to << 8 && !g_up_aa_done) {
+        g_up_aa_done = 1;
+        if (d1_upscale_kind() >= D1_UP_FSR3 && up_instead_of_aa(col[0])) goto out;
+    }
+    if (g_up.from) for (int i = 0; i < 8; i++) if (col[i] && col[i]->addr == g_up.from) g_up.from = 0;  // its memory is something else's now
     Target* dep = NULL;
     u32 zinfo = ctx[0x010], dctl = ctx[0x200];
     int dep_needed = gcn_dep_needed(dctl, ctx[0x000]);
@@ -5962,6 +6105,7 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
         ShaderEnt* e = stages[s];
         if (!e) continue;
         DescCtx dc = {users[s]};
+        int sharper = g_up_bias && s == 1 && dep && col[0] && col[0]->h == (u32)d1_scene_height();  // the scene's materials
         for (int i = 0; i < e->nimages && i < STAGE_MAX_RES && nw < BIND_COUNT; i++) {
             const u32* t = m ? in : img->t[s][i];  // as read when the translation was chosen
             if (m) in += 8;
@@ -5975,6 +6119,10 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
             u32 sv[8] = {0};
             if (m) { memcpy(sv, in, 16); in += 4; }
             else d1_desc_value(&dc, &e->samplers[i].ref, 4, sv);
+            if (sharper && (sv[2] >> 26 & 3)) {  // with a mip filter: signed 6.8 in its lowest 14 bits (gcn_sampler)
+                s32 b = (s32)((sv[2] & 0x3fff) ^ 0x2000) - 0x2000 + g_up_bias;
+                sv[2] = (sv[2] & ~0x3fffu) | ((u32)(b < -0x2000 ? -0x2000 : b) & 0x3fff);
+            }
             ii[nw] = (VkDescriptorImageInfo){get_sampler(sv), VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
             bind[nw] = (u32)e->samplers[i].binding;
             dtype[nw] = VK_DESCRIPTOR_TYPE_SAMPLER;
@@ -5982,6 +6130,10 @@ static void draw_execute_inner(const u32* ctx, const u32* sh, const u32* uc, Sha
         }
     }
     if (!D.recording) { skip("batch ended while binding textures"); goto out; }
+    if (g_up.to && col[0] && col[0]->addr == g_up.to) {
+        if (g_up.from ? !g_up.used : !up_reads(vs, ps, m, img, g_up.small)) up_to_display(col[0]);
+        g_up.to = 0;
+    }
     // A texture this draw reads had new data but no staging room was left in this batch: drawing
     // now would show it with its old contents (another texture's, when the game reuses the
     // memory), or the grey stand-in if it is new, for a frame. Submit this batch (without

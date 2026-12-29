@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// d1native: what a temporal upscaler has to know about a frame that the game doesn't say: how each pixel moved, and where the picture so far is
+// worth little. Compiled into upscale_motion.h (tools/upscale_shader.sh); not needed to build. Three steps, by STEP:
+//
+//   0 means    the average of 3 by 3 pixels, and the nearest depth among them: kept for the next frame. The jitter alone makes thin things come and
+//              go; their averages stay.
+//   1 search   the game has motion for the camera only (its motion blur, eboot+0x89E360). What moves by itself it marks in the stencil buffer, though:
+//              0x20 is on characters, cloth, trees and grass, not on walls and ground, and 0x80 on what the player holds. Each block of 8 by 8
+//              pixels with such things in it is looked for in the last frame, around where the camera's motion says it was; what is held, around
+//              where it is now.
+//   2 motion   from the depth: where the pixel's place in the world was in the last picture, by the two cameras. What is held goes with the camera and has
+//              a projection of its own. For what moves by itself, the found motion of the blocks around, if it fits the pixel better.
+//              mask, 0 to 0.9: how much the pixel differs from where it is said to come from.
+#version 450
+#extension GL_EXT_samplerless_texture_functions : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const int STEP = 0;
+layout(set = 0, binding = 0) uniform texture2D t_color;
+layout(set = 0, binding = 1) uniform texture2D t_depth;
+layout(set = 0, binding = 2) uniform utexture2D t_stencil;
+layout(set = 0, binding = 3) uniform texture2D t_last;                      // the last frame's means
+layout(set = 0, binding = 4) uniform texture2D t_now;                       // this one's
+layout(set = 0, binding = 5) uniform texture2D t_found;                     // for each block: motion beyond the camera's, and whose: 1 what moves, 2 what is held, 0 none
+layout(set = 0, binding = 6, rg16f) uniform writeonly image2D i_motion;
+layout(set = 0, binding = 7, r8) uniform writeonly image2D i_mask;
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D i_now;
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D i_found;
+layout(push_constant) uniform Push {
+    vec4 world[4];  // this picture (-1..1, depth) to the last one; row vectors, as the game's: p = x r0 + y r1 + z r2 + r3
+    vec4 held;      // what is held: scale and shift of the picture from this frame to the last (1, 1, 0, 0: it stays where it is)
+    vec4 size;      // width, height; 1: the stencil buffer can be read; 1: there is a last frame
+    vec4 look;      // the jitter in pixels, this frame's; 1: search; 1: a motion never leads out of the picture
+} u;
+const uint MOVES = 0x20u, HELD = 0x80u;
+
+ivec2 top() { return ivec2(u.size.xy) - 1; }
+uint marks(ivec2 p) { return u.size.z > 0.5 ? texelFetch(t_stencil, p, 0).r : 0u; }
+vec3 even(vec3 c) { c = max(c, vec3(0)); return c / (1 + max(c.r, max(c.g, c.b))); }  // bright things would outweigh all others
+
+vec4 last_at(vec2 p) {  // p: pixels, .5 in the middle of one
+    vec2 s = clamp(p - 0.5, vec2(0), vec2(top()));
+    ivec2 q = ivec2(floor(s)), t = top();
+    vec2 f = s - vec2(q);
+    vec4 a = texelFetch(t_last, q, 0), b = texelFetch(t_last, min(q + ivec2(1, 0), t), 0);
+    vec4 c = texelFetch(t_last, min(q + ivec2(0, 1), t), 0), d = texelFetch(t_last, min(q + ivec2(1, 1), t), 0);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+// Where a pixel was, going by the camera alone. here: its place without the jitter
+vec2 before(vec2 here, float z, bool held) {
+    vec2 at = here / u.size.xy * vec2(2, -2) + vec2(-1, 1), was;
+    if (held) was = at * u.held.xy + u.held.zw;
+    else {
+        vec4 c = at.x * u.world[0] + at.y * u.world[1] + z * u.world[2] + u.world[3];
+        was = c.w > 1e-6 ? c.xy / c.w : at;
+    }
+    return clamp((was * vec2(0.5, -0.5) + 0.5) * u.size.xy, -2 * u.size.xy, 3 * u.size.xy);
+}
+float apart(vec3 a, vec3 b) {  // 0 to 1: how much two means differ, for how bright they are
+    vec3 d = abs(a - b), m = max(max(a, b), vec3(0.03));
+    return max(d.r, max(d.g, d.b)) / max(m.r, max(m.g, m.b));
+}
+
+void means(ivec2 p) {
+    vec3 sum = vec3(0);
+    float near = 0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            ivec2 q = clamp(p + ivec2(x, y), ivec2(0), top());
+            sum += even(texelFetch(t_color, q, 0).rgb);
+            near = max(near, texelFetch(t_depth, q, 0).r);
+        }
+    imageStore(i_now, p, vec4(sum / 9, near));
+}
+
+// One group for one block. All of it at once: a block's 64 places for the last frame's piece, then twice finer ones around the best, each by one invocation
+shared vec3 s_is[16];
+shared vec2 s_was[16];
+shared uint s_kind[16], s_best;
+shared vec2 s_d;
+shared int s_n, s_first;
+float cost(vec2 d, bool fine) {
+    float c = 0;
+    for (int i = 0; i < 16; i++) {
+        if (s_kind[i] != uint(s_first)) continue;
+        vec2 at = s_was[i] + d;
+        vec3 e = abs((fine ? last_at(at) : texelFetch(t_last, clamp(ivec2(floor(at)), ivec2(0), top()), 0)).rgb - s_is[i]);
+        c += min(e.r + e.g + e.b, 0.6);
+    }
+    return c / float(s_n) + 0.0008 * length(d);  // of two that fit as well, the one that moves less
+}
+void offer(vec2 d, uint id, bool fine) { atomicMin(s_best, uint(clamp(cost(d, fine), 0, 4) * 1.0e6) << 8 | id); }
+void search(ivec2 b, uvec2 id, uint n) {
+    if (n < 16u) {  // every other pixel of the block, those that may move: 1; of what is held: 2
+        ivec2 p = b * 8 + ivec2(n % 4u, n / 4u) * 2 + int(n / 4u & 1u);
+        uint kind = 0u;
+        if (all(lessThanEqual(p, top()))) {
+            uint m = marks(p);
+            kind = (m & HELD) != 0u ? 2u : (m & MOVES) != 0u ? 1u : 0u;
+            if (kind != 0u) {
+                s_is[n] = texelFetch(t_now, p, 0).rgb;
+                s_was[n] = before(vec2(p) + 0.5 - u.look.xy, texelFetch(t_depth, p, 0).r, kind == 2u);
+            }
+        }
+        s_kind[n] = kind;
+    }
+    barrier();
+    if (n == 0u) {
+        int a = 0, h = 0;
+        for (int i = 0; i < 16; i++) { a += int(s_kind[i] == 1u); h += int(s_kind[i] == 2u); }
+        s_first = h > a ? 2 : 1;  // what there is more of
+        s_n = max(a, h);
+        s_best = 0xFFFFFFFFu;
+        s_d = vec2(0);
+    }
+    barrier();
+    if (s_n < 3 || u.size.w < 0.5) { if (n == 0u) imageStore(i_found, b, vec4(0)); return; }
+    offer((vec2(id) * 2 - 7) * 2, n, false);                     // 14 pixels each way, in steps of 4
+    if (n == 0u) offer(vec2(0), 64u, false);
+    barrier();
+    if (n == 0u) { uint k = s_best & 0xFFu; s_d = k == 64u ? vec2(0) : (vec2(k % 8u, k / 8u) * 2 - 7) * 2; s_best = 0xFFFFFFFFu; }
+    barrier();
+    vec2 t = s_d + clamp(vec2(id), 0, 6) - 3;                    // 3 each way, in ones
+    if (all(lessThan(id, uvec2(7)))) offer(t, n, false);
+    if (n == 63u) offer(vec2(0), 63u, false);
+    barrier();
+    if (n == 0u) { uint k = s_best & 0xFFu; s_d = k == 63u ? vec2(0) : s_d + vec2(k % 8u, k / 8u) - 3; s_best = 0xFFFFFFFFu; }
+    barrier();
+    if (all(lessThan(id, uvec2(7)))) offer(s_d + (vec2(id) - 3) * 0.25, n, true);   // three quarters of one, in quarters
+    if (n == 63u) offer(vec2(0), 63u, true);
+    float still = n == 0u ? cost(vec2(0), true) : 0;
+    barrier();
+    if (n == 0u) {
+        uint k = s_best & 0xFFu;
+        vec2 d = k == 63u ? vec2(0) : s_d + (vec2(k % 8u, k / 8u) - 3) * 0.25;
+        float best = float(s_best >> 8) * 1.0e-6;
+        imageStore(i_found, b, best < 0.75 * still && dot(d, d) > 0.05 ? vec4(d, s_first, best) : vec4(0));
+    }
+}
+
+void motion(ivec2 p) {
+    float z = texelFetch(t_depth, p, 0).r;
+    uint m = marks(p);
+    bool held = (m & HELD) != 0u, moves = (m & MOVES) != 0u && !held;
+    vec2 here = vec2(p) + 0.5 - u.look.xy, from = before(here, z, held);
+    vec3 is = texelFetch(t_now, p, 0).rgb;
+    float mask = 0;
+    if (u.size.w > 0.5) {
+        float off = apart(is, last_at(from).rgb);
+        if ((moves || held) && u.look.z > 0.5) {
+            vec2 cam = from;
+            ivec2 b = p / 8, side = ivec2(p.x % 8 < 4 ? -1 : 1, p.y % 8 < 4 ? -1 : 1), most = top() / 8;
+            for (int i = 0; i < 4; i++) {
+                vec4 f = texelFetch(t_found, clamp(b + ivec2((i & 1) * side.x, (i >> 1) * side.y), ivec2(0), most), 0);
+                if (f.z != (held ? 2.0 : 1.0)) continue;
+                float o = apart(is, last_at(cam + f.xy).rgb);
+                if (o < 0.9 * off) { off = o; from = cam + f.xy; }
+            }
+        }
+        bool inside = all(greaterThanEqual(from, vec2(0.5))) && all(lessThanEqual(from, u.size.xy - 0.5));
+        // What can't move by itself still changes: smoke before it, light on it. But there it takes more to believe it
+        if (inside) mask = 0.9 * (moves || held ? smoothstep(0.10, 0.40, off) : smoothstep(0.20, 0.60, off));
+    }
+    // (FSR 4 leaves dark streaks along the top edge while the view tilts, fewer with this)
+    if (u.look.w > 0.5) from = clamp(from, vec2(0.5), u.size.xy - 0.5);
+    imageStore(i_motion, p, vec4(from - here, 0, 0));
+    imageStore(i_mask, p, vec4(mask));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (STEP == 1) { search(ivec2(gl_WorkGroupID.xy), gl_LocalInvocationID.xy, gl_LocalInvocationIndex); return; }
+    if (any(greaterThan(p, top()))) return;
+    if (STEP == 0) means(p); else motion(p);
+}

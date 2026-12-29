@@ -21,6 +21,9 @@ int d1_render_height(void) { return 720; }
 int d1_scene_ready(void) { return 1; }
 int d1_scene_height(void) { return 720; }
 void d1_scene_want(int height) { (void)height; }
+int d1_upscale_ready(void) { return 1; }
+int d1_upscale_kind(void) { return g_set.upscale; }
+int d1_up_can(int kind) { return kind >= 0; }
 int d1_player_pos(float pos[3]) { pos[0] = pos[1] = pos[2] = 0; return 1; }
 int d1_tele_status(char* out, int n) { snprintf(out, (size_t)n, "status"); return 1; }
 void d1_teleport(float metres, char* status, int n) { (void)metres; (void)status; (void)n; }
@@ -212,6 +215,22 @@ int main(void) {
     }
     g_set.resolution = 1080;
     g_set.display = 0;
+
+    // the upscaler is saved by its name; one that isn't known leaves the choice as it was
+    assert(g_set.upscale == D1_UP_FSR1 && d1_up_kind("FSR4") == D1_UP_FSR4 && d1_up_kind("fsr2") == -1 && d1_up_kind(NULL) == -1);
+    g_set.upscale = D1_UP_FSR3;
+    d1_settings_save();
+    d1_settings_load();
+    assert(g_set.upscale == D1_UP_FSR3);
+    setenv("D1_UPSCALE", "dlss", 1);
+    d1_settings_load();
+    assert(g_set.upscale == D1_UP_FSR3);
+    setenv("D1_UPSCALE", "fsr4", 1);
+    d1_settings_load();
+    assert(g_set.upscale == D1_UP_FSR4);
+    unsetenv("D1_UPSCALE");
+    d1_settings_load();
+    g_set.upscale = D1_UP_FSR1;
 
     d1_ui_toggle();
     g_set.fps = 120;

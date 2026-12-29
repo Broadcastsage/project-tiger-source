@@ -28,6 +28,7 @@
 #include "d1mods.h"
 #include "d1pacer.h"
 #include "fsr.h"
+#include "upscale.h"
 #include "geo_slots.h"
 #include "settings.h"
 #include "ui.h"
@@ -1313,7 +1314,7 @@ static int dev_init(void) {
         .graphicsPipelineLibrary = VK_TRUE,
     };
 #endif
-    const char* dext[12] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME};
+    const char* dext[16] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME};
     u32 ndext = 2;
     {   // GPU memory the driver owns, mapped into the game's address space (see d1vk_dmem_back)
         static VkExtensionProperties dx[512];
@@ -1397,6 +1398,17 @@ static int dev_init(void) {
         }
 #endif
     }
+    // What FSR 3.1 and 4 want, when their DLLs are beside the program. Without them the device is made as ever.
+    VkPhysicalDeviceVulkan11Features e11 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    static D1UpFeatures up;
+    if (d1_up_present()) {
+        static VkExtensionProperties dx[512];
+        u32 ndx = 512;
+        vkEnumerateDeviceExtensionProperties(vk.pd, NULL, &ndx, dx);
+        e11.pNext = en.pNext;
+        en.pNext = &e11;
+        ndext += d1_up_features(vk.pd, vkGetPhysicalDeviceFeatures2, dx, ndx, &en, &e11, &e12, &e13, &up, dext + ndext, (u32)(sizeof dext / sizeof *dext) - ndext);
+    }
     float prio = 1;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, vk.qfam, 1, &prio};
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &en, 0, 1, &qci, 0, NULL, ndext, dext, NULL};
@@ -1419,6 +1431,7 @@ static int dev_init(void) {
         g_eds3 = 0;
     }
 #endif
+    d1_up_start(vk.dev, vk.pd, gdpa);
     vk.timeline = f12.timelineSemaphore;
     vkGetDeviceQueue(vk.dev, vk.qfam, 0, &vk.q);
 
