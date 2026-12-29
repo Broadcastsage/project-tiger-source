@@ -249,11 +249,15 @@ class NavMesh:
         no shared edges. Join polygons of different tiles that overlap in xy at the same height; the
         portal is one point inside both (the walker passes through it)."""
         seen = set()
+        box = [(a - 0.01, b - 0.01, c + 0.01, d + 0.01) for a, b, c, d in self._bbox]
         for cell in self._grid.values():
             for x in range(len(cell)):
                 for y in range(x + 1, len(cell)):
                     i, j = cell[x], cell[y]
-                    if self.tile_of[i] == self.tile_of[j] or (i, j) in seen:
+                    if self.tile_of[i] == self.tile_of[j]:
+                        continue
+                    p, q = box[i], box[j]           # (most only share a cell: 2.9 million pairs in the Cosmodrome)
+                    if p[0] > q[2] or q[0] > p[2] or p[1] > q[3] or q[1] > p[3] or (i, j) in seen:
                         continue
                     seen.add((i, j))
                     pt = self._common_point(i, j)
