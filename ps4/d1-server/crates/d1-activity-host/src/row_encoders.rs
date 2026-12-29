@@ -1980,8 +1980,8 @@ impl RowEncoders {
                 // `progress: {current, total}`: the objective's counter ("Mesh Layers Deactivated 1/3"). Build 56578:
                 // the HUD entry (0x40b29b) takes its current value from state +0x30 and its total from +0x34 (i32).
                 if let Some(pr) = state.get("progress").filter(|p| !p.is_null()) {
-                    // BullShcript has them as `min` and `max`: read in a public area's run, a mission's stays as it was.
-                    let of = |k: &str, bs: &str| pr.get(k).or_else(|| pr.get(bs).filter(|_| event)).and_then(Value::as_i64).unwrap_or(0) as i32;
+                    // BullShcript has them as `min` and `max`.
+                    let of = |k: &str, bs: &str| pr.get(k).or_else(|| pr.get(bs)).and_then(Value::as_i64).unwrap_or(0) as i32;
                     let (current, total) = (of("current", "min"), of("total", "max"));
                     if image.len() >= 0x40 {
                         image[0x30..0x34].copy_from_slice(&current.to_le_bytes());
@@ -2155,7 +2155,7 @@ impl RowEncoders {
                         self.not_encoded(kind, "objectTimer (the command list is full)");
                     }
                 }
-                if let Some(zone) = state.get("capturable").filter(|z| !z.is_null() && present && self.public_area) {
+                if let Some(zone) = state.get("capturable").filter(|z| !z.is_null() && present) {
                     if !push_zone_command(&mut image, zone) {
                         self.not_encoded(kind, "capturable (the command list is full)");
                     }
@@ -4549,11 +4549,10 @@ mod tests {
     }
 
     #[test]
-    fn a_public_areas_zone_is_locked_and_opened_beside_its_device() {
+    fn a_zone_to_capture_is_locked_and_opened_beside_its_device() {
         let k = RowKey { group: 7, kind: KIND_OBJECT, index: 0 };
         let zone = |locked: bool, stamp: u32| json!({"icon": 0, "locked": locked, "lockStamp": stamp, "resetStamp": 1});
         let mut e = RowEncoders::new();
-        e.set_public_area(true);
         let Encoded::Row(row) = e.encode(k, "object", &json!({"incarnation": 1, "present": true, "capturable": zone(true, 1)}), None, CTX, &|_| None) else { panic!() };
         let made = row.a.as_ref().unwrap().1.clone();
         let words = |i: &[u8], at: usize| [0x10, 0x14, 0x18, 0x1C].map(|o| u32le(i, at + o));
@@ -4563,9 +4562,6 @@ mod tests {
         let sends = image(&e.encode(k, "object", &state, Some(&row), CTX, &|_| None)).to_vec();
         assert_eq!((u32le(&sends, 0x20), u32le(&sends, 0x30), u32le(&sends, 0x70)), (2, TAG_DEVICE_COMMAND, TAG_ZONE_COMMAND));
         assert_eq!(words(&sends, 0x70), [0, 2, 0, 1]);
-        // A mission's object goes out as before.
-        let mission = image(&RowEncoders::new().encode(k, "object", &state, None, CTX, &|_| None)).to_vec();
-        assert_eq!(u32le(&mission, 0x20), 1);
     }
 
     #[test]
