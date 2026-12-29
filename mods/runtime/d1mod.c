@@ -450,13 +450,15 @@ static JSValue h_sprint_cooldown(JSContext* c, JSValueConst self, int argc, JSVa
     return JS_UNDEFINED;
 }
 
-/* the way out of a social space; without one (no such host, a mod that was stopped) there is nowhere to go */
+/* the way out of a social space or a patrol; without one (no such host, a mod that was stopped) there is nowhere to go */
 static JSValue h_travel(JSContext* c, JSValueConst self, int argc, JSValueConst* argv) {
     Mod* m = mod_of(c);
     int32_t ask, activity;
     if (JS_ToInt32(c, &ask, argv[0]) || JS_ToInt32(c, &activity, argv[1])) return JS_EXCEPTION;
     int answer = G.host.travel && !G.interrupted ? G.host.travel(G.host.user, ask, activity) : ask == D1MOD_TRAVEL_MAY ? -1 : 0;
     if (ask == D1MOD_TRAVEL_GO && answer == 1) say(m->info.id, "asks for activity %d", (int)activity);
+    if (ask == D1MOD_TRAVEL_DIRECTOR && answer == 1) say(m->info.id, "asks for the Director");
+    if (ask == D1MOD_TRAVEL_STATE) return JS_NewInt32(c, answer);
     return answer < 0 ? JS_UNDEFINED : JS_NewBool(c, answer);
 }
 

@@ -40,7 +40,7 @@ typedef struct {
     /* the cooldown of the player's own sprint: 0 = none, 1 = the game's own rule, which the runtime also
      * asks for once no running mod wants it away */
     void (*sprint_cooldown)(void*, int on);
-    /* from a social space straight to a destination (an activity's index): what is asked is one of D1MOD_TRAVEL_* */
+    /* from a social space or a patrol straight to a destination (an activity's index): what is asked is one of D1MOD_TRAVEL_* */
     int (*travel)(void*, int ask, int activity);
     /* the controller whose buttons the game's prompts show in place of the DualShock 4's, by its name ("Xbox 360"),
      * or NULL for the game's own, which the runtime also asks for once the mod that chose one is off. 0: no such */
@@ -48,8 +48,10 @@ typedef struct {
 } D1ModHost;
 
 /* HERE: 1 while a destination can be taken. MAY: 1 when the game would let the player in, 0 when not, -1 when that
- * isn't known yet. GO: 1 when it was passed on */
-enum { D1MOD_TRAVEL_HERE, D1MOD_TRAVEL_MAY, D1MOD_TRAVEL_GO };
+ * isn't known yet. GO: 1 when it was passed on. DIRECTOR: the same, for the game's own Director (when it is up, to close it).
+ * STATE: what came of the last of these two: one of the next line, or D1MOD_TRAVEL_TO + the activity they are on the way to */
+enum { D1MOD_TRAVEL_HERE, D1MOD_TRAVEL_MAY, D1MOD_TRAVEL_GO, D1MOD_TRAVEL_DIRECTOR, D1MOD_TRAVEL_STATE };
+enum { D1MOD_TRAVEL_NOTHING, D1MOD_TRAVEL_LOADING, D1MOD_TRAVEL_UP, D1MOD_TRAVEL_REFUSED, D1MOD_TRAVEL_FAILED, D1MOD_TRAVEL_TO = 16 };
 
 typedef struct {
     const char* where; /* "title|select|orbit|loading|world" ("loading" includes films) */

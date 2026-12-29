@@ -59,8 +59,9 @@ static void sprint_cooldown(void* u, int on) {
     printf("sprint cooldown %s\n", on ? "the game's own" : "none");
 }
 
-/* "travel 93 !94": in a social space, let into 93 and not into 94; "travel": not in one */
-static int in_social, let_in[32], shut_out[32], n_in, n_out;
+/* "travel 93 !94": in a social space or on patrol, let into 93 and not into 94; "travel": somewhere else.
+ * "travelled loading|director|refused|failed|<activity>": what came of what the mod asked for */
+static int in_social, state, let_in[32], shut_out[32], n_in, n_out;
 static int listed(const int* list, int n, int activity) {
     for (int i = 0; i < n; i++)
         if (list[i] == activity) return 1;
@@ -69,7 +70,9 @@ static int listed(const int* list, int n, int activity) {
 static int travel(void* u, int ask, int activity) {
     if (ask == D1MOD_TRAVEL_HERE) return in_social;
     if (ask == D1MOD_TRAVEL_GO) printf("travel to %d\n", activity);
-    if (ask == D1MOD_TRAVEL_GO) return in_social;
+    if (ask == D1MOD_TRAVEL_DIRECTOR) printf("the Director\n");
+    if (ask == D1MOD_TRAVEL_GO || ask == D1MOD_TRAVEL_DIRECTOR) return in_social;
+    if (ask == D1MOD_TRAVEL_STATE) return state;
     return listed(let_in, n_in, activity) ? 1 : listed(shut_out, n_out, activity) ? 0 : -1;
 }
 static void set_travel(char* s) {
@@ -79,6 +82,13 @@ static void set_travel(char* s) {
         if (*p == '!' && n_out < 32) shut_out[n_out++] = atoi(p + 1);
         else if (*p != '!' && n_in < 32) let_in[n_in++] = atoi(p);
     }
+}
+static void set_state(const char* s) {
+    static const char* const names[] = {"nothing", "loading", "director", "refused", "failed"};
+    s += strspn(s, " ");
+    state = D1MOD_TRAVEL_TO + atoi(s);
+    for (int i = 0; i < 5; i++)
+        if (!strcmp(s, names[i])) state = i;
 }
 static int button_icons(void* u, const char* controller) {
     printf("button icons: %s\n", controller ? controller : "the game's own");
@@ -166,6 +176,8 @@ int main(int argc, char** argv) {
             game.element = element;
         } else if (!strcmp(word, "travel")) {
             set_travel(buf + used);
+        } else if (!strcmp(word, "travelled")) {
+            set_state(buf + used);
         } else if (!strcmp(word, "connect") || !strcmp(word, "disconnect")) {
             d1mod_net_state(word[0] == 'c');
         } else if (!strcmp(word, "net")) {

@@ -44,8 +44,17 @@ static int h_join(void* u, const char* session, const char* invitation) { return
 static void h_abilities(void* u, int rgb) { d1_abilities_colour(rgb); }
 static void h_sprint(void* u, int cooldown) { d1_sprint_cooldown(cooldown); }
 static int h_travel(void* u, int ask, int activity) {
-    return ask == D1MOD_TRAVEL_HERE ? d1_travel_here() : ask == D1MOD_TRAVEL_MAY ? d1_travel_may(activity) : d1_travel_go(activity);
+    switch (ask) {
+    case D1MOD_TRAVEL_HERE: return d1_travel_here();
+    case D1MOD_TRAVEL_MAY: return d1_travel_may(activity);
+    case D1MOD_TRAVEL_GO: return d1_travel_go(activity);
+    case D1MOD_TRAVEL_DIRECTOR: return d1_travel_director();
+    case D1MOD_TRAVEL_STATE: return d1_travel_state();
+    }
+    return 0;
 }
+_Static_assert((int)D1MOD_TRAVEL_NOTHING == D1_TRAVEL_NOTHING && (int)D1MOD_TRAVEL_LOADING == D1_TRAVEL_LOADING && (int)D1MOD_TRAVEL_UP == D1_TRAVEL_DIRECTOR &&
+               (int)D1MOD_TRAVEL_REFUSED == D1_TRAVEL_REFUSED && (int)D1MOD_TRAVEL_FAILED == D1_TRAVEL_FAILED && (int)D1MOD_TRAVEL_TO == D1_TRAVEL_TO, "the same answers");
 static int h_buttons(void* u, const char* controller) { return d1_prompts_pad(controller); }
 static const D1ModHost k_host = {NULL, h_rect, h_text, h_width, h_clip, h_log, h_send, h_capture, h_join, h_abilities, h_sprint, h_travel, h_buttons};
 

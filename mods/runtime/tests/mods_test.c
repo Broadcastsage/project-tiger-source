@@ -40,7 +40,7 @@ static char scratch[512], state[600];
 static double now;
 static char where[16] = "orbit";
 static const char* element = "";
-static int social, shut_activity, travelled = 1;
+static int social, shut_activity, travelled = 1, travel_state, in_menu;
 
 static void note(const char* fmt, ...) {
     va_list ap;
@@ -91,7 +91,9 @@ static void sprint_cooldown(void* u, int on) {
 static int travel(void* u, int ask, int activity) {
     if (ask == D1MOD_TRAVEL_HERE) return social;
     if (ask == D1MOD_TRAVEL_GO) note("travel to %d\n", activity);
-    if (ask == D1MOD_TRAVEL_GO) return travelled;
+    if (ask == D1MOD_TRAVEL_DIRECTOR) note("the Director\n");
+    if (ask == D1MOD_TRAVEL_GO || ask == D1MOD_TRAVEL_DIRECTOR) return travelled;
+    if (ask == D1MOD_TRAVEL_STATE) return travel_state;
     return activity == 7 ? -1 : activity != shut_activity;
 }
 static int button_icons(void* u, const char* controller) {
@@ -190,7 +192,7 @@ static int start(const char* release, const char* user, const char* server, cons
 }
 
 static void frame(double later) {
-    D1ModGame game = {where, "", "You", 0, element};
+    D1ModGame game = {where, "", "You", in_menu, element};
     now += later;
     d1mod_frame(1920, 1080, 1, now, &game);
 }
@@ -634,6 +636,34 @@ static void travels(void) {
     SAW("log guide: false,true,false,,false\n");
     NOT_SAW("asks for activity");
 
+    /* the Director, and every answer to what came of it */
+    static const struct { int state; const char* says; } answers[] = {
+        {D1MOD_TRAVEL_NOTHING, "log pilot: undefined"}, {D1MOD_TRAVEL_LOADING, "log pilot: loading"}, {D1MOD_TRAVEL_UP, "log pilot: director"},
+        {D1MOD_TRAVEL_REFUSED, "log pilot: refused"},   {D1MOD_TRAVEL_FAILED, "log pilot: failed"},   {D1MOD_TRAVEL_TO, "log pilot: 0"},
+        {D1MOD_TRAVEL_TO + 302, "log pilot: 302"},
+    };
+    mod(r, "pilot", "mod.every(1, () => mod.log(String(mod.travel.state()))); mod.on('key', () => mod.travel.director());");
+    social = travelled = 1;
+    CHECK(start(r, NULL, "test", "pilot") == 1);
+    for (size_t i = 0; i < sizeof answers / sizeof *answers; i++) {
+        clear();
+        travel_state = answers[i].state;
+        frame(1.1);
+        check(strstr(out, answers[i].says) != NULL, answers[i].says, __LINE__);
+    }
+    travel_state = 0;
+    d1mod_stop();
+    mod(r, "pilot", "mod.every(1, () => mod.log('asked: ' + mod.travel.director()));");
+    CHECK(start(r, NULL, "test", "pilot") == 1);
+    frame(1.1);
+    SAW("the Director\nlog pilot: asks for the Director\nlog pilot: asked: true\n");
+    travelled = 0;
+    clear();
+    frame(1.1);
+    SAW("log pilot: asked: false\n");
+    NOT_SAW("asks for the Director");
+    CHECK(start(r, NULL, "test", "guide") == 1);
+
     /* a game that has no answer: nowhere to go */
     D1ModHost without = host;
     without.travel = NULL;
@@ -737,6 +767,74 @@ static void tower_travel(void) {
     d1mod_stop();
     snprintf(where, sizeof where, "orbit");
     travelled = 1;
+}
+
+/* the same mod with the game's own Director */
+static void tower_director(void) {
+    enum { M = 16 };
+    social = 1, travelled = 1, travel_state = 0, in_menu = 0;
+    CHECK(start(mods_dir, NULL, "this-pc", "tower-travel") == 1);
+    snprintf(where, sizeof where, "world");
+    CHECK(d1mod_set_setting("tower-travel", "director", "true"));
+    frame(0.1);
+    CHECK(press(M));
+    SAW("the Director\n");
+    NOT_SAW("capture 1"); /* the game keeps its keys: it is the game's own page */
+    travel_state = D1MOD_TRAVEL_LOADING;
+    frame(0.1);
+    travel_state = D1MOD_TRAVEL_UP;
+    in_menu = 1;
+    clear();
+    frame(0.1);
+    CHECK(!count("text "));
+    CHECK(press(M)); /* the same key closes it */
+    SAW("the Director\n");
+    travel_state = D1MOD_TRAVEL_NOTHING;
+    clear();
+    frame(0.1);
+    CHECK(!press(M) && !count("the Director")); /* closed: now that menu is another one */
+    in_menu = 0;
+    frame(0.1);
+
+    /* a click, on one of ours and on one the list doesn't have */
+    static const struct { int activity; const char* line; } clicks[] = {{302, "On the way: The Devils' Lair|"}, {60, "On the way|"}};
+    for (int i = 0; i < 2; i++) {
+        CHECK(press(M));
+        travel_state = D1MOD_TRAVEL_UP;
+        frame(0.1);
+        travel_state = D1MOD_TRAVEL_TO + clicks[i].activity;
+        if (i) snprintf(where, sizeof where, "loading"); /* the way out was faster than the picture */
+        clear();
+        frame(0.1);
+        check(strstr(out, clicks[i].line) != NULL, clicks[i].line, __LINE__);
+        CHECK(!press(M));
+        snprintf(where, sizeof where, "loading");
+        frame(7);
+        snprintf(where, sizeof where, "world");
+        clear();
+        frame(0.1);
+        frame(7);
+        NOT_SAW("On the way"); /* there, and nothing left over */
+        NOT_SAW("The game stayed here.");
+    }
+
+    /* not let in: said so, nothing else opens. No Director: the list */
+    CHECK(press(M));
+    travel_state = D1MOD_TRAVEL_REFUSED;
+    clear();
+    frame(0.1);
+    SAW("You can't go there yet.|");
+    NOT_SAW("Where to?|");
+    CHECK(press(M));
+    travel_state = D1MOD_TRAVEL_FAILED;
+    clear();
+    frame(0.1);
+    SAW("capture 1");
+    SAW("The Director can't be opened now. Here is the list.|");
+    SAW("Where to?|");
+    d1mod_stop();
+    snprintf(where, sizeof where, "orbit");
+    travel_state = 0;
 }
 
 /* whose buttons the prompts show: the last mod to choose wins, and the game's own are back whichever way that mod ends */
@@ -1285,6 +1383,7 @@ int main(int argc, char** argv) {
     no_sprint_cooldown();
     travels();
     tower_travel();
+    tower_director();
     buttons();
     the_button_icons();
     chat();

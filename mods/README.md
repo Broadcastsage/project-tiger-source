@@ -11,7 +11,7 @@ The game stays as it was. Anything extra is a **mod**, and every mod is **off un
 - **The files in `mods` are not checked for changes.** Whatever is in that folder runs when you switch it on, so
   don't put files from anyone else there. An update of the game puts its own versions back.
 - A mod only draws on the screen, colours your own ability boxes, picks the button icons, takes the cooldown off your own sprint, reads the keys you
-  press, talks to the server you play on, and in the Tower can ask the game to take you to an activity it would let you
+  press, talks to the server you play on, and in the Tower or on patrol can ask the game to take you to an activity it would let you
   into. It cannot read or write your files, start programs or reach the internet on its own. Of your Guardian it is told the
   name and the element of your subclass, and nothing about enemies or positions.
 - If a mod keeps failing it is switched off until you restart the game, and the game tells you.
@@ -54,19 +54,22 @@ the Test server.
 
 ### Tower travel
 
-In the Tower (or another social space), press **M** (you can change it), choose a destination with the arrow keys and press
+In the Tower (or another social space) or on patrol, press **M** (you can change it), choose a destination with the arrow keys and press
 Enter. The game goes there by itself: orbit is only passed on the loading screen, with nothing to open or to launch.
 
 - Patrols, story missions, strikes and raids. What the game wouldn't let you into yet is grey. It is asked the questions it asks
   itself before it lets you in: quests, level, add-ons and the size of your fireteam.
-- For the Crucible you still go by way of orbit.
+- **In the game's own Director:** switch that on below the mod's switch, and M opens the Director instead of the list. Click an
+  activity and you are on your way, there is no launch button. M or the game's own back button closes it. If it can't be opened, the list comes.
+- In a mission, a strike, a raid or the Crucible the key does nothing.
+- From the list you still go to the Crucible by way of orbit.
 - Your fireteam comes along, as when the leader launches from orbit, but there is no countdown to warn them. Only the
   fireteam's leader has the list.
 - With a controller only, there is no list: it needs a keyboard.
 - It runs on **This PC** and the **Test server**. On Our servers once somebody has tried it on a shared server and with a fireteam.
 
 Seen in the game on This PC (build 56578, native): patrol in the Cosmodrome, a story mission and two strikes, each straight from the
-Tower. Not tried yet: raids, with a fireteam, and on a shared server. There the matchmaking stays the server's: a strike still waits as
+Tower. Not tried yet: the Director, leaving a patrol, raids, with a fireteam, and on a shared server. There the matchmaking stays the server's: a strike still waits as
 long for other players as it does from orbit.
 
 ### Button icons
@@ -139,9 +142,11 @@ as [No sprint cooldown](no-sprint-cooldown/mod.json) does.
 | `mod.game` | `{where, activity, player, inMenu, element}`; `where` is `title`, `select`, `orbit`, `loading` or `world`; `element` is your own subclass's, to read only: `arc`, `solar`, `void`, or empty while it isn't known. The event `game` tells of every change |
 | `mod.hud.abilityColour(colour)` | the colour of your own grenade and melee boxes, `0xRRGGBB`; with nothing, the game's own. It is the game's own again when the mod is switched off or stops |
 | `mod.player.sprintCooldown(on)` | `false`: the player's own sprint has no cooldown, as with the artifact Memory of Jolder; `true` or nothing: the game's own rule. That is back once no running mod wants the cooldown away |
-| `mod.travel.here()` | true in a social space, while the player is the one who takes the fireteam somewhere |
+| `mod.travel.here()` | true in a social space or on patrol, while the player is the one who takes the fireteam somewhere |
 | `mod.travel.may(activity)` | whether the game would let them into the activity with that index (56578): true, false, or undefined while it isn't known; ask again |
-| `mod.travel.go(activity)` | the game goes there, through orbit without a stop. True when it was asked; what came of it is in the game's log (`[travel]`) |
+| `mod.travel.go(activity)` | the game goes there, through orbit without a stop. True when it was asked; `state()` and the game's log (`[travel]`) say what came of it |
+| `mod.travel.director()` | opens the game's own Director; the game goes where the player clicks. While it is up: closes it. True when it was asked |
+| `mod.travel.state()` | what came of the last of these two: `loading`, `director` (it is up), `refused` (the game wouldn't let them in), `failed`, the index of the activity they are on the way to, or undefined |
 | `mod.hud.buttonIcons(controller)` | whose buttons the prompts show while a controller is used: `Xbox 360`, `Xbox One` or `PS3`; with nothing, the game's own. `false` when the game has none for that name. They are the game's own again when the mod is switched off or stops |
 | `mod.join(session, invitation)` | as if the player had accepted that invitation |
 | `mod.log(...)` | a line in the game's log |
@@ -175,8 +180,8 @@ Build the host once (`make mods` in `native/`), then:
 
 It prints what the mod draws and sends. An events file has one event per line: `connect`, `disconnect`,
 `net <json>`, `key <name> [down|up|shift|ctrl|alt]`, `text <characters>`, `wheel <number>`,
-`where <place> [menu]`, `element <arc|solar|void>`, `travel [<activity> ...] [!<activity> ...]` (in a social space, let into
-the first and not into those with `!`; nothing: not in one), `at <seconds>`, `frame [width height]`; `#` starts a comment. See
+`where <place> [menu]`, `element <arc|solar|void>`, `travel [<activity> ...] [!<activity> ...]` (in a social space or on patrol, let into
+the first and not into those with `!`; nothing: somewhere else), `travelled <what mod.travel.state() says>`, `at <seconds>`, `frame [width height]`; `#` starts a comment. See
 [chat/events.txt](chat/events.txt).
 
 ## For the games

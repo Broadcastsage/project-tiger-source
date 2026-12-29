@@ -117,6 +117,11 @@
                 if (!Number.isInteger(activity)) throw new Error('travel.go needs an activity');
                 return host.travel(2, activity);
             },
+            director: () => host.travel(3, 0),
+            state() {
+                const n = host.travel(4, 0);
+                return n >= 16 ? n - 16 : [undefined, 'loading', 'director', 'refused', 'failed'][n];
+            },
         },
         keyName(setting) {
             const v = Object.prototype.hasOwnProperty.call(mod.settings, setting) ? mod.settings[setting] : setting;

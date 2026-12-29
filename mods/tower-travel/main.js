@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2026 Project Tiger contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
-// In the Tower: a list of destinations. The game goes to the one picked by itself, without stopping in orbit.
+// In the Tower or on patrol: a list of destinations, or the game's own Director. The game goes to the one picked by itself, without stopping in orbit.
 'use strict';
 
 const TEXT = {
@@ -8,9 +8,11 @@ const TEXT = {
     keys: 'Arrows: choose   Enter: go   Esc: close',
     hint: ': pick a destination',
     going: 'On the way: ',
+    away: 'On the way',
     long: '   (still looking for others, or loading)',
     shut: "You can't go there yet.",
     stuck: 'The game stayed here. Try again, or go by way of orbit.',
+    list: "The Director can't be opened now. Here is the list.",
 };
 // Activity indexes of 56578, with the names of ps4/fixtures/56578/worlds/activities.tsv (tests/test_tower_travel.py). A strike has several there, one
 // for each playlist and difficulty; these are the ones the game lets a level 40 into on its own (type ACTIVITY_TYPE_STRIKE; seen on This PC, 28 Dec).
@@ -52,7 +54,8 @@ const COLOUR = { open: 0xffffffff, shut: 0x8c8c8cff, title: 0xffe066ff, dim: 0xb
 let open = false, tab = 0, was = false;
 const row = PLACES.map(() => 0);
 let note = null; // { text, colour, until }
-let going = null; // { name, since, left }: left once the Tower is behind us
+let going = null; // { name, since, left }: left once this place is behind us
+let asked = false; // for the Director: what comes of it is awaited
 
 const here = () => mod.game.where === 'world' && mod.travel.here();
 const say = (text, colour, seconds) => { note = { text, colour, until: mod.now() + seconds }; };
@@ -61,6 +64,31 @@ function close() {
     if (!open) return;
     open = false;
     mod.input.capture(false);
+}
+
+function showList() {
+    open = mod.input.capture(true);
+    if (open) note = null;
+    return open;
+}
+
+function onTheWay() {
+    return going.name ? TEXT.going + going.name : TEXT.away;
+}
+
+// what came of the Director: the game says so a moment later
+function look() {
+    const state = mod.travel.state();
+    if (state === 'loading' || state === 'director') return;
+    asked = false;
+    if (typeof state === 'number') {
+        const place = PLACES.flatMap(([, list]) => list).find(([activity]) => activity === state);
+        going = { name: place ? place[1] : '', since: mod.now(), left: mod.game.where !== 'world' };
+    } else if (state === 'refused') {
+        say(TEXT.shut, COLOUR.refused, 3);
+    } else if (state === 'failed' && mod.game.where === 'world' && !mod.game.inMenu && here() && showList()) {
+        say(TEXT.list, COLOUR.refused, HINT);
+    }
 }
 
 function move(by) {
@@ -81,10 +109,15 @@ function go() {
 
 mod.on('key', ev => {
     if (!open) {
-        if (!ev.down || ev.repeat || ev.key !== mod.settings.open || ev.alt || ev.ctrl || mod.game.inMenu || going || !here()) return false;
-        open = mod.input.capture(true);
-        if (open) note = null;
-        return open;
+        if (!ev.down || ev.repeat || ev.key !== mod.settings.open || ev.alt || ev.ctrl || going || !here()) return false;
+        if (asked) return mod.travel.director(); // the same key closes it
+        if (mod.game.inMenu) return false;
+        if (mod.settings.director && mod.travel.director()) {
+            asked = true;
+            note = null;
+            return true;
+        }
+        return showList();
     }
     if (!ev.down) return false;
     switch (ev.key) {
@@ -130,10 +163,11 @@ function line(text, colour, w, h, size) {
 
 mod.on('draw', () => {
     const { w, h, scale } = mod.draw.size(), size = 18 * scale, now = mod.now();
+    if (asked) look();
     if (going && now - going.since >= LONGEST) going = null;
     if (mod.game.where !== 'world') {
         // a strike looks for others for up to a minute, and all there is to see is black
-        if (going) line(TEXT.going + going.name + (now - going.since > SLOW ? TEXT.long : ''), COLOUR.title, w, h, size);
+        if (going) line(onTheWay() + (now - going.since > SLOW ? TEXT.long : ''), COLOUR.title, w, h, size);
         return;
     }
     const can = here();
@@ -143,7 +177,7 @@ mod.on('draw', () => {
         going = null;
         say(TEXT.stuck, COLOUR.refused, HINT);
     }
-    if (going) line(TEXT.going + going.name, COLOUR.title, w, h, size);
+    if (going) line(onTheWay(), COLOUR.title, w, h, size);
     else if (note && now < note.until && !mod.game.inMenu) line(note.text, note.colour, w, h, size);
     if (!can) close();
     if (!open) return;

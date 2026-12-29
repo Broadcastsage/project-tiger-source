@@ -166,6 +166,8 @@ int main(void) {
     g_answer[93] = KNOWN | YES;
     assert(k_host.travel(NULL, D1MOD_TRAVEL_HERE, 0) == 1 && k_host.travel(NULL, D1MOD_TRAVEL_MAY, 93) == 1);
     assert(k_host.travel(NULL, D1MOD_TRAVEL_GO, 93) == 1 && g_go == 93);
+    assert(k_host.travel(NULL, D1MOD_TRAVEL_DIRECTOR, 0) == 1 && g_director == 1 && k_host.travel(NULL, D1MOD_TRAVEL_STATE, 0) == D1MOD_TRAVEL_LOADING);
+    g_director = g_outcome = 0;
     g_here = 0;
     g_go = -1;
 
