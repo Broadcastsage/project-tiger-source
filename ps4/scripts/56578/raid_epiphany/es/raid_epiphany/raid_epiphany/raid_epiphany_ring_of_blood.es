@@ -289,6 +289,7 @@ def quiet():
         o_hallway_end_barriers[i].delete_object()
     be_central[0].shut()
     be_statues.shut()
+    sq_statue_turret.kill()                    # ours: Eyes stay where they were put down, eight more at each statue, and the client has room for 40 units
     o_statue_barrier.delete_object()
     o_taken_area_fx.set_device_position(0)
 

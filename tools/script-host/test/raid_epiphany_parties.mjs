@@ -220,22 +220,22 @@ export const warpriest = ({ kps = 1.2, read = 5, every = 8, health = 95, leave =
 };
 
 // Golgoroth's maze: nobody to fight; they are at its end `walk` seconds later, one after the other. chest: the seconds at which each of the four plates is stepped
-// on, by number, before that ("0:5,1:12").
-export const maze = ({ walk = 60, chest = "", stats = {} } = {}) => {
+// on, by number, before that ("0:5,1:12"). away=n: n of them never come to its end.
+export const maze = ({ walk = 60, chest = "", away = 0, stats = {} } = {}) => {
   const steps = chest ? String(chest).split(",").map((x) => x.split(":").map(Number)) : []; let began;
   return (w) => {
     if (w.phase !== "chamber_phase") return;
     began ??= w.now; const t = (w.now - began) / 10;
     if (t >= 3) w.area(32);
     for (const [n, at] of steps) { if (t >= at && t < at + 2) w.monitor(`chamber_phase.pm_plate[${n}]`, 1); else if (t >= at + 2) w.monitor(`chamber_phase.pm_plate[${n}]`, 0); }
-    const there = Math.min(w.players.length, Math.max(0, Math.floor((t - walk) / 1.5) + 1));
+    const there = Math.min(w.players.length - away, Math.max(0, Math.floor((t - walk) / 1.5) + 1));
     w.monitor("chamber_phase.pm_chamber_end", there, there === w.players.length); stats.maze = t;
   };
 };
 
 // Golgoroth: `first` seconds after the sack over him hangs it is shot; `ready` seconds after the other sacks hang one of them is, and a moment later his back: the
 // next of the party has his Gaze. Hurt, he loses 1/`health` of his life a second. chain=n: n more take the Gaze over, each `swap` seconds after the last.
-// nameless=1: the client says only that it came to that, not who it was. slow=1: nobody shoots him until the enrage_timer is up. dry=1: no shot reaches a sack.
+// nameless=1: the client says only that it came to that, not who it was. slow=1: nobody shoots him until the enrage_timer is up. dry=1: nobody shoots the other sacks.
 export const golgoroth = ({ kps = 1.5, first = 8, ready = 14, health = 34, chain = 0, swap = 17, nameless = 0, slow = 0, dry = 0, stats = {} } = {}) => {
   const RAGE = 0x8691556e, BACK = 0x1cc2e75a; let hangs, hurt, looks, took, turn, last;
   const zero = () => { hangs = looks = undefined; hurt = turn = 0; took = 0; last = 1; };
@@ -248,8 +248,9 @@ export const golgoroth = ({ kps = 1.5, first = 8, ready = 14, health = 34, chain
     if (effect("ho_wipe")?.players) { w.dead = true; stats.why = [...(stats.why ?? []), "the end of the timer"]; for (const h of w.hopOns.values()) h.state = {}; return; }
     shoot(w, kps, (n) => !/ultra|visage/.test(n));
     const sack = w.up("boss_pool.o_poison_sack");
-    if (sack && !dry && s(sack.madeAt) >= first) w.destroy("boss_pool.o_poison_sack");
+    if (sack && s(sack.madeAt) >= first) w.destroy("boss_pool.o_poison_sack");
     const boss = w.alive((n) => n === "sq_ultra_ogre").length > 0;
+    if (boss) stats.woke ??= w.now / 10;
     if (!boss || slow) return;
     const sacks = [0, 1, 2, 3, 4, 5].filter((n) => w.up(`hardmode_pool[${n}].o_poison_sack`));
     if (!sacks.length) hangs = undefined; else hangs ??= w.now;
@@ -276,8 +277,8 @@ export const golgoroth = ({ kps = 1.5, first = 8, ready = 14, health = 34, chain
 };
 
 // The Transept: they go by its triggers one after the other, `gap` seconds apart, stand on the first plate from `plate` to `plate` + 8, and are all on the other
-// side `walk` seconds after the start.
-export const transept = ({ walk = 70, gap = 4, plate = 20, stats = {} } = {}) => {
+// side `walk` seconds after the start. away=n: n of them never are.
+export const transept = ({ walk = 70, gap = 4, plate = 20, away = 0, stats = {} } = {}) => {
   const WAY = [["pt_lure[0]", 2], ["pt_lure[1]", 5], ["pt_start_ram_rod_a", 5], ["pt_start_ram_rod_b", 24], ["pt_start_ram_rod_d", 44], ["pt_start_notch_boss", 58], ["pt_lure[2]", 62]]; let began; const past = new Set();
   return (w) => {
     if (w.phase !== "traps_phase") return;
@@ -285,7 +286,7 @@ export const transept = ({ walk = 70, gap = 4, plate = 20, stats = {} } = {}) =>
     if (t >= 1) w.area(144);
     w.players.forEach((key, k) => { for (const [name, at] of WAY) if (t >= at + k * gap && !past.has(`${name}/${k}`)) { past.add(`${name}/${k}`); w.trigger(name, key); } });
     w.monitor("pm_ziggurat_0", t >= plate && t < plate + 8 ? 1 : 0);
-    const there = Math.min(w.players.length, Math.max(0, Math.floor((t - walk) / gap) + 1));
+    const there = Math.min(w.players.length - away, Math.max(0, Math.floor((t - walk) / gap) + 1));
     w.monitor("traps_phase.pm_door_to_transition_complete", there, there === w.players.length); stats.over = t;
   };
 };

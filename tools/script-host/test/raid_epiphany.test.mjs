@@ -167,15 +167,37 @@ describe("the King's Fall replay on the content export", { skip: skipReplay }, (
     assert.deepEqual(stats.oryx.rounds.map((r, i, all) => i > 0 && r === all[i - 1]).filter(Boolean), [], "his fist comes down on another plate every round");
   });
 
+  // The client has places for 40 units (Crota's End, #2188): what is asked for beyond them never comes.
+  for (const [part, phase, options] of [
+    ["hall", "ring_of_blood_phase", { kps: 0.1 }],
+    ["golgoroth", "ogre_boss_phase", { kps: 0.1, health: 200 }],
+    ["oryx", "oryx_boss_phase", { kps: 0.05, lights: 2 }],
+  ]) {
+    it(`keeps within the client's 40 units when hardly anything is shot: ${part}`, async () => {
+      const P = await import("./raid_epiphany_parties.mjs");
+      const party = P[part](options);
+      let most = 0;
+      const w = await play(phase, (world) => {
+        party(world);
+        most = Math.max(most, world.alive().reduce((n, s) => n + s.alive.length, 0));
+      }, phase === PHASES.at(-1) ? (world) => world.complete : next(phase));
+      assert.ok(w.complete || w.phase !== phase, `goes on (at ${w.now / 10} s)`);
+      assert.ok(most <= 40, `${most} stood at once`);
+    });
+  }
+
   // What goes wrong for a party, and what the raid makes of it.
   for (const [name, part, phase, options, check] of [
-    ["Golgoroth wakes after three minutes when no shot reaches his first sack", "golgoroth", "ogre_boss_phase", { dry: 1 }, (w) => assert.ok(w.now > 1800 && w.wiped === 0, `at ${w.now / 10} s`)],
-    ["and every Gaze has a pool all the same", "golgoroth", "ogre_boss_phase", { dry: 1 }, (w, s) => assert.deepEqual([w.wiped, s.lies?.size], [0, s.gazes.length])],
+    ["Golgoroth sleeps until his first sack is shot, also for longer than three minutes", "golgoroth", "ogre_boss_phase", { first: 400 }, (w, s) => assert.ok(s.woke >= 400 && s.woke < 410 && w.wiped === 0, `woke at ${s.woke} s`)],
+    ["a Gaze has a pool when a sack was shot", "golgoroth", "ogre_boss_phase", {}, (w, s) => assert.deepEqual([w.wiped, s.gazes.length > 0, s.lies?.size], [0, true, s.gazes.length])],
+    ["and none when nobody shot one", "golgoroth", "ogre_boss_phase", { dry: 1 }, (w, s) => assert.deepEqual([w.wiped, s.gazes.length > 0, s.lies?.size], [0, true, undefined])],
     ["the Daughters' song without an aura ends the attempt", "daughters", "scepter_phase", { late: 1 }, (w, s) => assert.deepEqual([w.wiped, s.why], [1, ["the song"]])],
     ["a plate left at the Daughters makes the platforms fade, and they come again", "daughters", "scepter_phase", { off: 1 }, (w) => assert.equal(w.wiped, 0)],
     ["who falls on his way up to the Relic is followed by another", "daughters", "scepter_phase", { fall: 1 }, (w, s) => assert.ok(new Set(s.torn).size >= 2, String(s.torn))],
     ["Oryx' chest not hurt enough ends the attempt", "oryx", "oryx_boss_phase", { weak: 1 }, (w, s) => assert.deepEqual([w.wiped, s.why], [1, ["the Darkness"]])],
     ["Oryx regains the favor of the Darkness when no light bursts on him", "oryx", "oryx_boss_phase", { dark: 1 }, (w, s) => assert.deepEqual([w.wiped, s.bursts >= 16, s.rounds.length >= 5], [0, true, true])],
+    ["a player who never comes to the maze's end does not hold the others", "maze", "chamber_phase", { away: 1 }, (w) => assert.ok(w.now < 1500 && w.wiped === 0, `at ${w.now / 10} s`)],
+    ["nor one who never gets over the Transept", "transept", "traps_phase", { away: 1 }, (w) => assert.ok(w.now < 1700 && w.wiped === 0, `at ${w.now / 10} s`)],
     ["a player who never comes to the Daughters' door does not hold the others", "daughters", "scepter_phase", { away: 1 }, (w) => assert.equal(w.wiped, 0)],
     ["a chest nobody takes does not keep Oryx away", "daughters", "scepter_phase", { leave: 1 }, (w) => assert.equal(w.wiped, 0)],
     // his four events: action_complete, attack_complete, interrupt_complete, control_portal

@@ -8,6 +8,9 @@
 # stands. Shot, it is gone, and its pool lies there for some twenty seconds; what the pool
 # does to whoever stands in it is the object's own. A sack nobody shot swells up to the end
 # and goes. The seconds are those of one run of the original. Our name for the class.
+#
+# The sack's health is the client's: 750, and it fills up again when nobody has hit it for four
+# seconds. Emptied, the object goes some two seconds later, and only then is it reported gone.
 
 object o_ultra_ogre_poison
 object o_poison_sack
@@ -22,20 +25,8 @@ def hang(pours):
     sc_go.kill()
     sc_hang.restart()
 
-def hangs():
-    return _hangs
-
 def is_shot():
     return _shot
-
-# As if shot.
-def burst():
-    if _hangs:
-        sc_hang.kill()
-        o_poison_sack.delete_object()
-        _hangs = false
-        _shot = true
-        sc_pool.restart()
 
 # What hangs swells up and goes. A pool that lies there already stays its time.
 def go():

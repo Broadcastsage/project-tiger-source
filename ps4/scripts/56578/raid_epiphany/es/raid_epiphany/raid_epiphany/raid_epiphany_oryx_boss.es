@@ -273,17 +273,21 @@ script sc_corner_3():
     acolytes(3, 2)
 
 # Two Acolytes out of the blight there. With a Centurion they bring an Eye along; without one they
-# put one down themselves, in an attempt's first round only, and then again once it is gone.
+# put one down themselves, in an attempt's first round only, and then again once it is gone. Ours: who still
+# stands there from the round before counts. The client has room for 40 units, and past that the Shade never comes.
 def acolytes(n, out_of):
     blight[out_of].open()
     sleep(4)                                   # open value
     those = [sq_lurk[n]]
     if anchors[n] == 1:
         those = [sq_lurk[n], sq_lurk_turret[n], sq_anchor_add[n]]
+    lurking = sq_lurk[n].alive_count()
     for sq in those:
         sq.activate_temperament("0x1EB290E3")
-        sq.reinforce(1)
-    sq_lurk[n].reinforce(1)                    # (two of them)
+        if sq.alive_count() == 0:
+            sq.reinforce(1)
+    if lurking < 2:
+        sq_lurk[n].reinforce(1)                # (two of them)
     sleep(1.8)                                 # open value
     for sq in those:
         sq.deactivate_temperament("0x1EB290E3")
@@ -508,8 +512,9 @@ script sc_thrall_in_turn():
     while true:
         for i in [0, 4, 1, 5]:
             sq_skivers[i].set_task(0)
-            blight[i].open()
-            thrall_come(i)
+            if sq_skivers[i].alive_count() < 3:    # ours, as at the corners
+                blight[i].open()
+                thrall_come(i)
             sleep(1.7)                         # open value
 
 # --- The Taken Thrall ---

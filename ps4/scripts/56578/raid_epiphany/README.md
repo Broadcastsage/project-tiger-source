@@ -70,6 +70,8 @@ For the other encounters no number has been worked out. None of this has been tr
 
 ## Waits that end by themselves (ours)
 
+- The maze and the Transept end when everybody is at their end, or 60 s after the first of them is; the next part
+  brings along who is not there.
 - The Daughters' door shuts nobody out for good: it opens when the whole party is above it, or 20 s after the first of them is.
 - The Daughters' chest goes 300 s after it appears if nobody opens it.
 - A lost report does not hang the fight: every wait for one of Oryx' or the Shade's events and orders ends by itself (30 s;
@@ -79,6 +81,15 @@ For the other encounters no number has been worked out. None of this has been tr
 - One named exception: Oryx' last call. A call of which neither report comes within 30 s is made again, and after five in a
   row he falls, because the raid could otherwise never be finished on a client that does not send them.
 
+## No more than 40 enemies at once (ours)
+
+The client has places for 40 units (Crota's End, #2188). What is asked for beyond them never comes, a boss' own helpers
+included, so a party that shoots little could hang. The scripts keep below that by themselves:
+
+- Hall of Souls: the Eyes go with their statue; before, each statue left up to eight more.
+- Golgoroth: he and his Hive are 40 when nobody shoots them. Exploders come only while there is room.
+- Oryx: whoever still stands at a corner from the round before counts, and is not made up for.
+
 ## What the client does by itself
 
 Much of the raid is the game's own effects, and the scripts only put them on somebody, wait for what the
@@ -87,6 +98,10 @@ its kills, what Golgoroth's Gaze needs, the aura that keeps the Darkness off, wh
 world and what he can take there, what a Corrupted Light does to Oryx. The host's part for that is
 described in [`PROTOCOL.md`](../../../../tools/script-host/PROTOCOL.md): reports with a player's key, a
 named member's events and second health, filters by player, status and volume.
+
+Golgoroth's sacks are shot in the client too: each has 750 health and fills up again when nobody has hit it for four
+seconds. He sleeps until the first one is gone, however long that takes, and a Gaze has a pool only if somebody shot a
+sack.
 
 ## Not written, and open
 

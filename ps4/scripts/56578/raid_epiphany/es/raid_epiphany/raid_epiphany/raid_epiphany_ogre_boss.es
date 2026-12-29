@@ -74,6 +74,7 @@ bool fallen = false
 bool taken = false
 bool gazes = false
 bool gaze_is_over = false
+bool on_their_way = false      # his waves are still coming in
 bool came_at_all = false
 string heard = ""
 
@@ -129,10 +130,8 @@ def the_taken_are_here():
     return taken
 
 script sc_golgoroth():
-    # Stand-in, ours: shots at a sack do nothing in this build yet, so after three minutes the first
-    # one goes by itself and he wakes. Shot, he wakes at once.
-    sleep_until_timeout(boss_pool.is_shot(), 180)
-    boss_pool.go()
+    # He sleeps until the sack over him is shot, however long that takes.
+    sleep_until(boss_pool.is_shot(), 0.25)
     sleep(0.5)
     awake = true
     c_lifetime_script_utilities.get_lifetime_sensor().set_quarantine(32, tv_quarantine_area, "raid_epiphany_chamber")
@@ -167,6 +166,7 @@ script sc_thrall():
         sleep(3)
 
 script sc_waves():
+    on_their_way = true
     sq_waves[0].respawn()
     sq_waves[1].respawn()
     for sq in sq_wizard:
@@ -178,13 +178,30 @@ script sc_waves():
     sq_waves[2].respawn()
     sleep(3)
     sq_waves[3].respawn()
+    sleep(1)
+    on_their_way = false
 
-# Exploders while somebody has his Gaze, every fifteen seconds, and once more after it.
+# Exploders while somebody has his Gaze, every fifteen seconds, and once more after it. Ours: only
+# while the client has room for one more, which is 40 units; with him, his other Hive are 40 when nobody shoots them.
 script sc_exploders():
     while gazes:
         sleep(15)
         for i in range(0, 3):
-            sq_exploders[i].reinforce(1)
+            if standing() < 40 and not on_their_way:
+                sq_exploders[i].reinforce(1)
+
+# Before his Hive come again: what is left of the Exploders would be one too many.
+def exploders_go():
+    for sq in sq_exploders:
+        if sq.alive_count() > 0:
+            sq.kill()
+
+def standing():
+    n = 1
+    for squads in [sq_waves, sq_wizard, sq_denial_thrall, sq_exploders]:
+        for sq in squads:
+            n = n + sq.alive_count()
+    return n
 
 # --- The sacks ---
 
@@ -193,17 +210,6 @@ script sc_sacks():
         hardmode_pool[i].hang(true)
         if i % 2 == 1:
             sleep(0.5)
-
-# Stand-in, ours: shots at a sack do nothing in this build yet, so when somebody has his Gaze and
-# no sack of this round was shot, one bursts by itself: a pool to hurt him from.
-def one_bursts():
-    for pool in hardmode_pool:
-        if pool.is_shot():
-            return
-    for pool in hardmode_pool:
-        if pool.hangs():
-            pool.burst()
-            return
 
 def sacks_go():
     for pool in hardmode_pool:
@@ -227,7 +233,6 @@ script sc_gaze():
         sleep_until(is_taken(), 0.25)
         gazes = true
         sc_exploders.restart()
-        one_bursts()
         while heard != "":
             player = heard
             if player == "?":
@@ -283,9 +288,11 @@ script sc_again():
     if taken:
         sleep(10.8)
     else:
+        exploders_go()
         sc_thrall.restart()
         sleep_until_timeout(taken, 20)
         if not taken:
+            exploders_go()
             sc_waves.restart()
             sleep(2)
     sc_sacks.restart()
@@ -297,6 +304,7 @@ script sc_taken():
     taken = true
     sc_thrall.kill()
     sc_waves.kill()
+    on_their_way = false
     for squads in [sq_waves, sq_wizard, sq_denial_thrall, sq_exploders]:
         for sq in squads:
             sq.activate_temperament("0x1FFF4789")

@@ -20,6 +20,8 @@ static_array<player_monitor, 4> pm_plate
 static_array<hop_on, 4> ho_hidden_chest_rumble
 encounter_handle raid_epiphany_traps
 player_monitor pm_chamber_end
+raid_epiphany_patience patience
+int all_in_seconds = 60        # ours: how long the rest have once the first of them is at the end; Golgoroth's place brings along who is not there
 sequence s_first_lock_opened
 sequence s_door_opened
 
@@ -32,7 +34,9 @@ script main():
     no_chest_door_a.create()
     sc_hidden_chest.wake()
     # or a later area: its bundle is active only for a client in it, so a spot on the way that was passed by holds nothing (ours)
-    sleep_until(pm_chamber_end.test_all_inside() or raid_epiphany_traps.entered(), 0.25)
+    sleep_until(pm_chamber_end.test_any_inside() or raid_epiphany_traps.entered(), 0.25)
+    patience.allow(all_in_seconds)
+    sleep_until(pm_chamber_end.test_all_inside() or raid_epiphany_traps.entered() or patience.is_up(), 0.25)
     sc_hidden_chest.kill()
 
 script sc_hidden_chest():
