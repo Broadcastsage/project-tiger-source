@@ -179,6 +179,7 @@ void d1_hle_trace_mark(const char* why); // D1_HLE_TRACE=1: report the HLE calls
 
 // calls a guest function on a terminal frame (see stub.S)
 PS4_SYSV_ABI u64 d1_call_guest(void* fn, u64 a0, u64 a1, u64 a2);
+void d1_guest_fp(void);  // hle_kernel.c: this thread computes as a PS4 thread does; call it before the game's code runs there
 
 // ---- event queues / memory (hle_kernel.c) ----
 typedef struct GEqueue GEqueue;

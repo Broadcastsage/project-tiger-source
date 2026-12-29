@@ -1249,6 +1249,7 @@ static void* game_main(void* arg) {
     Tcb* tcb = d1_tcb_create();
     d1_tcb_set(tcb);
     d1_thread_adopt_main("Game:Main");
+    d1_guest_fp();
     for (int i = 1; i < g_num_modules; i++) {
         Module* m = &g_modules[i];
         char w[96];
