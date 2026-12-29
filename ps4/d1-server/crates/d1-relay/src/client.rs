@@ -784,7 +784,16 @@ mod tests {
 
     /// A port number free for now, and a config whose lab and loopback addresses both need it (TCP on both, UDP on the lab one).
     fn move_cfg(move_taken_ports: bool) -> (ClientConfig, u16) {
-        let p = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Free for one of the three is not free for all: Windows keeps ranges of ports for itself, others for UDP than for
+        // TCP, and says 10013 for them.
+        let p = (0..1000)
+            .find_map(|_| {
+                let tcp = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+                let p = tcp.local_addr().ok()?.port();
+                let _others = (std::net::UdpSocket::bind(("127.0.0.1", p)).ok()?, std::net::TcpListener::bind(("127.0.0.3", p)).ok()?);
+                Some(p)
+            })
+            .expect("a port that is free on both addresses");
         let ports = Allowlist {
             role0: crate::ports::RolePorts { tcp: vec![p], udp: vec![p] },
             role1: crate::ports::RolePorts { tcp: vec![p], udp: vec![] },
