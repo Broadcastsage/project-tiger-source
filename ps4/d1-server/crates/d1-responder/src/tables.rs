@@ -354,6 +354,9 @@ mod tests {
         assert_eq!(t.rules[&(12, 60)].refund_policy, 2, "Air Guitar revokes its licence on refund");
         assert_eq!(t.rules[&(12, 60)].refund_limit, 15);
         assert_eq!(t.items[&3598].bucket, 2, "the Khvostov is a primary weapon");
+        // The first 160 were missing once: the Hunter's Common to Rare armour.
+        let missing: Vec<u16> = (0..=u16::MAX).filter(|c| crate::content::item_hash(*c).is_some() && !t.items.contains_key(c)).collect();
+        assert!(missing.is_empty(), "items of the client without a row: {missing:?}");
         assert_eq!(t.activities[&166].completion, Some((132, 3, 42)), "Restoration completes sub 42");
         assert_eq!(t.activities[&164].completion, Some((130, 3, 40)), "A Guardian Rises completes sub 40");
         assert_eq!(t.activities[&0].name, "Tower");

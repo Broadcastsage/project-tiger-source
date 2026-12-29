@@ -13,9 +13,9 @@ dismantle gives back is named by the client data, per item, not invented by a se
     def +0x78  u32 item hash          def +0x88 u8 bucket, +0x8A u8 tier, +0x8B u8 instanced
     action +0x28 progression rewards (u64 count, i64 offset)   action +0x38 u32 action type hash
     action +0x40 u16 reward set       action +0x42 i16 reward item
-The item table (class `0x80801933`) holds 24-byte rows {u32 hash, u32 0, u64 0, u32 definition tag,
-u32 0}, not in content-index order: the content index comes from capture-rig/item-content-index.tsv
-(`d1-oracle item-index`), joined on the item hash.
+The item table (class `0x80801933`) holds, from +0x30 on, as many 24-byte rows as its count at +0x08 says:
+{u32 hash, u32 0, u64 0, u32 definition tag, u32 0}, not in content-index order. The content index comes from
+capture-rig/item-content-index.tsv (`d1-oracle item-index`), joined on the item hash.
 """
 import argparse
 import hashlib
@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import d1paths  # sibling: local paths from D1_ROOT or paths.json
 
 ITEM_TABLE = '0x80a5ffbe'
-ROW, FIRST_ROW = 24, 0xF30
+ROW, FIRST_ROW = 24, 0x30
 ACTIONS = {0xB2084C93: 'shard'}
 
 
@@ -121,7 +121,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         table = entry(ITEM_TABLE, tmp)
         by_hash = {}
-        for i in range((len(table) - FIRST_ROW) // ROW):
+        rows = struct.unpack_from('<Q', table, 0x08)[0]
+        if rows != (len(table) - FIRST_ROW) // ROW:
+            ap.error(f'{ITEM_TABLE} says it holds {rows} rows, but {(len(table) - FIRST_ROW) // ROW} fit')
+        for i in range(rows):
             h, _, _, tag = struct.unpack_from('<IIQI', table, FIRST_ROW + ROW * i)
             by_hash[h] = f'{tag:#x}'
         tags = {ci: (h, by_hash[h]) for ci, h in content.items() if h in by_hash}

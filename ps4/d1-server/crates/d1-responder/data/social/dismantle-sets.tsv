@@ -4,12 +4,12 @@
 # client data; the responder keeps them in a labelled placeholder table.
 reward_set	items	tier	bucket
 -1	372	4	29
-21	150	1	8
+21	225	1	8
 22	75	1	2
 64	3	255	1
-171	33	2	7
+171	65	2	7
 172	6	5	7
-173	100	4	11
+173	144	4	11
 174	68	4	7
 175	65	2	7
 176	6	5	7
