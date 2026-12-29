@@ -351,6 +351,9 @@ The Crucible, strikes and patrols use the same brains. These are not behind a se
   together; standing where it was told to stand is not taken for being stuck; a reload is held for 0.9 s.
 - What a life against the game's own enemies teaches no longer moves the Crucible's knobs (`_learn_pve` in `brain-memory.json`).
 - Bots are put beside you only where there is floor.
+- Looking for a way may cost so much and no more (`PLAN_NODES`, `PLAN_S` in `brain.py`): in The Devils' Lair a search for a way that there is not once took 24 s, and all bots stood
+  still. Offline on that map (64,000 polygons, 200 pairs of places up to 120 m apart, a third of them without a way): 7.8 s at worst before, 0.14 s now, with the same ways found.
+  Nobody looks again for 20 s, or until the map has a new way; a bot without one goes as near as it gets.
 
 Off unless you ask for them:
 
