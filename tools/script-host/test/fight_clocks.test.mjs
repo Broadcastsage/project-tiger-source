@@ -58,6 +58,7 @@ const NAMED = [
   ["_event_warsat_2factions.esu", "not fighting", "a public event's next wave: it ends with its own four minutes or the Warsat"],
   ["_event_warsat_drop_3.esu", "not fighting", "a public event's next wave: it ends with its own four minutes or the Warsat"],
   ["_event_warsat_drop_one.esu", "not fighting", "a public event's next wave: it ends with its own four minutes or the Warsat"],
+  ["enc_crypt_reliquary.es", "boss_done", "brings the boss's next call of Shanks, which nobody has to kill; only his death sets boss_done"],
   ["_event_warsat_only_3.esu", "not fighting", "a public event's next wave: it ends with its own four minutes or the Warsat"],
   ["_event_walker.esu", "not fighting", "a public event's next ship: it ends with its own five minutes or the Walker"],
   ["_event_skirmish.esu", "stage == 0", "two factions' next wave, whoever hides: the fight ends with its own five minutes, and nobody has to win it"],
