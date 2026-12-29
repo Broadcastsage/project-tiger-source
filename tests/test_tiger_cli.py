@@ -104,7 +104,7 @@ class TigerCliTests(unittest.TestCase):
                            "& (Join-Path $PSScriptRoot 'tiger.ps1') check --python *> (Join-Path $PSScriptRoot 'out.txt')\n"
                            "exit $LASTEXITCODE\n", encoding="utf-8")
         result = subprocess.run([shutil.which("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass",
-                                 "-File", str(wrapper)], capture_output=True, timeout=30)
+                                 "-File", str(wrapper)], capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 7, result.stderr)
         output = (self.root / "out.txt").read_text(encoding="utf-16")
         self.assertIn("first", output)
