@@ -99,12 +99,14 @@ player_trigger pt_left_hall bind(tv_left_hall)
 trigger_volume tv_right_hall
 player_trigger pt_right_hall bind(tv_right_hall)
 encounter_handle moon_raid_1_audio
+encounter_handle raid1_lens_hall
 int song_seconds = 150     # from the first shot to the end of her song
 int left_wizard_seconds = 31    # from the first shot, in one run of the original
 int right_wizard_seconds = 43   # after the left one
 int wave_seconds = 24
 int thrall_seconds = 14
 int crowded = 8            # no new Thrall while more than this many are left
+int full = 18              # and nobody new on the two sides while more than this many are left of all (ours, see there())
 bool here = false          # the room is furnished: the root puts the barriers up
 bool sealed = true         # it is shut
 bool started = false
@@ -155,8 +157,20 @@ def cleared():
 def leave():
     sc_left_hall.kill()
     sc_right_hall.kill()
-    for sq in [sq_intro_acolytes[0], sq_intro_acolytes[1], sq_intro_acolytes[2], sq_kneeling_knight_1, sq_kneeling_knight_2, sq_intro_knight_1, sq_intro_knight_2, sq_intro_boomer_1, sq_intro_boomer_2, sq_top_cleaver_left, sq_top_cleaver_right, sq_left_wizard, sq_right_wizard, sq_turret_left, sq_turret_right, sq_left_acolytes_1, sq_left_acolytes_2, sq_left_cleaver_1, sq_left_cleaver_2, sq_right_acolytes_1, sq_right_acolytes_2, sq_right_cleaver_1, sq_right_cleaver_2, sq_left_hall_acolytes_1, sq_left_hall_acolytes_2, sq_left_hall_knight, sq_left_hall_cleaver_1, sq_right_hall_acolytes_1, sq_right_hall_acolytes_2, sq_right_hall_knight, sq_right_hall_cleaver_1, sq_boss, sq_boss_knight_1, sq_boss_knight_2, sq_thrall_left_1, sq_thrall_left_2, sq_thrall_right_1, sq_thrall_right_2]:
+    for sq in everybody():
         sq.kill()
+    sq_boss.kill()
+
+def everybody():
+    return [sq_intro_acolytes[0], sq_intro_acolytes[1], sq_intro_acolytes[2], sq_kneeling_knight_1, sq_kneeling_knight_2, sq_intro_knight_1, sq_intro_knight_2, sq_intro_boomer_1, sq_intro_boomer_2, sq_top_cleaver_left, sq_top_cleaver_right, sq_left_wizard, sq_right_wizard, sq_turret_left, sq_turret_right, sq_left_acolytes_1, sq_left_acolytes_2, sq_left_cleaver_1, sq_left_cleaver_2, sq_right_acolytes_1, sq_right_acolytes_2, sq_right_cleaver_1, sq_right_cleaver_2, sq_left_hall_acolytes_1, sq_left_hall_acolytes_2, sq_left_hall_knight, sq_left_hall_cleaver_1, sq_right_hall_acolytes_1, sq_right_hall_acolytes_2, sq_right_hall_knight, sq_right_hall_cleaver_1, sq_boss_knight_1, sq_boss_knight_2, sq_thrall_left_1, sq_thrall_left_2, sq_thrall_right_1, sq_thrall_right_2]
+
+# How many of them there are. The client holds 40 units at once, its own list has no more places (56578 0x144590), and one
+# there is no room for waits until somebody falls. The two Wizards keep the room shut: they must never be the ones who wait.
+def there():
+    n = 0
+    for sq in everybody():
+        n = n + sq.alive_count()
+    return n
 
 def put(sq, row, task):
     sq.set_objective(row)
@@ -176,6 +190,7 @@ script sc_fight():
     sleep_until(pt_start_encounter.is_triggered() or pt_left_hall.is_triggered() or pt_right_hall.is_triggered(), 0.5)
     sleep_until(roused() or pt_left_hall.is_triggered() or pt_right_hall.is_triggered(), 0.5)
     started = true
+    raid1_lens_hall.leave()
     sq_kneeling_knight_1.deactivate_temperament("temper_raid_idle")
     sq_kneeling_knight_2.deactivate_temperament("temper_raid_idle")
     sc_song.wake()
@@ -224,6 +239,7 @@ script sc_song():
 script sc_sides():
     turn = 0
     while true:
+        sleep_until(there() <= full, 1)
         if turn == 0:
             again(sq_left_acolytes_1, obj_left_side, 3)
             again(sq_right_acolytes_1, obj_right_side, 1)

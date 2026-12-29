@@ -68,7 +68,7 @@ def begin():
 def finish():
     over = true
 
-# Crota's fight begins (raid1_lens_council.leave has why).
+# Ir Yut's fight begins, or Crota's (raid1_lens_council.leave and there() have why).
 def leave():
     sc_hall.kill()
     sc_waves.kill()

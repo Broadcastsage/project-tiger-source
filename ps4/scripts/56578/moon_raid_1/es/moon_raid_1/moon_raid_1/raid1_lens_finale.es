@@ -100,6 +100,7 @@ int sword_cue_seconds = 3  # from his death to the cue's part for the sword (2.5
 int between_swords = 14    # and from its end to the next Swordbearer
 int boomer_seconds = 60
 int wave_seconds = 26
+int full = 18              # nobody new comes in the waves while more than this many are left (ours, see there())
 int enrage_seconds = 540
 int presence_seconds = 10  # ours: how often his presence is put on anew
 int patience = 6           # swords he bears before he loses it
@@ -218,8 +219,19 @@ def over():
     ho_no_regen.clear_filter()
     moon_raid_1_audio.crota_dead()
     sleep(2)
-    for sq in [sq_knights_red_center, sq_knights_left_chamber, sq_knights_right_chamber, sq_acolytes_left_hall, sq_acolytes_left_hall_initial, sq_acolytes_right_hall, sq_acolytes_right_hall_initial, sq_acolytes_center, sq_knights_boomer_left, sq_knights_boomer_right, sq_knights_cleaver_left, sq_knights_cleaver_right, sq_ogre_left, sq_ogre_right, sq_thrall[0], sq_thrall[1], sq_thrall[2], sq_thrall[3], sq_thrall[4]]:
+    for sq in everybody():
         sq.kill()
+
+def everybody():
+    return [sq_knights_red_center, sq_knights_left_chamber, sq_knights_right_chamber, sq_acolytes_left_hall, sq_acolytes_left_hall_initial, sq_acolytes_right_hall, sq_acolytes_right_hall_initial, sq_acolytes_center, sq_knights_boomer_left, sq_knights_boomer_right, sq_knights_cleaver_left, sq_knights_cleaver_right, sq_ogre_left, sq_ogre_right, sq_thrall[0], sq_thrall[1], sq_thrall[2], sq_thrall[3], sq_thrall[4]]
+
+# How many of them there are: one the client has no room for waits until somebody falls (raid1_lens_council.there has why), and
+# that must not be Crota, nor the Swordbearer.
+def there():
+    n = 0
+    for sq in everybody():
+        n = n + sq.alive_count()
+    return n
 
 # The middle, the right, the middle, the left.
 # On once, not kept on: the chalice takes it off its bearer every 1.4 s (hosted runs, 27 and 28 December 2026), and kept
@@ -268,6 +280,7 @@ script sc_waves():
         wave_duration.reset(wave_seconds)
         wave_duration.start()
         sleep_until(wave_duration.is_expired(), 0.5)
+        sleep_until(there() <= full, 1)
         if turn == 0:
             again(sq_thrall[0], obj_thrall_waves, 0)
             again(sq_acolytes_right_hall, obj_initial_assault, 8)

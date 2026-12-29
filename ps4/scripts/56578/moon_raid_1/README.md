@@ -92,6 +92,19 @@ The hall's chest door shuts a minute after the party came in in that run. Here i
 
 The Bridge asks for six, as in the original. With fewer in the party it asks for fewer (`near_hands`, `far_hands` in `raid1_lens_bridge.es`); that is ours.
 
+## Room for who has to come
+
+The client holds 40 units at once: its own list of them has no more places (56578 `0x144590`, forty numbers from `+0xC` on, their counts at
+`+0xAC`). A squad or a named member there is no room for is not lost: the client tries again in every frame until somebody has fallen
+(`0x177ba0`, `0x1beb40`). The bridge, the hall and the bosses' room are one area, so whoever the party runs past lives on. In the replay, with a party
+that kills one enemy every five seconds, Ir Yut's two Wizards were asked for as units 57 and 58, and Crota's fight grew to 61 units, with no room for
+the next Swordbearer. Without the Wizards the crystal room stays shut. A lab run with a crowd of 38 fits it (#2188); for the crystal room (#2075) it is
+inferred.
+
+**Ours:** who is left at the bridge goes when the hall begins, who is left in the hall when Ir Yut's fight does, and hers when Crota's does. No new group
+comes at her sides, or in Crota's waves, while more than `full` (18) of that fight are left. The same party then has the Wizards at 29 and 22, and at most
+32 units with Crota. What the original did with those who are left is not known.
+
 ## Run it
 
 ```sh
