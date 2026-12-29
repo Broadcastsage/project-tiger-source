@@ -21,6 +21,16 @@
 //                      D1_MOUSE_RAW=0 keeps the earlier route that re-centres the system cursor.
 //   D1_MOUSE_LOOK_SENS  look sensitivity (default D1_MOUSE_SENS, else 1).
 //   D1_MOUSE_ADS_SENS   multiplies it while aim (L2, control 0) is held (default 1).
+//   D1_MOUSE_MATCH_AXES=1  a count turns as far up as sideways; by default each axis keeps the
+//                      game's own stick speed.
+//   D1_MOUSE_DIRECT=1  (or F10 > Mouse) the mouse turns the view itself. Off by default. The stick
+//                      handling builds the turn speed up while the stick is held over (0x91CEA0),
+//                      caps it (0x91D417), slows or drags it near a target (0x901580), and lets it
+//                      change only so much a frame (0x920B90, the speed kept at +0x110/+0x114 of
+//                      the player): a mouse then starts late, glides on and loses fast flicks.
+//                      Direct look writes the frame's angle over the result (0x91D9B5) and sets the
+//                      kept speed to the wanted one (0x920C7B), for a second after the mouse last
+//                      moved, so a pad keeps all of it.
 //   D1_MOUSE_INVERT_Y=1 inverts the mouse's pitch (the game's own invert setting acts on the
 //                      stick only).
 //                      No reticle friction or slowdown is added to the mouse, as on Destiny 2's PC
@@ -102,6 +112,9 @@ std::atomic<int> g_probe_hits{0};
 // D1: atomics, since the F10 panel (D1Video) changes them while the game thread reads them.
 std::atomic<float> g_look_sensitivity{1.0f};
 std::atomic<float> g_ads_sensitivity{1.0f};
+bool g_match_axes = false;
+std::atomic<bool> g_direct{false};
+bool g_direct_ready = false; // its three detours are in place
 std::atomic<bool> g_invert_y{false};
 
 bool EnvOn(const char* name) {
@@ -128,6 +141,8 @@ constexpr u64 LookSite = 0x91C7DC;
 constexpr std::array<u8, 7> LookSpan = {0x48, 0x89, 0x9D, 0xE0, 0xFC, 0xFF, 0xFF};
 constexpr u64 PlayerZeroInputRecord = 0x273EFE0; // per-player array 0x273ED40 + 0x2A0
 constexpr u64 DeltaTimeRbpOffset = 0x2DC;
+// The two turn speeds 0x928670, called right after the look site, multiplies the rates by.
+constexpr u64 LookSpeedRbpOffset = 0x228;
 constexpr u64 LookYawRate = 0x2CC;
 constexpr u64 LookPitchRate = 0x2D4;
 #ifdef _WIN32
@@ -615,6 +630,9 @@ void PS4_SYSV_ABI MouseLookRaw(D1DetourRegisters* regs, u64) {
     if (!ValidLookDt(dt)) {
         return; // the counts wait for the next frame
     }
+    if (g_direct_ready && g_direct.load(std::memory_order_relaxed)) {
+        return; // DirectLook takes the counts, at the end of this same function
+    }
     const auto [dx, dy] = g_motion.Take();
     if (dx == 0.0f && dy == 0.0f) {
         return; // an idle mouse leaves the stick's look alone
@@ -622,7 +640,18 @@ void PS4_SYSV_ABI MouseLookRaw(D1DetourRegisters* regs, u64) {
     const auto* aim = reinterpret_cast<const u8*>(regs->r13); // control 0: L2, aim
     const float sensitivity =
         EffectiveSensitivity(g_look_sensitivity.load(), g_ads_sensitivity.load(), aim[2] != 0);
-    const LookAdd add = LookRates(dx, dy, dt, sensitivity, g_invert_y.load());
+    LookAdd add = LookRates(dx, dy, dt, sensitivity, g_invert_y.load());
+    if (g_match_axes) {
+        const float yaw_speed = LoadFloat(regs->rbp - LookSpeedRbpOffset);
+        const float pitch_speed = LoadFloat(regs->rbp - LookSpeedRbpOffset + sizeof(float));
+        const float match = PitchMatch(yaw_speed, pitch_speed);
+        add.pitch *= match;
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true)) {
+            LOG_INFO(Lib_VideoOut, "D1 mouse: stick turn speeds {} sideways, {} up; pitch x{}",
+                     yaw_speed, pitch_speed, match);
+        }
+    }
     const float yaw = LoadFloat(regs->r13 + LookYawRate) + add.yaw;
     const float pitch = LoadFloat(regs->r13 + LookPitchRate) + add.pitch;
     if (std::isfinite(yaw) && std::isfinite(pitch)) {
@@ -630,6 +659,99 @@ void PS4_SYSV_ABI MouseLookRaw(D1DetourRegisters* regs, u64) {
         StoreFloat(regs->r13 + LookPitchRate, pitch);
     }
 }
+// Direct look (D1_MOUSE_DIRECT, see the top): the three sites, all reached once a frame by the
+// player's look 0x91B500 and by what applies it, 0x920B90.
+constexpr u64 ZoomSite = 0x91D4D3;
+constexpr std::array<u8, 7> ZoomSpan = {0x4C, 0x8B, 0xA5, 0xC8, 0xFC, 0xFF, 0xFF};
+constexpr u64 TurnSite = 0x91D9B5;
+constexpr std::array<u8, 7> TurnSpan = {0x48, 0x8B, 0x85, 0xB8, 0xFC, 0xFF, 0xFF};
+constexpr u64 KeptSpeedSite = 0x920C7B;
+constexpr std::array<u8, 7> KeptSpeedSpan = {0x48, 0x89, 0x85, 0x30, 0xFD, 0xFF, 0xFF};
+u64 g_direct_until = 0; // game thread only: direct look holds until then (ms)
+
+bool DirectNow() {
+    return g_direct.load(std::memory_order_relaxed) && SDL_GetTicks() < g_direct_until;
+}
+
+// Marks the zoom of a frame without a scope: the game writes it only for a weapon that has one.
+void PS4_SYSV_ABI ClearZoom(D1DetourRegisters* regs, u64) {
+    StoreFloat(regs->rbp - 0x254, 0.0f);
+}
+
+void PS4_SYSV_ABI DirectLook(D1DetourRegisters* regs, u64) {
+    u64 record = 0;
+    std::memcpy(&record, reinterpret_cast<const void*>(regs->rbp - 0x348), sizeof(record));
+    if (record != MemoryPatcher::g_eboot_address + PlayerZeroInputRecord ||
+        !g_direct.load(std::memory_order_relaxed)) {
+        return;
+    }
+    const float dt = LoadFloat(regs->rbp - DeltaTimeRbpOffset);
+    if (CursorActive() || !GameHasFocus() || !ValidLookDt(dt)) {
+        return;
+    }
+    const auto [dx, dy] = g_motion.Take();
+    if (dx != 0.0f || dy != 0.0f) {
+        g_direct_until = SDL_GetTicks() + 1000;
+    } else if (!DirectNow()) {
+        return; // a pad has the view
+    }
+    const float scoped = LoadFloat(regs->rbp - 0x254);
+    const float zoom = scoped != 0.0f ? scoped / LoadFloat(regs->rbp - 0x2C0) : 1.0f;
+    const auto* aim = reinterpret_cast<const u8*>(record); // control 0: L2, aim
+    const float sensitivity =
+        EffectiveSensitivity(g_look_sensitivity.load(), g_ads_sensitivity.load(), aim[2] != 0);
+    const LookAdd turn = LookAngles(dx, dy, sensitivity, zoom, g_invert_y.load());
+    StoreFloat(regs->r15 + 0x14, turn.yaw);
+    StoreFloat(regs->r15 + 0x18, turn.pitch);
+    // What the game reads next as the stick's look: whether the player looks around, and which way
+    // against the recoil.
+    const LookAdd rates = LookRates(dx, dy, dt, sensitivity, g_invert_y.load());
+    StoreFloat(record + LookYawRate, rates.yaw);
+    StoreFloat(record + LookPitchRate, rates.pitch);
+}
+
+// The kept turn speed becomes the wanted one, so the limit on its change has nothing to hold back.
+// Also counts, for the log, how far the view was asked to turn and how far it did.
+void PS4_SYSV_ABI KeepWantedSpeed(D1DetourRegisters* regs, u64) {
+    if (regs->r13 != 0) {
+        return; // the player's offset: another player
+    }
+    const u64 player = regs->rbx;
+    const float yaw_speed = LoadFloat(regs->rbp - 0x238);
+    const float pitch_speed = LoadFloat(regs->rbp - 0x23C);
+    const float dt = LoadFloat(regs->rbp - 0x270);
+    if (dt > 0.0001f) {
+        static float last_yaw = 0.0f, asked = 0.0f, late = 0.0f;
+        static double sum_asked = 0.0, sum_late = 0.0;
+        static u64 since = 0;
+        const float yaw = LoadFloat(player + 0x38);
+        const float turned = std::remainder(yaw - last_yaw, 6.2831853f);
+        if (std::abs(asked) < 1.0f) { // (not over a respawn or a cut)
+            late = std::abs(asked - turned);
+            sum_asked += std::abs(asked);
+            sum_late += late < 1.0f ? late : 0.0f;
+        }
+        last_yaw = yaw;
+        asked = yaw_speed * dt;
+        const u64 now = SDL_GetTicks();
+        if (now - since >= 5000) {
+            if (sum_asked > 0.05) {
+                LOG_INFO(Lib_VideoOut,
+                         "D1 mouse: {} look, {:.0f} degrees asked sideways, {:.1f} % not in the "
+                         "frame they were asked",
+                         DirectNow() ? "direct" : "stick", sum_asked * 57.29578,
+                         100.0 * sum_late / sum_asked);
+            }
+            sum_asked = sum_late = 0.0;
+            since = now;
+        }
+    }
+    if (DirectNow() && std::isfinite(yaw_speed) && std::isfinite(pitch_speed)) {
+        StoreFloat(player + 0x110, yaw_speed);
+        StoreFloat(player + 0x114, pitch_speed);
+    }
+}
+
 /// The mouse buttons now (LMB, RMB, MMB, X1, X2), as held time and frame count.
 std::array<Key, 5> SampleButtons() {
     static std::array<u64, 5> down_since{};
@@ -961,6 +1083,12 @@ void Install() {
     g_look_sensitivity = EnvFloat("D1_MOUSE_LOOK_SENS", g_sensitivity);
     g_ads_sensitivity = EnvFloat("D1_MOUSE_ADS_SENS", 1.0f);
     g_invert_y = EnvOn("D1_MOUSE_INVERT_Y");
+    if (const char* match = std::getenv("D1_MOUSE_MATCH_AXES")) {
+        g_match_axes = std::strcmp(match, "0") != 0;
+    }
+    if (const char* direct = std::getenv("D1_MOUSE_DIRECT")) {
+        g_direct = std::strcmp(direct, "0") != 0;
+    }
     g_absolute = EnvOn("D1_MOUSE_CURSOR_ABS");
     g_recentre = EnvOn("D1_MOUSE_CURSOR_RECENTRE");
     g_aim_latch = EnvOn("D1_MOUSE_AIM_LATCH");
@@ -1015,6 +1143,13 @@ void Install() {
             const auto look_detour = MouseLookRaw;
 #endif
             if (InstallD1Detour(LookSite, LookSpan, look_detour)) {
+                g_direct_ready = g_raw && InstallD1Detour(ZoomSite, ZoomSpan, ClearZoom) &&
+                                 InstallD1Detour(KeptSpeedSite, KeptSpeedSpan, KeepWantedSpeed) &&
+                                 InstallD1Detour(TurnSite, TurnSpan, DirectLook);
+                LOG_INFO(Lib_VideoOut, "D1 mouse: direct look {}",
+                         !g_direct_ready   ? "not available"
+                         : g_direct.load() ? "on"
+                                           : "off");
 #ifndef _WIN32
                 g_look_installed.store(true);
 #endif
@@ -1035,7 +1170,8 @@ void Install() {
 }
 
 LookSettings GetLookSettings() {
-    return {g_look_sensitivity.load(), g_ads_sensitivity.load(), g_invert_y.load()};
+    return {g_look_sensitivity.load(), g_ads_sensitivity.load(), g_invert_y.load(),
+            g_direct.load()};
 }
 
 void SetLookSettings(const LookSettings& settings) {
@@ -1046,6 +1182,7 @@ void SetLookSettings(const LookSettings& settings) {
         g_ads_sensitivity.store(settings.ads_sensitivity);
     }
     g_invert_y.store(settings.invert_y);
+    g_direct.store(settings.direct);
 }
 
 bool HidesHostPointer() {

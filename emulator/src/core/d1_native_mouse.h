@@ -29,6 +29,7 @@ struct LookSettings {
     float sensitivity;
     float ads_sensitivity;
     bool invert_y;
+    bool direct; // D1_MOUSE_DIRECT: the mouse turns the view itself, without the stick's handling
 };
 LookSettings GetLookSettings();
 void SetLookSettings(const LookSettings& settings);

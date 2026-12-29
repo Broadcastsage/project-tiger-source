@@ -33,6 +33,26 @@ inline LookAdd LookRates(float dx, float dy, float dt, float sensitivity, bool i
     return {-dx * gain, (invert_y ? -dy : dy) * gain};
 }
 
+/// Direct mouse look: the turn of one count, in radians, on both axes. It is what a count turned
+/// sideways at the game's default stick speed (120 degrees a second), so sensitivities carry over.
+constexpr float RadiansPerCount = StickSecondsPerCount * 2.0943952f;
+
+/// The yaw and pitch angles to turn by for dx, dy counts. zoom is the game's own slowdown of the
+/// look while a scope magnifies (1 without one).
+inline LookAdd LookAngles(float dx, float dy, float sensitivity, float zoom, bool invert_y) {
+    dx = std::clamp(dx, -MaxCountsPerLook, MaxCountsPerLook);
+    dy = std::clamp(dy, -MaxCountsPerLook, MaxCountsPerLook);
+    const float gain = RadiansPerCount * sensitivity * (zoom > 0.01f && zoom <= 4.0f ? zoom : 1.0f);
+    return {-dx * gain, (invert_y ? -dy : dy) * gain};
+}
+
+/// What to multiply the mouse's pitch rate by so a count turns as far up as sideways: the game
+/// then multiplies each axis by its own stick turn speed. 1 when the speeds make no sense.
+inline float PitchMatch(float yaw_speed, float pitch_speed) {
+    const float ratio = yaw_speed / pitch_speed;
+    return ratio >= 0.1f && ratio <= 10.0f ? ratio : 1.0f; // false for NaN too
+}
+
 /// The look sensitivity for a frame: the hip rate, times the ADS multiplier while aim is held.
 inline float EffectiveSensitivity(float hip, float ads_multiplier, bool aiming) {
     return aiming ? hip * ads_multiplier : hip;

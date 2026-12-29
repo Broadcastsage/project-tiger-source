@@ -54,4 +54,16 @@ int main() {
     // ADS multiplies the hip sensitivity only while aim is held.
     assert(Near(EffectiveSensitivity(1.5f, 0.5f, false), 1.5f));
     assert(Near(EffectiveSensitivity(1.5f, 0.5f, true), 0.75f));
+    // Direct look: the same angle on both axes, scaled by the sensitivity and a scope's zoom only.
+    const LookAdd direct = LookAngles(100, -100, 2.0f, 0.5f, false);
+    assert(Near(direct.yaw, direct.pitch));
+    assert(Near(direct.yaw, -100 * RadiansPerCount));
+    assert(Near(LookAngles(10, 10, 1.0f, 1.0f, true).pitch, -10 * RadiansPerCount));
+    assert(Near(LookAngles(10, 0, 1.0f, 0.0f, false).yaw, -10 * RadiansPerCount));
+    // The pitch makes up for the game's own speed on each axis; nonsense speeds change nothing.
+    assert(Near(PitchMatch(3.0f, 2.0f), 1.5f));
+    assert(Near(PitchMatch(2.0f, 2.0f), 1.0f));
+    assert(Near(PitchMatch(1.0f, 0.0f), 1.0f));
+    assert(Near(PitchMatch(0.0f, 0.0f), 1.0f));
+    assert(Near(PitchMatch(-1.0f, 1.0f), 1.0f));
 }

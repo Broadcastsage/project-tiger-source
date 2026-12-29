@@ -65,6 +65,7 @@ std::string error;
 float fov_degrees = 0.0f; // 0: the game's own field of view
 float look_sensitivity = 1.0f, ads_sensitivity = 1.0f;
 bool invert_y = false;
+bool mouse_direct = false;
 bool mouse_saved = false; // the config had mouse settings: applied on the first frame
 bool mouse_applied = false;
 int stats_mode = 0; // 0 off, 1 FPS, 2 full
@@ -115,6 +116,7 @@ bool Save() {
                                        {"look_sensitivity", look_sensitivity},
                                        {"ads_sensitivity", ads_sensitivity},
                                        {"invert_y", invert_y},
+                                       {"mouse_direct", mouse_direct},
                                        {"stats", stats_mode}});
         auto tmp = ConfigPath();
         tmp += ".d1-video.tmp";
@@ -748,8 +750,14 @@ void DrawVideoTab() {
 void DrawMouseTab() {
     Heading("Look");
     bool edited = false, done = false;
+    Label("Direct mouse");
+    if (ImGui::Checkbox("##direct", &mouse_direct)) {
+        edited = done = true;
+    }
+    Help("The view follows the mouse at once, with no smoothing, speed limit or aim pull. Off: the "
+         "console's stick handling.");
     Label("Look sensitivity");
-    ImGui::SliderFloat("##look", &look_sensitivity, 0.1f, 5.0f, "%.2f");
+    ImGui::SliderFloat("##look", &look_sensitivity, 0.1f, 10.0f, "%.2f");
     edited |= ImGui::IsItemEdited();
     done |= ImGui::IsItemDeactivatedAfterEdit();
     Label("Aiming multiplier");
@@ -767,11 +775,12 @@ void DrawMouseTab() {
         look_sensitivity = 1.0f;
         ads_sensitivity = 1.0f;
         invert_y = false;
+        mouse_direct = false;
         edited = done = true;
     }
     ImGui::Unindent(190.0f);
     if (edited || done) {
-        D1NativeMouse::SetLookSettings({look_sensitivity, ads_sensitivity, invert_y});
+        D1NativeMouse::SetLookSettings({look_sensitivity, ads_sensitivity, invert_y, mouse_direct});
     }
     if (done) {
         Save();
@@ -1210,6 +1219,7 @@ void Install() {
                 look_sensitivity = std::clamp(video.value("look_sensitivity", 1.0f), 0.05f, 10.0f);
                 ads_sensitivity = std::clamp(video.value("ads_sensitivity", 1.0f), 0.05f, 10.0f);
                 invert_y = video.value("invert_y", false);
+                mouse_direct = video.value("mouse_direct", false);
                 mouse_saved = true;
             }
         }
@@ -1352,10 +1362,14 @@ void Draw() {
         if (mouse_saved && !EnvSet("D1_MOUSE_INVERT_Y")) {
             look.invert_y = invert_y;
         }
+        if (mouse_saved && !EnvSet("D1_MOUSE_DIRECT")) {
+            look.direct = mouse_direct;
+        }
         D1NativeMouse::SetLookSettings(look);
         look_sensitivity = look.sensitivity;
         ads_sensitivity = look.ads_sensitivity;
         invert_y = look.invert_y;
+        mouse_direct = look.direct;
         mouse_applied = true;
     }
     ApplyFov(); // also puts it back if the game rewrites the override
