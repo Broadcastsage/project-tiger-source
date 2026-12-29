@@ -224,7 +224,7 @@ one unnamed cinematic (233). They play a video or launch another activity.
 |---|---|---|---|---|---|---|
 | Prison of Elders (and Prison of Elders: Taken) | partial | world verified (the client's table: `arena_champion`, Taken `arena_goldfish`); community (five rounds, the last a boss) | `D1_AH_ACTIVITY_FRAMEWORK` | #313, stream Q | unit | Waves and bosses need evidence. The two arena playlists (332, 333, 334) name no world. |
 | Challenge arenas (Skolas's Revenge and the others) | partial | world verified (the client's table: `arena_champion`, Challenge of the Elders `arena_angelfish`); community | as above | #313, stream Q | unit | As above. |
-| Challenge of the Elders (scored rounds) | partial | placeholder (threshold 30,000) | as above | #313 | unit | Scoring needs evidence. |
+| Challenge of the Elders (scored rounds) | partial | script (`arena_angelfish`): rounds, bosses and weeks from the client's own lists, the order inside a round ours; score a placeholder (threshold 30,000) | as above | #313 | unit | Scoring needs evidence. |
 | Archon's Forge | partial | community, `needs-evidence` (no manifest row of its own) | as above | #313 | unit | The Plaguelands patrol (424) now has its world (`plaguelands_patrol`, the client's table). Rise of Iron was never on the 360, so no capture. Tiers, timer and SIVA offerings are unknown. |
 
 ## 9. Crucible, Iron Banner and Trials

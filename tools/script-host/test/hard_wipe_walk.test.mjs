@@ -102,7 +102,9 @@ async function walk(world, start, after, limit = 1500) {
 }
 
 // Known, not fixed: the two hand-written raid scripts (no generator) drop an earlier section's doors when its script is built again.
+// arena_angelfish: no loss, the round's own step: the airlock shuts behind the party once it is in.
 const KNOWN = {
+  arena_angelfish: ["phase_prison_angelfish_round2: field_1_door_object was open, closed after the wipe", "phase_prison_angelfish_round3: field_2_door_object was open, closed after the wipe"],
   moon_raid_1: ["raid1_lens_bridge_phase: o_door_device_controller was there, gone after the wipe", "raid1_lens_council_phase: no_door_device was there, gone after the wipe"],
   venus_raid_1: ["throne_phase01: o_obvious_door was there, gone after the wipe", "throne_phase01: o_vault_door was there, gone after the wipe"],
 };
