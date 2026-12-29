@@ -185,6 +185,9 @@ pub enum HostMsg {
         /// `D1_AH_SCRIPTS_START_PHASE` (lab): start at this phase ordinal; omitted by default.
         #[serde(skip_serializing_if = "Option::is_none")]
         phase_index: Option<u32>,
+        /// Where the scripts' random numbers start; without it every run draws the same ones.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seed: Option<u32>,
     },
     Start,
     Tick { now: u64 },
@@ -872,6 +875,12 @@ pub fn parse_sidecar_line(line: &str) -> Result<Option<SidecarMsg>, String> {
         return Ok(None);
     }
     serde_json::from_str(line).map(Some).map_err(|e| format!("{e}: {line:.200}"))
+}
+
+/// A run's own seed for its scripts, from the clock: 1 to 2^31 - 2, the range of their generator.
+fn run_seed() -> u32 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    (now.as_micros() % 0x7FFF_FFFE) as u32 + 1
 }
 
 /// One host message as its line (no newline).
@@ -5664,6 +5673,8 @@ impl ScriptBridge {
             run.attempts += 1;
             match (self.launch)(&run.activity) {
                 Ok(mut link) => {
+                    let seed = run_seed();
+                    tracing::info!("script bridge: {}: random seed {seed}", run.activity.activity);
                     let hello = HostMsg::Hello {
                         proto: PROTO,
                         build: "56578".into(),
@@ -5672,6 +5683,7 @@ impl ScriptBridge {
                         incidents_path: self.config.incidents_path.clone(),
                         tick_hz: TICK_HZ,
                         phase_index: self.start_phase.get(&run.activity.index).copied(),
+                        seed: Some(seed),
                     };
                     match link.send(&hello) {
                         Ok(()) => {
@@ -8031,7 +8043,7 @@ pub(crate) mod tests {
         );
         let hello = host_line(&HostMsg::Hello {
             proto: 1, build: "56578".into(), activity: "cine_reveal".into(),
-            bundles_path: None, incidents_path: Some("i.tsv".into()), tick_hz: TICK_HZ, phase_index: None,
+            bundles_path: None, incidents_path: Some("i.tsv".into()), tick_hz: TICK_HZ, phase_index: None, seed: None,
         });
         assert_eq!(hello, r#"{"type":"hello","proto":1,"build":"56578","activity":"cine_reveal","incidents_path":"i.tsv","tick_hz":10}"#);
     }
@@ -8052,7 +8064,7 @@ pub(crate) mod tests {
     fn start_phase_hello_json_and_region() {
         let hello = |p| host_line(&HostMsg::Hello {
             proto: 1, build: "56578".into(), activity: "a".into(),
-            bundles_path: None, incidents_path: None, tick_hz: TICK_HZ, phase_index: p,
+            bundles_path: None, incidents_path: None, tick_hz: TICK_HZ, phase_index: p, seed: None,
         });
         assert_eq!(hello(None), r#"{"type":"hello","proto":1,"build":"56578","activity":"a","tick_hz":10}"#);
         assert_eq!(hello(Some(5)), r#"{"type":"hello","proto":1,"build":"56578","activity":"a","tick_hz":10,"phase_index":5}"#);
@@ -8078,6 +8090,14 @@ pub(crate) mod tests {
         assert!(b.config.start_phase_regions(&HashMap::from([(164, 1)])).is_empty());
         assert_eq!(b.config.start_phase_regions(&HashMap::from([(165, 1)])), vec![(165, Some(26))]);
         assert_eq!(b.config.start_phase_regions(&HashMap::from([(165, 9)])), vec![(165, None)]);
+    }
+
+    #[test]
+    fn each_run_has_its_own_seed() {
+        let first = run_seed();
+        std::thread::sleep(Duration::from_millis(2));
+        assert_ne!(first, run_seed());
+        assert!((1..0x7FFF_FFFF).contains(&first));
     }
 
     #[test]
@@ -9732,7 +9752,7 @@ pub(crate) mod tests {
             assert!(full.full && full.init && full.authority.is_some());
             assert_eq!(full.entries.len(), 4, "three listed rows and the lifetime");
             assert_eq!(lifetime_of(full), Some(0), "the list's @phase until the scripts set one");
-            assert!(matches!(&s.sent[0], HostMsg::Hello { activity, tick_hz: 10, .. } if activity == "cine_reveal"));
+            assert!(matches!(&s.sent[0], HostMsg::Hello { activity, tick_hz: 10, seed: Some(1..), .. } if activity == "cine_reveal"));
         }
         run_for(&mut b, &mut t, 0.5, &mut wire);
         {
