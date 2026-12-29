@@ -167,7 +167,7 @@ const ENEMY = {
   regionCheck: "The regions `hold` 96 and `wall` 152 each equal the region hash of that slice set, and `0x2C0A62EE` is that of slice set 8 (a slice whose name was not found).",
   orderLabel: "`capture`",
   phases: [
-    ["1", "`goto_hold_phase`", "`0x2C0A62EE` (8, the start)", "weaken the Cabal, enter the ship", "`bundle_66bd8c9f`", "ready; the ship fight, then the miniboss; the start-next-phase trigger"],
+    ["1", "`goto_hold_phase`", "`0x2C0A62EE` (8, the start)", "weaken the Cabal, enter the ship", "`bundle_66bd8c9f`", "ready; the ship fight until the four initial Cabal squads are dead (ours), then the miniboss; the start-next-phase trigger"],
     ["2", "`use_hold_computer_phase`", "`0x2C0A62EE` (8, then 96)", "use the computer", "`bundle_1c988963`", "the hold's squads, done once they are dead (ours)"],
     ["3", "`goto_wall_phase`", "`hold` (96, then 152)", "goto the wall", "none", "the wall monitor's count; three triggers declared"],
     ["4", "`activate_rupture_phase`", "`wall` (152)", "scout the wall, scout the rupture, scan the first statue, scan the other statues", "`bundle_14d44d70`", "the wall squads; the entry and retreat triggers; the statue trigger; a wait (open value, ours)"],
