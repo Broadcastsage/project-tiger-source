@@ -25,11 +25,18 @@ MEM = os.path.join(HERE, 'brain-memory.json')
 STYLES = ['wide-strafe', 'tight-strafe', 'push', 'circle']
 JUMP = 0x10
 # 15:50 (your inputs recorded at 60 Hz, p0actions.py): reload = +4 bit 0x20000000 (after a 0.1 s 0x800000),
-# grenade = 0x80000000, crouch = 0x1, jump = 0x10 (+0x20 with it), melee = +0x78 pulse 3 -> 1 -> 0,
+# grenade = 0x80000000, crouch = 0x1, jump = 0x10 (+0x20 with it), reload = +0x78 pulse 3 -> 1 -> 0,
 # weapon switch = +0x80 1 -> 0.
 RELOAD, GRENADE, CROUCH, JUMP2 = 0x20000000, 0x80000000, 0x1, 0x20  # 56578 eboot address, unverified
 INTERACT = 0x8        # read in the executable (56578): action +4 bit 3 = "use this" (see USE_CONTROL)
-MELEE_FIELD = 0x78
+SQUARE = 0x78         # reload; 3: Square is down
+# One byte for each ability slot: +0x34 grenade, +0x35 super, +0x36 melee, +0x37 jump, +0x38 sprint. Read in the executable (56578): the control map writes them (0x748CB1,
+# 0x748DE7 to 0x748DFF), the component of each slot reads its own (0x5AB60F, 0x5AB630). A super that cannot start presses +0x36 itself (0x5AB90B): so the bots' "melee" on
+# +0x35 did punch, and spent a super that was charged. A player's own record agrees: the Golden Gun came with +0x35, R1 with a sword is +0x36. +0x3A is the Ghost, +0x3C an
+# emote. CB_OLD_ABILITY_BYTES=1 is as it was
+ABILITIES, SPRINT_WORD = 0x34, 0x38
+GRENADE_B, SUPER_B, MELEE_B = 1, 1 << 8, 1 << 16
+OLD_ABILITY_BYTES = os.environ.get('CB_OLD_ABILITY_BYTES', '0') == '1'
 FIRE = 0x00800000    # action +4 flag: fire (12:47 UTC: R2 pad replay on you -> your action carries +4 bit 0x800000 | 56578, unverified
                      # and +0x70 = 1.0 exactly while control 1 (fire) is held). +0x70 stays 1.0 in every bot action.
 FOCUS = None          # a player index every enemy of it hunts (tests: 0 = you)
@@ -1861,9 +1868,20 @@ class Brain:
             self.dj_window = None
         return any(a_ <= now < b_ for a_, b_ in plan)
 
+    @staticmethod
+    def ability_word(grenade, melee, since_tap=None):
+        """(the word at +0x34, does it press any of them): a melee is the melee's byte and nothing else, a super the super's. since_tap: s since it began to press its super, or None."""
+        tap_ = since_tap is not None and since_tap < 0.16
+        if OLD_ABILITY_BYTES:                         # (L1 first, then R1, one press each; and R1 for a melee)
+            grenade, melee = ((1, 0) if since_tap < 0.07 else (0, 1)) if tap_ else (grenade, melee)
+            word_ = (GRENADE_B if grenade else 0) | (SUPER_B if melee else 0)
+        else:
+            word_ = SUPER_B if tap_ else (GRENADE_B if grenade else 0) | (MELEE_B if melee else 0)
+        return word_, bool(word_)
+
     def ability_swap(self, now, pressing):
         """13 Dec 19:59 (abilprobe 1 short swap, eboot 56578): a bot WITHOUT your identity does nothing on grenade
-        (+0x34) or melee (+0x35); with your identity (record +0x620) for the press + 0.3 s it throws / swings (melee
+        (+0x34) or melee (+0x35 then: the super's byte, see ABILITIES); with your identity (record +0x620) for the press + 0.3 s it throws / swings (melee
         timer reset, grenade + melee animations), and super works either way. So a non-local bot borrows your identity
         only while it presses grenade or melee, and gets its own back right after. Teammates that already carry it
         (localallies) are left alone. OPEN: whether a grenade / melee thrown under your identity can damage YOU (a
@@ -2732,8 +2750,7 @@ class Brain:
                     self.ammo_seen[k_] = (mag_, (self.ammo_seen.get(k_) or (None, None))[1])
             except Exception:  # noqa: BLE001  (step imports struct locally further down: no struct.error here)
                 self._mag_prev = None
-        # 16:09 (all your input fields, one action at a time): reload = +0x78 3 -> 1 -> 0, melee = +0x34 = 1
-        # (R1, ~0.2 s), grenade = +0x38 = 1 (L1), super = both (L1 + R1); a Golden Gun then shows weapon slot 3.
+        # 16:09 (all your input fields, one action at a time): reload = +0x78 3 -> 1 -> 0 (the abilities: see ABILITIES)
         # reload like a person: after ~2.5 s of trigger, or in a lull with a part-used magazine
         reload, lull_ = 0, False
         mag_ = getattr(self, '_mag_prev', None)
@@ -2890,9 +2907,9 @@ class Brain:
         # no aim rule for tethers: the tether's team is fixed in run_team, super_teams
         if SUPER_TAP and tgt and 8 < dist < 30 and good_moment_ and not hidden_ and not getattr(self, 'near_you_', False) and clear_of_you_ \
                 and now >= getattr(self, 'super_at', 0) and (abs(err) < 0.5 or god_on):
-            # 16 Dec 02:15 (superlog.py, YOUR Golden Gun): L1 one frame (grenade byte), R1 the next frame (melee byte),
+            # 16 Dec 02:15 (superlog.py, YOUR Golden Gun): L1 one frame (+0x34), then R1 with it (+0x35),
             # released; the gun becomes a new one 0.6 s later. No known charge field, so the tap is simply tried every
-            # 15 s at a good moment; an uncharged super does nothing (the slot logic sees no new gun)
+            # 15 s at a good moment; an uncharged super is a punch (0x5AB90B; the slot logic sees no new gun)
             self.super_at, self.super_tap_at = now + 15, now
             SC['super_presses'] = SC.get('super_presses', 0) + 1
             self.super_pressed_at = now
@@ -2905,35 +2922,23 @@ class Brain:
             self.super_pressed_at = now
             self.super_try_until = now + 2.0
         sup = 1 if now < getattr(self, 'super_until', 0) else 0
-        # 17:35 (padpoke.py: your input record pressed control by control; meleetest.py: bot 5 next to you killed you
-        # in 3.2 s): these are BYTES. Melee = byte +0x35, grenade = byte +0x38, super = byte +0x3A.
-        # 13:50 keyprobe.py (your keys, in world): grenade (q) = byte +0x34, sprint (shift + forward) = +0x38. The
-        # grenade used to sit on +0x38 and overwrote the sprint every step (no sprint, so no slides).
-        # input bytes (keyprobe 13:50 + padpoke 17:35): +0x34 grenade (L1), +0x35 melee (R1), +0x38 sprint (L3),
-        # +0x3A super
-        # 15:30 second audit: NOT L1+R1 - STATUS 17:35 padpoke found the super on its own byte +0x3A (pressing it brought
-        # your Golden Gun out), and pressing L1+R1 as well would throw a grenade and melee in the same instant
-        l1_b = 1 if l1 else 0
-        r1_b = 1 if r1 else 0
-        st_ = getattr(self, 'super_tap_at', None)
-        if st_ is not None and now - st_ < 0.16:      # the super tap: L1 first, then R1, one press each
-            l1_b, r1_b = (1, 0) if now - st_ < 0.07 else (0, 1)
         # 06:35 (supers cast at targets 57-69 m away, 0 hits in the next 10 s, though the super press needs a target
-        # within 25 m): grenade (L1) and melee (R1) held together IS the super on PS4. A grenade and a melee that
-        # overlap by chance spent the super; now never both in one step unless the super is meant
-        if l1_b and r1_b and not sup:
-            l1_b = 0
+        # within 25 m): grenade (L1) and melee (R1) held together IS the super on PS4. Nobody presses both and means both
+        if l1 and r1 and not sup:
+            l1 = 0
             SC['l1r1_split'] = SC.get('l1r1_split', 0) + 1
-        self.ability_swap(now, bool(l1_b or r1_b))
+        st_ = getattr(self, 'super_tap_at', None)
+        word_, press_ = self.ability_word(l1 if STREAMER else 0, r1, None if st_ is None else now - st_)
+        self.ability_swap(now, press_ or bool(l1))
         self._sprint_now = sprint_ if STREAMER else 0
-        over += [(0x34, (r1_b << 8) | (l1_b if STREAMER else 0)), (0x38, (sprint_ if STREAMER else l1) | (sup << 16))]
+        over += [(ABILITIES, word_), (SPRINT_WORD, (sprint_ if STREAMER else l1) | (sup << 16))]
         # crouch now and then behind a fight, like a person peeking
         # on a strike route this peek crouch came while the bot was walking your path; there only in a fight it stands in)
         if tgt and dist > 15 and random.random() < 0.002 and not (STRIKE_ROUTE and self.state not in ('fight', 'ambush')):
             self.crouch_until = now + random.uniform(0.6, 1.5)
         if now < self.crouch_until:
             flags |= CROUCH
-        over.append((MELEE_FIELD, reload))
+        over.append((SQUARE, reload))
         # 06:25 revive: next to where you fell, hold interact (and stop shooting, as a person reviving does)
         job_ = self.revive_job()
         # a bot reviving a teammate fights first if an opponent is in sight within 25 m (the revive waits)
@@ -2978,7 +2983,7 @@ class Brain:
                 yaw_, pitch_, fwd_, str_ = self.revive_you(me, now)
                 self.yaw, self.pitch = yaw_, pitch_
                 flags = (flags & ~(JUMP | JUMP2 | CROUCH | RELOAD | GRENADE)) | INTERACT
-                over += [(0x08, yaw_), (0x0C, pitch_), (0x20, fwd_), (0x24, str_), (0x34, 0), (0x38, 0), (MELEE_FIELD, 0)]
+                over += [(0x08, yaw_), (0x0C, pitch_), (0x20, fwd_), (0x24, str_), (ABILITIES, 0), (SPRINT_WORD, 0), (SQUARE, 0)]
         else:
             self.reviving = False
         # work for its hands (hands.py: a sword or a relic to pick up, to carry, to hit with): raid.py says the whole step
@@ -3002,10 +3007,10 @@ class Brain:
             flags = flags & ~(JUMP | JUMP2 | CROUCH | RELOAD | GRENADE | FIRE | self.fire | INTERACT)
             flags |= (INTERACT if st_.get('use') else 0) | (FIRE if st_.get('hit') else 0) | (JUMP if st_.get('jump') else 0)
             over += [(0x08, self.yaw), (0x0C, self.pitch), (0x20, math.cos(a_) * n_), (0x24, math.sin(a_) * n_ * self.strafe_sign),
-                     (0x34, (1 if st_.get('hit2') else 0) << 16), (0x38, 1 if st_.get('sprint') and abs(a_) < 0.6 else 0),
-                     # (+0x34, third byte: the right bumper with a blade in the hand. +0x70: how far the trigger is down; nobody sprints while it is)
+                     (ABILITIES, MELEE_B if st_.get('hit2') else 0), (SPRINT_WORD, 1 if st_.get('sprint') and abs(a_) < 0.6 else 0),
+                     # (the melee: the right bumper, with a blade in the hand too. +0x70: how far the trigger is down; nobody sprints while it is)
                      (0x70, 1.0 if st_.get('hit') else 0.0),
-                     (MELEE_FIELD, int(st_.get('square') or 0))]      # (+0x78 = 3: Square down, as a player's own record has it)
+                     (SQUARE, int(st_.get('square') or 0))]      # (+0x78 = 3: Square down, as a player's own record has it)
         # always write +4 ourselves: the slot starts as YOUR action, so without this a bot fires/jumps when you do
         import struct
         try:
@@ -6555,7 +6560,7 @@ def run_team(game, bots, say, secs=60, hz=None, shot_every=0, shot_dir=None, sho
                         if off_ in (8, 0xC, 0x20, 0x24, 0x70, 0xA0, 0xA4, 0xA8, 0xAC):
                             continue
                         v0_, v1_ = struct.unpack_from('<I', old0, off_)[0], struct.unpack_from('<I', a0, off_)[0]
-                        if v0_ != v1_ and (off_ == 4 or (v0_ < 0x10000 or v0_ == 0xFFFFFFFF) and (v1_ < 0x10000 or v1_ == 0xFFFFFFFF)):
+                        if v0_ != v1_ and (off_ in (4, ABILITIES) or (v0_ < 0x10000 or v0_ == 0xFFFFFFFF) and (v1_ < 0x10000 or v1_ == 0xFFFFFFFF)):
                             ch.append(f'+{off_:#x}:{v0_:#x}->{v1_:#x}')
                     if ch:
                         p0_log.write(f'{time.strftime("%H:%M:%S")} {now % 1000:.2f} ' + ' '.join(ch) + '\n'); p0_log.flush()
