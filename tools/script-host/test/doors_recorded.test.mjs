@@ -19,8 +19,8 @@ const SCRIPTS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../ps4/s
 const WORLDS = {
   strike_tracker: {
     gates_southerntides_phase: ["d_door[0]=1", "d_door[1]=1", "d_door[2]=1"],
-    fallen_northerntides_phase: ["d_tracker_door=1"],
-    boss_tracker_phase: ["d_beam=1", "d_pit_floor=1"],
+    fallen_northerntides_phase: ["d_tracker_door=0"], // this one is shut at 1
+    boss_tracker_phase: ["d_beam=0", "d_pit_floor=1"], // the beam goes out with every relay, and comes back
   },
   quest_hydrogen: { hydrogen_gatehouse_main_phase: ["left_", "right_", ""].map((x) => `hydrogen_gatehouse_main_phase.hydrogen_${x}gatehouse_device=1`) },
   quest_oxygen: { oxygen_gatehouse_outer_main_phase: ["gate_outer_prox_door=1"] },
