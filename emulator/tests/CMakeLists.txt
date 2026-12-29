@@ -135,6 +135,7 @@ set(GCN_TEST_SOURCES
     ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/passes/dead_code_elimination_pass.cpp
     ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/passes/shader_info_collection_pass.cpp
     ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/passes/ssa_rewrite_pass.cpp
+    ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/passes/view_matrix_pass.cpp
     ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/post_order.cpp
     ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/post_order.h
     ${CMAKE_SOURCE_DIR}/src/shader_recompiler/ir/type.cpp
@@ -171,6 +172,7 @@ set(GCN_TEST_SOURCES
 
     # Tests
     gcn/test_gcn_instructions.cpp
+    gcn/test_view_matrix.cpp
 )
 
 add_executable(shadps4_settings_test ${SETTINGS_TEST_SOURCES})
@@ -194,7 +196,7 @@ foreach(t ${TEST_TARGETS})
 endforeach()
 
 # The small tests of the D1 patches: a main() with assert(), no test framework.
-foreach(t audio_sync audio_tap clock draw_perf jump_timing mouse_look notice pc_layout tag_override tester
+foreach(t audio_sync audio_tap clock draw_perf fsr2_camera jump_timing mouse_look notice pc_layout tag_override tester
           throw_timing video_config weapon_timing)
     add_executable(shadps4_d1_${t}_test test_d1_${t}.cpp)
     target_include_directories(shadps4_d1_${t}_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR})

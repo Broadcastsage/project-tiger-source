@@ -19,6 +19,9 @@ function(add_host_shader FILENAME SHADER_NAME)
     string(TOUPPER ${SHADER_NAME} SYMBOL)
     set(SHADER_DEFINES ${ARGN})
     list(TRANSFORM SHADER_DEFINES PREPEND "-D")
+    if (FILENAME MATCHES "\\.glsl$")
+        list(PREPEND SHADER_DEFINES -S comp) # the extension does not tell the stage
+    endif()
     add_custom_command(
         OUTPUT ${SOURCE_HEADER_FILE}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_DIR}
@@ -51,6 +54,33 @@ foreach(BPP IN ITEMS 8 16 32 64 96 128)
     add_host_shader(tiling.comp tiling_micro_${BPP}_comp BITS_PER_PIXEL=${BPP} IS_MACRO_TILED=0)
     add_host_shader(tiling.comp tiling_macro_${BPP}_comp BITS_PER_PIXEL=${BPP} IS_MACRO_TILED=1)
 endforeach()
+
+# AMD FSR 2, with the options host_passes/fsr2_pass.cpp uses (see fsr2_backend.cpp).
+set(FSR2_SHADER_DIR ../../../externals/fidelityfx-fsr2/src/ffx-fsr2-api/shaders)
+set(FSR2_OPTIONS
+    FFX_GPU=1
+    FFX_GLSL=1
+    FFX_HALF=0
+    FFX_FSR2_OPTION_UPSAMPLE_SAMPLERS_USE_DATA_HALF=0
+    FFX_FSR2_OPTION_ACCUMULATE_SAMPLERS_USE_DATA_HALF=0
+    FFX_FSR2_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF=1
+    FFX_FSR2_OPTION_POSTPROCESSLOCKSTATUS_SAMPLERS_USE_DATA_HALF=0
+    FFX_FSR2_OPTION_UPSAMPLE_USE_LANCZOS_TYPE=2
+    FFX_FSR2_OPTION_REPROJECT_USE_LANCZOS_TYPE=1
+    FFX_FSR2_OPTION_HDR_COLOR_INPUT=0
+    FFX_FSR2_OPTION_LOW_RESOLUTION_MOTION_VECTORS=1
+    FFX_FSR2_OPTION_JITTERED_MOTION_VECTORS=0
+    FFX_FSR2_OPTION_INVERTED_DEPTH=1
+)
+foreach(PASS IN ITEMS accumulate autogen_reactive compute_luminance_pyramid depth_clip lock rcas
+                      reconstruct_previous_depth tcr_autogen)
+    add_host_shader(${FSR2_SHADER_DIR}/ffx_fsr2_${PASS}_pass.glsl fsr2_${PASS}_comp
+                    ${FSR2_OPTIONS} FFX_FSR2_OPTION_APPLY_SHARPENING=0)
+endforeach()
+add_host_shader(${FSR2_SHADER_DIR}/ffx_fsr2_accumulate_pass.glsl fsr2_accumulate_sharpen_comp
+                ${FSR2_OPTIONS} FFX_FSR2_OPTION_APPLY_SHARPENING=1)
+add_host_shader(fsr2_inputs.comp fsr2_inputs_comp)
+add_host_shader(fsr2_compose.comp fsr2_compose_comp)
 
 list(REMOVE_DUPLICATES SHADER_FILES)
 add_custom_target(host_shaders DEPENDS ${SHADER_HEADERS} SOURCES ${SHADER_FILES})

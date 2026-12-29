@@ -111,6 +111,10 @@ void ApplySettings() {
         EmulatorSettings.SetFsrEnabled(IsOn(s), true);
         LOG_INFO(Frontend, "D1_FSR: {}", EmulatorSettings.IsFsrEnabled());
     }
+    if (const char* s = Env("D1_FSR2")) {
+        EmulatorSettings.SetFsr2Enabled(IsOn(s), true);
+        LOG_INFO(Frontend, "D1_FSR2: {}", EmulatorSettings.IsFsr2Enabled());
+    }
     if (const char* s = Env("D1_RCAS")) {
         EmulatorSettings.SetRcasEnabled(IsOn(s), true);
         LOG_INFO(Frontend, "D1_RCAS: {}", EmulatorSettings.IsRcasEnabled());

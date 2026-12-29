@@ -285,6 +285,18 @@ TEST_F(EmulatorSettingsTest, ConfigModeDefaultResolvesGameSpecificWhenPresent) {
 
 // tests for global config.json file
 
+TEST_F(EmulatorSettingsTest, Fsr2IsOffUntilSaved) {
+    EXPECT_FALSE(temp_settings->IsFsr2Enabled());
+    json config;
+    config["GPU"]["fsr2_enabled"] = true;
+    WriteJson(GameConfig("CUSA01234"), config);
+    ASSERT_TRUE(temp_settings->Load("CUSA01234"));
+    temp_settings->SetConfigMode(ConfigMode::Default);
+    EXPECT_TRUE(temp_settings->IsFsr2Enabled());
+    temp_settings->SetConfigMode(ConfigMode::Global);
+    EXPECT_FALSE(temp_settings->IsFsr2Enabled());
+}
+
 TEST_F(EmulatorSettingsTest, SaveCreatesConfigJson) {
     ASSERT_TRUE(temp_settings->Save());
     EXPECT_TRUE(fs::exists(ConfigJson()));

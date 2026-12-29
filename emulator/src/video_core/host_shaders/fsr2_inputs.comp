@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: Copyright 2026 Project Tiger contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#version 450
+
+// Makes FSR 2's inputs from what the game rendered: linear colour, depth in one convention
+// (near / view depth, 0 at infinity) and the motion a still world has as the camera moves.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D game_color;
+layout(binding = 1) uniform sampler2D game_depth;
+layout(binding = 2, rgba16f) uniform writeonly image2D out_color;
+layout(binding = 3, r32f) uniform writeonly image2D out_depth;
+layout(binding = 4, rg16f) uniform writeonly image2D out_motion;
+
+layout(push_constant) uniform Constants {
+    mat4 current_to_previous; // clip space
+    vec2 jitter;              // pixels the frame was moved by, right and down
+    float depth_far;          // stored depth = depth_far + depth_slope / clip w
+    float depth_slope;
+    float depth_scale; // stored depth = depth_offset + depth_scale * clip z / clip w
+    float depth_offset;
+    float near_plane;
+    uint srgb_encoded;
+} pc;
+
+vec3 Decode(vec3 rgb) {
+    return mix(pow((rgb + 0.055) / 1.055, vec3(2.4)), rgb / 12.92, lessThan(rgb, vec3(0.04045)));
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(out_color);
+    if (any(greaterThanEqual(pixel, size))) {
+        return;
+    }
+
+    vec3 color = texelFetch(game_color, pixel, 0).rgb;
+    if (pc.srgb_encoded != 0) {
+        color = Decode(color);
+    }
+    imageStore(out_color, pixel, vec4(color, 1.0));
+
+    const float stored = texelFetch(game_depth, pixel, 0).r;
+    const float inverse_w = max((stored - pc.depth_far) / pc.depth_slope, 0.0);
+    imageStore(out_depth, pixel, vec4(clamp(pc.near_plane * inverse_w, 0.0, 1.0)));
+
+    // Row 0 is at the top of the image, where clip y is -1 (the game's own flip is in its matrix
+    // or viewport: pc.current_to_previous is already in the viewport's orientation).
+    const vec2 position = (vec2(pixel) + 0.5 - pc.jitter) / vec2(size) * 2.0 - 1.0;
+    const float z = (stored - pc.depth_offset) / pc.depth_scale;
+    const vec4 previous = pc.current_to_previous * vec4(position, z, 1.0);
+    vec2 motion = vec2(0.0);
+    if (previous.w > 0.0) {
+        motion = (previous.xy / previous.w - position) * 0.5 * vec2(size);
+    }
+    imageStore(out_motion, pixel, vec4(motion, 0.0, 0.0));
+}

@@ -358,7 +358,7 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
       texture_cache{instance, scheduler, runtime, liverpool_, buffer_cache, page_manager},
       liverpool{liverpool_}, memory{Core::Memory::Instance()},
       pipeline_cache{instance, scheduler, liverpool, buffer_cache.GetSparsePageShift()},
-      host_markers_enabled{EmulatorSettings.IsVkHostMarkersEnabled()},
+      fsr2{instance, scheduler}, host_markers_enabled{EmulatorSettings.IsVkHostMarkersEnabled()},
       guest_markers_enabled{EmulatorSettings.IsVkGuestMarkersEnabled()},
       submit_draw_interval{EmulatorSettings.GetSubmitDrawInterval()} {
     if (!EmulatorSettings.IsNullGPU()) {
@@ -535,6 +535,129 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
     } else {
         Scratch().db_desc.image_id = {};
     }
+}
+
+// D1: tells FSR 2 which camera the draw uses, moves the draw by the frame's sub-pixel offset, and
+// hands the image over when the interface starts: the first blended draw on the displayed surface
+// after an opaque one filled it.
+void Rasterizer::D1NoteFsr2Draw(const GraphicsPipeline* pipeline) {
+    Scratch().d1_viewport_offset = {};
+    if (!fsr2.IsEnabled()) {
+        return;
+    }
+    const auto& regs = liverpool->RenderRegs();
+    const auto& key = pipeline->GetGraphicsKey();
+
+    if (const auto image_id = Scratch().cb_descs[0].image_id; (key.mrt_mask & 1) && image_id) {
+        const VAddr address = texture_cache.GetImage(image_id).info.guest_address;
+        if (fsr2.IsShownImage(address)) {
+            if (!key.blend_controls[0].enable) {
+                d1_filled_frame = address;
+            } else if (std::exchange(d1_filled_frame, 0) == address) {
+                D1CaptureForFsr2(image_id);
+            }
+            return;
+        }
+    }
+
+    const auto is_main_size = [&](VideoCore::ImageId image_id) {
+        if (!image_id) {
+            return false;
+        }
+        const auto& info = texture_cache.GetImage(image_id).info;
+        return info.num_samples == 1 && fsr2.IsRenderSize(info.size.width, info.size.height);
+    };
+    const auto depth_id = Scratch().db_desc.image_id;
+    if (!is_main_size(depth_id ? depth_id : Scratch().cb_descs[0].image_id)) {
+        return;
+    }
+    const auto& vs = Scratch().d1_ahead ? *Scratch().d1_stage_view[u32(Shader::SwStage::Vertex)]
+                                        : pipeline->GetStage(Shader::SwStage::Vertex);
+    const auto& viewport = regs.viewports[0];
+    const auto& vp_ctl = regs.viewport_control;
+    if (vs.view_matrix.buffer < 0 || regs.IsClipDisabled() || !vp_ctl.xscale_enable ||
+        !vp_ctl.yscale_enable ||
+        !fsr2.IsRenderSize(static_cast<u32>(std::abs(viewport.xscale) * 2.f + 0.5f),
+                           static_cast<u32>(std::abs(viewport.yscale) * 2.f + 0.5f))) {
+        return;
+    }
+    const auto sharp = vs.buffers[vs.view_matrix.buffer].GetSharp(vs);
+    const VAddr address = sharp.base_address + vs.view_matrix.dword_offset * sizeof(u32);
+    HostPasses::Camera::View view;
+    if (!IsMapped(address, sizeof(view.world_to_clip))) {
+        return;
+    }
+    std::memcpy(view.world_to_clip.data(), std::bit_cast<const void*>(address),
+                sizeof(view.world_to_clip));
+    auto& m = view.world_to_clip;
+    if (m[3] == 0.f && m[7] == 0.f && m[11] == 0.f) {
+        return; // no perspective: the interface or a full-screen pass
+    }
+    Scratch().d1_viewport_offset = fsr2.Jitter();
+    if (!depth_id || !regs.depth_control.depth_write_enable) {
+        return;
+    }
+    // Rows of the image go down and its columns right, whichever way the viewport is flipped.
+    for (u32 column = 0; column < 4; ++column) {
+        m[column * 4] *= std::copysign(1.f, viewport.xscale);
+        m[column * 4 + 1] *= std::copysign(1.f, viewport.yscale);
+    }
+    const auto [min_depth, max_depth] = ViewportDepthRange(regs, 0);
+    if (regs.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW) {
+        view.depth = {(max_depth - min_depth) / 2.f, (max_depth + min_depth) / 2.f};
+    } else {
+        view.depth = {max_depth - min_depth, min_depth};
+    }
+    const u64 depth_uid = texture_cache.GetImage(depth_id).image_uid;
+    fsr2.NoteDraw(depth_uid, view);
+    if (const auto it = std::ranges::find(d1_fsr2_depths, depth_uid, &D1Fsr2Depth::uid);
+        it == d1_fsr2_depths.end()) {
+        if (d1_fsr2_depths.size() == 16) {
+            d1_fsr2_depths.clear(); // images of past frames
+        }
+        d1_fsr2_depths.push_back({depth_uid, Scratch().db_desc.desc});
+    }
+}
+
+void Rasterizer::D1CaptureForFsr2(VideoCore::ImageId frame_id) {
+    const auto depth_uid = fsr2.WantsCapture();
+    if (!depth_uid) {
+        return;
+    }
+    const auto noted = std::ranges::find(d1_fsr2_depths, *depth_uid, &D1Fsr2Depth::uid);
+    if (noted == d1_fsr2_depths.end()) {
+        return;
+    }
+    // Looked up again: the image may have been replaced since the draw that used it.
+    auto depth_desc = noted->desc;
+    const auto depth_id = texture_cache.FindImage(depth_desc);
+    auto& depth = texture_cache.GetImage(depth_id);
+    auto& frame = texture_cache.GetImage(frame_id);
+    if (depth.image_uid != *depth_uid ||
+        !fsr2.IsRenderSize(frame.info.size.width, frame.info.size.height)) {
+        return;
+    }
+
+    scheduler.EndRendering();
+    runtime.Transit(&frame, vk::ImageLayout::eShaderReadOnlyOptimal,
+                    vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eShaderRead);
+    if (D1DepthShared(depth)) {
+        D1TransitDepthShared(depth, depth_desc.view_info.range);
+    } else {
+        runtime.Transit(&depth, vk::ImageLayout::eDepthStencilReadOnlyOptimal,
+                        vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eShaderRead,
+                        depth_desc.view_info.range);
+    }
+    runtime.FlushBarriers();
+
+    VideoCore::ImageViewInfo color_view{};
+    color_view.format = fsr2.SceneViewFormat();
+    VideoCore::ImageViewInfo depth_view{};
+    depth_view.format = vk::Format::eR32Sfloat; // the view becomes one of the depth aspect
+    depth_view.range = depth_desc.view_info.range;
+    fsr2.Capture(scheduler.CommandBuffer(), frame.info.guest_address,
+                 *frame.FindView(color_view).image_view, *depth.FindView(depth_view).image_view,
+                 depth.backing->state.layout);
 }
 
 static std::pair<u32, u32> GetDrawOffsets(const AmdGpu::Regs& regs, const Shader::Info& info,
@@ -792,6 +915,7 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset, const D1AheadDraw* d1_a
 
     D1BarrierPhase(-1);
     PrepareRenderState(pipeline);
+    D1NoteFsr2Draw(pipeline);
     D1DrawPerf::SubMark(D1DrawPerf::Sub::RenderState);
     D1BarrierPhase(0);
     D1DrawPerf::Mark(D1DrawPerf::Step::RenderTargets);
@@ -896,6 +1020,7 @@ void Rasterizer::DrawIndirect(bool is_indexed, VAddr arg_address, u32 offset, u3
     }
 
     PrepareRenderState(pipeline);
+    D1NoteFsr2Draw(pipeline);
     D1DrawPerf::SubMark(D1DrawPerf::Sub::RenderState);
     if (!BindResources(pipeline)) {
         return;
@@ -2635,12 +2760,13 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
         // The draw thread's own copy no longer matches the command buffer: re-sent when used.
         scheduler.GetDynamicState().D1MarkAllDirty();
         D1Cmd{scheduler}.Push([this, snapshot, is_indexed, write_masks,
+                               viewport_offset = Scratch().d1_viewport_offset,
                                feedback = Scratch().attachment_feedback_loop](vk::CommandBuffer c) {
             // Only the recording thread uses these (or the draw thread while it is idle).
             static AmdGpu::Regs* regs = new AmdGpu::Regs{};
             snapshot.CopyTo(*regs);
             auto& state = scheduler.D1RecDynamicState();
-            UpdateViewportScissorState(*regs, state);
+            UpdateViewportScissorState(*regs, state, viewport_offset);
             UpdateDepthStencilState(*regs, state);
             UpdatePrimitiveState(*regs, state, is_indexed);
             UpdateRasterizationState(*regs, state);
@@ -2651,7 +2777,7 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
     }
     const auto& regs = liverpool->RenderRegs();
     auto& dynamic_state = scheduler.GetDynamicState();
-    UpdateViewportScissorState(regs, dynamic_state);
+    UpdateViewportScissorState(regs, dynamic_state, Scratch().d1_viewport_offset);
     UpdateDepthStencilState(regs, dynamic_state);
     UpdatePrimitiveState(regs, dynamic_state, is_indexed);
     UpdateRasterizationState(regs, dynamic_state);
@@ -2663,8 +2789,36 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
     D1Cmd{scheduler}.commitDynamicState(instance, dynamic_state); // D1_GPU_THREADS
 }
 
-void Rasterizer::UpdateViewportScissorState(const AmdGpu::Regs& regs,
-                                            DynamicState& dynamic_state) const {
+std::pair<float, float> Rasterizer::ViewportDepthRange(const AmdGpu::Regs& regs, u32 index) const {
+    const auto& vp_ctl = regs.viewport_control;
+    const auto& vp = regs.viewports[index];
+    const auto zoffset = vp_ctl.zoffset_enable ? vp.zoffset : 0.f;
+    const auto zscale = vp_ctl.zscale_enable ? vp.zscale : 1.f;
+
+    float min_depth{};
+    float max_depth{};
+    // https://gitlab.freedesktop.org/mesa/mesa/-/blob/209a0ed/src/amd/vulkan/radv_pipeline_graphics.c#L688-689
+    // https://gitlab.freedesktop.org/mesa/mesa/-/blob/209a0ed/src/amd/vulkan/radv_cmd_buffer.c#L3103-3109
+    // When the clip space is ranged [-1...1], the zoffset is centered.
+    // By reversing the above viewport calculations, we get the following:
+    if (regs.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW) {
+        min_depth = zoffset - zscale;
+        max_depth = zoffset + zscale;
+    } else {
+        min_depth = zoffset;
+        max_depth = zoffset + zscale;
+    }
+
+    if (!instance.IsDepthRangeUnrestrictedSupported()) {
+        // Unrestricted depth range not supported by device. Restrict to valid range.
+        min_depth = std::max(min_depth, 0.f);
+        max_depth = std::min(max_depth, 1.f);
+    }
+    return {min_depth, max_depth};
+}
+
+void Rasterizer::UpdateViewportScissorState(const AmdGpu::Regs& regs, DynamicState& dynamic_state,
+                                            std::pair<float, float> d1_offset) const {
 
     const AmdGpu::Scissor scsr = regs.GetCombinedScissor();
 
@@ -2685,28 +2839,8 @@ void Rasterizer::UpdateViewportScissorState(const AmdGpu::Regs& regs,
             continue;
         }
 
-        const auto zoffset = vp_ctl.zoffset_enable ? vp.zoffset : 0.f;
-        const auto zscale = vp_ctl.zscale_enable ? vp.zscale : 1.f;
-
         vk::Viewport viewport{};
-
-        // https://gitlab.freedesktop.org/mesa/mesa/-/blob/209a0ed/src/amd/vulkan/radv_pipeline_graphics.c#L688-689
-        // https://gitlab.freedesktop.org/mesa/mesa/-/blob/209a0ed/src/amd/vulkan/radv_cmd_buffer.c#L3103-3109
-        // When the clip space is ranged [-1...1], the zoffset is centered.
-        // By reversing the above viewport calculations, we get the following:
-        if (regs.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW) {
-            viewport.minDepth = zoffset - zscale;
-            viewport.maxDepth = zoffset + zscale;
-        } else {
-            viewport.minDepth = zoffset;
-            viewport.maxDepth = zoffset + zscale;
-        }
-
-        if (!instance.IsDepthRangeUnrestrictedSupported()) {
-            // Unrestricted depth range not supported by device. Restrict to valid range.
-            viewport.minDepth = std::max(viewport.minDepth, 0.f);
-            viewport.maxDepth = std::min(viewport.maxDepth, 1.f);
-        }
+        std::tie(viewport.minDepth, viewport.maxDepth) = ViewportDepthRange(regs, i);
 
         if (regs.IsClipDisabled()) {
             // In case if clipping is disabled we patch the shader to convert vertex position
@@ -2722,8 +2856,8 @@ void Rasterizer::UpdateViewportScissorState(const AmdGpu::Regs& regs,
             const auto yoffset = vp_ctl.yoffset_enable ? vp.yoffset : 0.f;
             const auto yscale = vp_ctl.yscale_enable ? vp.yscale : 1.f;
 
-            viewport.x = xoffset - xscale;
-            viewport.y = yoffset - yscale;
+            viewport.x = xoffset - xscale + d1_offset.first;
+            viewport.y = yoffset - yscale + d1_offset.second;
             viewport.width = xscale * 2.0f;
             viewport.height = yscale * 2.0f;
         }

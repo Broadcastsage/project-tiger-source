@@ -166,3 +166,7 @@
 	path = emulator/externals/imgui
 	url = https://github.com/shadexternals/imgui.git
 	branch = docking
+[submodule "emulator/externals/fidelityfx-fsr2"]
+	path = emulator/externals/fidelityfx-fsr2
+	url = https://github.com/GPUOpen-Effects/FidelityFX-FSR2.git
+	shallow = true

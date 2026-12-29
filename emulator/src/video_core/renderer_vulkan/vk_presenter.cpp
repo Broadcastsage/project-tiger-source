@@ -523,6 +523,8 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     fsr_settings.rcas_attenuation =
         static_cast<float>(EmulatorSettings.GetRcasAttenuation() / 1000.f);
 
+    rasterizer->GetFsr2().settings.enable = EmulatorSettings.IsFsr2Enabled();
+
     fsr_pass.Create(device, instance.GetAllocator(), num_images);
     pp_pass.Create(device, swapchain.GetSurfaceFormat().format);
 
@@ -775,8 +777,27 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
                     vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderRead);
     runtime.FlushBarriers();
 
-    image_view = fsr_pass.Render(cmdbuf, image_view, image_size, {frame->width, frame->height},
-                                 fsr_settings, frame->is_hdr);
+    using Libraries::VideoOut::PixelFormat;
+    const auto fsr2_view = rasterizer->GetFsr2().Render(
+        cmdbuf, {
+                    .image = image.info.guest_address,
+                    .view = image_view,
+                    .format = view_info.format,
+                    .srgb_encoded = attribute.attrib.pixel_format == PixelFormat::A2R10G10B10Srgb,
+                    .hdr = frame->is_hdr ||
+                           attribute.attrib.pixel_format == PixelFormat::A2R10G10B10Bt2020Pq,
+                    .size = image_size,
+                    .output_size = {frame->width, frame->height},
+                    .sharpen = fsr_settings.use_rcas,
+                    .rcas_attenuation = fsr_settings.rcas_attenuation,
+                });
+    if (fsr2_view) {
+        image_view = *fsr2_view;
+        DebugState.is_using_fsr = true;
+    } else {
+        image_view = fsr_pass.Render(cmdbuf, image_view, image_size, {frame->width, frame->height},
+                                     fsr_settings, frame->is_hdr);
+    }
 
     // Vulkan has no sRGB variant of the 10-bit format, so an A2R10G10B10Srgb buffer reaches
     // the post process pass still sRGB encoded and has to be decoded there instead.

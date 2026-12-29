@@ -95,6 +95,25 @@ if (NOT TARGET GPUOpen::VulkanMemoryAllocator)
     add_subdirectory(vma)
 endif()
 
+# AMD FidelityFX FSR 2 (its shaders are built with the host shaders)
+set(FSR2_API ${CMAKE_CURRENT_SOURCE_DIR}/fidelityfx-fsr2/src/ffx-fsr2-api)
+set(FSR2_COMPAT
+    ${PROJECT_SOURCE_DIR}/src/video_core/renderer_vulkan/host_passes/fsr2_compat.h)
+add_library(ffx_fsr2 STATIC
+    ${FSR2_API}/ffx_assert.cpp
+    ${FSR2_API}/ffx_fsr2.cpp
+    ${FSR2_API}/vk/ffx_fsr2_vk.cpp
+)
+target_include_directories(ffx_fsr2 PUBLIC ${FSR2_API})
+target_compile_definitions(ffx_fsr2 PUBLIC FFX_GCC) # no dllexport
+if (MSVC)
+    target_compile_options(ffx_fsr2 PRIVATE /FI${FSR2_COMPAT})
+else()
+    target_compile_options(ffx_fsr2 PRIVATE -include ${FSR2_COMPAT})
+endif()
+set_target_properties(ffx_fsr2 PROPERTIES CXX_STANDARD 17) # std::wstring_convert
+target_link_libraries(ffx_fsr2 PUBLIC Vulkan::Headers)
+
 # RenderDoc
 if (NOT TARGET RenderDoc::API)
     add_library(renderdoc INTERFACE)

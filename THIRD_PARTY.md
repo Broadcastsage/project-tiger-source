@@ -191,6 +191,12 @@ Unless `D1L_WEBVIEW2_SDK` or `-WebView2Sdk` supplies an existing package, the sa
 Its headers and static loader are used to host the UI; its `LICENSE.txt` is in that downloaded package.
 The WebView2 Evergreen Runtime is supplied by Windows, not downloaded by this build.
 
+## The emulator's FSR 2 pass (`emulator/externals/fidelityfx-fsr2/`)
+
+- [FidelityFX Super Resolution 2](https://github.com/GPUOpen-Effects/FidelityFX-FSR2) 2.2.1 (MIT, Advanced Micro
+  Devices, Inc.): a submodule at tag `v2.2.1`, unmodified (licence: `LICENSE.txt` there). The emulator compiles its
+  C++ API, its Vulkan backend and its GLSL shaders, and none of the prebuilt files in that repository.
+
 ## The mod runtime (`mods/runtime/`)
 
 - [quickjs-ng](https://github.com/quickjs-ng/quickjs) 0.19.0 (MIT; Fabrice Bellard, Charlie Gordon, Ben Noordhuis,

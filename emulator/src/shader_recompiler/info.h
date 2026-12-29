@@ -66,6 +66,13 @@ struct InfoPersistent {
 };
 
 struct Info : InfoPersistent {
+    /// D1: the constant buffer matrix a vertex shader multiplies its final position by.
+    struct ViewMatrix {
+        s16 buffer = -1; ///< index in `buffers`, -1 when the shader has no such matrix
+        u16 dword_offset{};
+        bool scanned{}; ///< false when loaded from a cache entry without this
+    } view_matrix;
+
     struct AttributeFlags {
         bool Get(IR::Attribute attrib, u32 comp = 0) const {
             return flags[Index(attrib)] & (1 << comp);

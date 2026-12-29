@@ -138,6 +138,11 @@ SPDX-FileCopyrightText = "Copyright (c) 2021 Advanced Micro Devices, Inc. All ri
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = "externals/fidelityfx-fsr2/**"
+SPDX-FileCopyrightText = "Copyright (c) 2022-2023 Advanced Micro Devices, Inc. All rights reserved."
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = ["d1/README.md", "d1/config.d1.json", "d1/Build-D1ShadPS4.cmd", "d1/PC-CONTROLS.md", "d1/PLAYTRACE.md", "d1/Run-D1Tests.cmd", "d1/pgo/windows.profdata"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Project Tiger contributors"
