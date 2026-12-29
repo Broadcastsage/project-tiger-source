@@ -1898,6 +1898,11 @@ impl PublicHost {
         }
     }
 
+    /// This member's game runs the instance's world: its word on the area's things counts.
+    pub fn runs_the_world(&self) -> bool {
+        !self.guest
+    }
+
     /// This connection's player key, from its join.
     pub fn player_key(&self) -> Option<[u8; 8]> {
         crate::row_encoders::player_key_of_identity(&self.identity.identity)

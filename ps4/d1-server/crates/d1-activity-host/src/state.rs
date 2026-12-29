@@ -3816,24 +3816,22 @@ impl ActivityInstance {
             b.on_sense(&update.counts, &update.squads);
             b.on_row_states(&update.rows);
         } else if self.public_sense && self.script_bridge.is_none() && update.epoch == self.squad_live.epoch() {
-            self.forward_sense(&update.counts, &update.squads, &update.tallies);
+            self.forward_sense(&update);
         }
         self.squad_live.apply(update);
     }
 
     /// `D1_AH_SCRIPTS_PUBLIC_SENSE`: a public instance's squad and player-monitor counts go to the
-    /// mission bridge its join named (process-wide link), which takes them as its own connection's.
-    fn forward_sense(
-        &mut self,
-        counts: &[crate::sense::SquadCount],
-        squads: &[crate::script_bridge::SquadSense],
-        tallies: &[crate::sense::SquadTally],
-    ) {
-        if counts.is_empty() && squads.is_empty() && tallies.is_empty() {
+    /// mission bridge its join named (process-wide link), which takes them as its own connection's. So does what the game that
+    /// runs the area says of the mission's other rows there: its objects, zones, effects and scans.
+    fn forward_sense(&mut self, update: &crate::sense::SenseUpdate) {
+        let Some((mh, runs)) = self.public.as_ref().and_then(|p| Some((p.mission_host()?, p.runs_the_world()))) else { return };
+        let (counts, squads, tallies) = (&update.counts, &update.squads, &update.tallies);
+        let rows = if runs { update.rows.as_slice() } else { &[] };
+        if counts.is_empty() && squads.is_empty() && tallies.is_empty() && rows.is_empty() {
             return;
         }
-        let Some(mh) = self.public.as_ref().and_then(|p| p.mission_host()) else { return };
-        if !crate::script_bridge::interaction_links().deliver_senses(mh, counts, squads, tallies) && !self.sense_drop_logged {
+        if !crate::script_bridge::interaction_links().deliver_senses(mh, counts, squads, tallies, rows) && !self.sense_drop_logged {
             self.sense_drop_logged = true;
             tracing::warn!(
                 "public instance {:#x}: udt 6 counts not passed on: no mission bridge is registered for mission host {mh:#x}",
@@ -7298,6 +7296,35 @@ mod tests {
         let (mut j, now) = public_instance(false);
         j.on_client_message(&msg, now);
         assert!(queue.lock().unwrap().is_empty(), "knob off: nothing");
+    }
+
+    /// `D1_AH_SCRIPTS_PUBLIC_SENSE`: what the game that runs a public area says of its things goes to the mission. Another
+    /// member's game may not have them loaded: its word that they are gone does not. Synthetic ids.
+    #[test]
+    fn only_the_game_that_runs_a_public_area_speaks_for_its_things() {
+        use crate::public_host::*;
+        use crate::public_registry::PublicRegistry;
+        use std::sync::{Arc, Mutex};
+        const MISSION: u64 = 0xD1A0_0000_0000_7EA2;
+        let queue = crate::script_bridge::SenseQueue::default();
+        crate::script_bridge::interaction_links().insert_senses(MISSION, &queue);
+        for (guest, told) in [(false, 1), (true, 0)] {
+            let (mut i, now) = instance();
+            let mut p = PublicHost::new(Arc::default(), Arc::new(Mutex::new(PublicRegistry::new(1))));
+            p.set_guest(guest);
+            i.set_public_host(p);
+            i.public_sense = true;
+            let mut img = vec![0u8; 0x100];
+            img[JOIN_SESSION_TYPE] = 3;
+            img[JOIN_MISSION_HOST..JOIN_MISSION_HOST + 8].copy_from_slice(&MISSION.to_le_bytes());
+            i.on_client_message(&ClientMessage::from_struct_image(3, &img).unwrap(), now);
+            i.public.as_mut().unwrap().set_guest(guest);
+            let rows = vec![crate::sense::RowStateSense { group: 0xD7F6_8DA0, kind: 4, index: 52, image: vec![1, 0, 0, 0, 0] }];
+            let counts = vec![crate::sense::SquadCount { group: 0xD7F6_8DA0, kind: 1, index: 0, live: 2 }];
+            i.on_sense_update(crate::sense::SenseUpdate { epoch: i.squad_epoch(), generation: 1, counts, squads: vec![], player_rows: vec![], rows, tallies: vec![] });
+            let parcel = queue.lock().unwrap().pop_front().expect("the counts go on for every member");
+            assert_eq!((parcel.0.len(), parcel.3.len()), (1, told), "guest {guest}");
+        }
     }
 
     /// ⭐ D1_AH_SCRIPTS_INTERACTABLE, through the client's own codec (needs the eboot): a public
