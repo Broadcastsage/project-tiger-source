@@ -2428,15 +2428,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                         Err(e) => tracing::warn!("      ⛔ D1_STORE_SEED_COMPLETED: activity {index} not completed ({e:#})"),
                     }
                 }
-                // The Director's Tower node needs the arrival cinematic's completion (165, sub 41).
-                // A player who left before its end, or whose session never ran it, had the Tower
-                // locked for good: the client does not launch the cinematic again.
-                if arrival_unrecorded(&s.chr().completions) {
-                    match seed_completion(&mut s, TOWER_ARRIVAL) {
-                        Ok(w) => tracing::warn!("      💾 the Tower is open to a Guardian past A Guardian Rises: {w}"),
-                        Err(e) => tracing::warn!("      ⛔ the Tower arrival is not recorded ({e:#}): the Tower stays locked"),
-                    }
-                }
+                record_arrival(&mut s);
                 // Reputation granted while the profile was undecoded, or a record from before the
                 // profile carried it, is folded in first; then a changed object is re-encoded.
                 // At sign-on only the served bytes exist: decode them for this (p1b/p2).
@@ -2501,6 +2493,17 @@ const TOWER_ARRIVAL: u16 = 165;
 /// Whether A Guardian Rises is completed and the cinematic after it is not.
 fn arrival_unrecorded<T>(completions: &BTreeMap<u16, T>) -> bool {
     completions.contains_key(&164) && !completions.contains_key(&TOWER_ARRIVAL)
+}
+
+/// The Director's Tower node needs the arrival cinematic's completion (165, sub 41). A player who left before its end, or
+/// whose session never ran it, had the Tower locked for good: the client does not launch the cinematic again.
+fn record_arrival(s: &mut Store) {
+    if arrival_unrecorded(&s.chr().completions) {
+        match seed_completion(s, TOWER_ARRIVAL) {
+            Ok(w) => tracing::warn!("      💾 the Tower is open to a Guardian past A Guardian Rises: {w}"),
+            Err(e) => tracing::warn!("      ⛔ the Tower arrival is not recorded ({e:#}): the Tower stays locked"),
+        }
+    }
 }
 
 /// `D1_STORE_SEED_COMPLETED=164[,…]`: the activity indices to seed completed (lab only).
@@ -2642,6 +2645,7 @@ fn open_other(dir: &Path, id: &Identity) -> Option<&'static Mutex<Store>> {
     };
     match Store::open(dir, id.account, id.character, id.profile, &Sources::from_env()) {
         Ok(mut s) => {
+            record_arrival(&mut s);
             // D1_LIGHT_FROM_GEAR: another player's first serve is cleared too (as global() does).
             let oracle = crate::vendor::oracle_path();
             let light = s.clear_light_override_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-light-other")));
@@ -12134,6 +12138,28 @@ mod tests {
         assert!(!arrival_unrecorded(&BTreeMap::<u16, ()>::new()), "a new Guardian plays the mission first");
         assert!(arrival_unrecorded(&BTreeMap::from([(164, ()), (166, ())])));
         assert!(!arrival_unrecorded(&BTreeMap::from([(164, ()), (165, ())])));
+    }
+
+    /// #2039: also for a player beside the responder's own, which on a shared server is everybody.
+    #[test]
+    fn another_player_past_the_first_mission_gets_the_tower_arrival() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if d1_rsat::schemas().is_err() {
+            eprintln!("SKIP: the selected executable is absent; set D1_EBOOT to an owned image");
+            return;
+        }
+        let d = tempdir("arrival-other");
+        let id = Identity { account: 0xD101_0000_0AAA_0002, character: 0xD101_0000_0AAA_0102, profile: 0xD101_0000_0AAA_0202 };
+        let id = identity_for(&d.0, "friend", id).unwrap();
+        let mut s = Store::open(&d.0, id.account, id.character, id.profile, &lab_sources()).unwrap();
+        s.chr_mut().completions.clear();
+        seed_completion(&mut s, 164).unwrap();
+        assert!(arrival_unrecorded(&s.chr().completions));
+        drop(s);
+        let m = open_other(&d.0, &id).expect("a filed player's record opens");
+        assert_eq!(m.lock().unwrap().chr().completions.keys().copied().collect::<Vec<_>>(), [164, 165]);
+        let saved = Store::open(&d.0, id.account, id.character, id.profile, &lab_sources()).unwrap();
+        assert!(!arrival_unrecorded(&saved.chr().completions), "kept");
     }
 
     #[test]
