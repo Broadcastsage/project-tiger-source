@@ -669,6 +669,9 @@ Or set `D1_CAPTURE_FRAME=N` to capture frame N. Captures go to `<user dir>/captu
   window, keeping its shape (black bars if the shapes differ).
 - `D1_NO_DEPTH_BOUNDS=1`: leave out the depth bounds test (the game limits its lights to a depth range
   with it; without it, light and shadow show as rectangles).
+- `D1_NO_DEPTH_CLAMP=1`: cut the shadow maps' casters off at the near and far plane, as before (for A/B). By default
+  they are drawn at that plane's depth, as the game asks for: what stands between the sun and a cascade's near plane
+  throws its shadow too.
 - `D1_SPARROW_GUARD=0`: leave out the guard for the null write at eboot+0x7423df when a Sparrow is
   summoned (found by the Project Tiger shadPS4 fork; on by default for build 56578).
 - `D1_FLIP_AHEAD=n` (default 1): a flip is reported done to the game once the GPU has finished the frame n flips back, so the game can build at most n frames ahead of the GPU. 0 is the strictest (the game waits for each frame to be drawn; lower frame rate).
