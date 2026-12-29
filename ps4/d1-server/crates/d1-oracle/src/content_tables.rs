@@ -456,6 +456,80 @@ fn activity_options(c: &mut Content) -> Result<Value> {
     Ok(src.json(json!(rows)))
 }
 
+/// One unlock expression in the tables' own notation ([`program`]).
+fn condition(b: &[u8], field: usize) -> Result<String> {
+    Ok(block(b, field, 8, 0x8080_1776)?
+        .into_iter()
+        .map(|o| Ok(format!("{}:{}", b[o], u32_at(b, o + 4)?)))
+        .collect::<Result<Vec<_>>>()?
+        .join(","))
+}
+
+/// The empty string hash: "none" where the content names a mode.
+const NO_NAME: u32 = 0x811C_9DC5;
+
+/// What every playlist can be: its entries in their own order (an entry's place in the list is what the client's mode
+/// pick is told: 56578 `0x3DD170` reads the entry's mode at `+0x20`, stride `0x38`), and when the flags they wait for are set.
+fn playlists(c: &mut Content) -> Result<BTreeMap<String, String>> {
+    let mut src = Sources::default();
+    let root = src.read(c, 0x80A5_8001, 0x8080_1750)?;
+    let b = src.read(c, u32_at(&root, 0x48)?, 0x8080_1915)?;
+    let mut defs = Vec::new();
+    for r in block(&b, 8, 16, 0x8080_18A7)? {
+        defs.push((u32_at(&b, r)?, relative(&b, r + 8)?.ok_or_else(|| shape("activity missing its definition"))?));
+    }
+    let (mut tsv, mut flags) = (String::new(), BTreeSet::new());
+    for (index, (hash, def)) in defs.iter().enumerate() {
+        let Some(playlist) = relative(&b, def + 0x18)? else { continue };
+        let own = u32_at(&b, def + 0xA4)?;
+        for (n, e) in block(&b, playlist + 8, 0x38, 0x8080_175E)?.into_iter().enumerate() {
+            let member = usize::from(u16_at(&b, e + 8)?);
+            let (member_hash, _) = defs.get(member).ok_or_else(|| shape("a playlist entry names no activity"))?;
+            let mode = Some(u32_at(&b, e + 0x20)?).filter(|m| *m != NO_NAME).unwrap_or(own);
+            let need = condition(&b, e + 0x10)?;
+            flags.extend(need.split(',').filter_map(|o| o.strip_prefix("1:")?.parse::<u16>().ok()));
+            let need = if need.is_empty() { "-".into() } else { need };
+            tsv.push_str(&format!("{index}\t{hash:#010x}\t{n}\t{}\t{member}\t{member_hash:#010x}\t{mode:#010x}\t{need}\n", float(&b, e + 4)?));
+        }
+    }
+    let entries = src.header() + "playlist\thash\tentry\tweight\tactivity\tactivity_hash\tmode\trequirement\n" + &tsv;
+    // The content's own calendar: `{i16 flag, u8 state, u64 unix time}`, state 2 is set.
+    let mut src = Sources::default();
+    let root = src.read(c, 0x80A5_8001, 0x8080_1750)?;
+    let (_, _, _, s) = c.entry_bytes_for_tag(u32_at(&root, 0x518)?)?;
+    src.0.insert(u32_at(&root, 0x518)?, d1_pkg::manifest::sha256_hex(&s));
+    let mut dates: BTreeMap<u16, Vec<(u64, u8)>> = BTreeMap::new();
+    let (n, first) = list(&s, 8)?;
+    for at in (0..n).map(|i| first + 16 * i) {
+        let flag = u16_at(&s, at)?;
+        if flags.contains(&flag) {
+            dates.entry(flag).or_default().push((u64_at(&s, at + 8)?, s[at + 2]));
+        }
+    }
+    let mut tsv = String::new();
+    for (flag, mut when) in dates {
+        when.sort_unstable();
+        let mut open = None;
+        for (at, state) in when {
+            match (state == 2, open) {
+                (true, None) => open = Some(at),
+                (false, Some(from)) => {
+                    tsv.push_str(&format!("{flag}\t{from}\t{at}\n"));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = open {
+            tsv.push_str(&format!("{flag}\t{from}\t-\n"));
+        }
+    }
+    Ok(BTreeMap::from([
+        ("activities/playlist-entries.tsv".into(), entries),
+        ("activities/playlist-flags.tsv".into(), src.header() + "flag\tfrom\tuntil\n" + &tsv),
+    ]))
+}
+
 /// Compute all outputs before writing any file. `root` is a fixture directory, not private storage.
 pub fn export(c: &mut Content) -> Result<BTreeMap<String, String>> {
     let image = d1_eboot::image::Image::open_default().map_err(|e| shape(e.to_string()))?;
@@ -471,6 +545,7 @@ pub fn export(c: &mut Content) -> Result<BTreeMap<String, String>> {
         return Err(shape("wrong build's item table"));
     }
     let mut out = activities(c)?;
+    out.extend(playlists(c)?);
     out.insert(
         "activities/scoreboard-definitions.json".into(),
         render_json(&scoreboards(c)?),
@@ -572,7 +647,7 @@ mod tests {
         assert!(Path::new(&eboot).is_file());
         let mut c = Content::open_default().unwrap();
         let out = export(&mut c).unwrap();
-        assert_eq!(out.len(), 13);
+        assert_eq!(out.len(), 15);
         for (name, expected) in out {
             let path = Path::new(&repo).join("ps4/fixtures/56578").join(&name);
             assert_eq!(

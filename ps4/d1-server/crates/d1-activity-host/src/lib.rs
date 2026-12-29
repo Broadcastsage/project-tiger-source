@@ -95,6 +95,7 @@ pub mod noworld; // D1_AH_NOWORLD_RESOLVE: a stub path for activities whose row 
 pub mod messages;
 pub mod native;
 pub mod open_world;
+pub mod playlist_entries; // what each playlist can launch, from the content
 pub mod protocol;
 pub mod event_times;
 pub mod public_events;
