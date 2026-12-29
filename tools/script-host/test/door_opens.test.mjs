@@ -110,7 +110,6 @@ const LEFT_SHUT = {
   mission_topknot: [/_door_device$/, PLAYED],
   mission_touchdown: [/_door_device$/, PLAYED],
   mission_turing: [/^open_door_mind_a_phase\.door_device$|^device_turing_elevator$/, PLAYED],
-  mission_word: [/^d_container_door\[\d\]$/, "containers beside the way"],
   patrol_accel_com01: [/^d_wisdom_to_reactor_door$/, "patrol: not a mission's way"],
   patrol_plains_com01: [/^d_ambush_door$/, "patrol: not a mission's way"],
   quest_lithium: [/^mesa_prox_door$/, "opens by itself, by its name"],
