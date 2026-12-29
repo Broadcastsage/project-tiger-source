@@ -4553,7 +4553,13 @@ fn regrid_subclass_with(element: &[u8], card: &[u8], grid: u16, levels: bool) ->
     use crate::investment::snapshot::element as el;
     let oracle = crate::vendor::oracle_path();
     let peer = if card.is_empty() { Vec::new() } else { decoded(&oracle, PEER_TAG, card)? };
-    let (mut element, mut peer) = subclass_rebuild(element, &peer, Some(grid))?;
+    let (mut element, mut peer) = match subclass_rebuild(element, &peer, Some(grid)) {
+        Ok(rebuilt) => rebuilt,
+        Err(e) => {
+            tracing::warn!("      ⚠ subclass: the talent tool did not run ({e:#}); its own grid without picked nodes, the card stays");
+            return Ok((own_grid(element, grid)?, Vec::new()));
+        }
+    };
     if levels {
         let decode = |w: &[u8]| crate::vendor::decode_object(&oracle, "0x80801732", w, &crate::vendor::unique_name("regrid-item"));
         let mut kept = decode(&element)?;
@@ -4570,6 +4576,20 @@ fn regrid_subclass_with(element: &[u8], card: &[u8], grid: u16, levels: bool) ->
         return Ok((element, peer));
     }
     Ok((element, crate::vendor::encode(&oracle, PEER_TAG, &peer, &crate::vendor::unique_name("regrid-card"))?.0))
+}
+
+/// A subclass element with its own `grid` and the nodes that open by themselves, by the content's tables alone. One left
+/// with another subclass's grid empties the Director: the game finds the grid of an item it holds not loaded, and fills
+/// no node (#2039). The level and the XP stay.
+fn own_grid(element: &[u8], grid: u16) -> anyhow::Result<Vec<u8>> {
+    use crate::investment::snapshot::element as el;
+    let held = d1_rsat::decode(ITEM_ELEMENT_TAG, element)?.object;
+    let mut own = d1_rsat::decode(ITEM_ELEMENT_TAG, &crate::rewards::item_instance::fresh_subclass(element)?)?.object;
+    anyhow::ensure!(own.len() >= el::GRID + 2 && el::u16_at(&own, el::GRID) == grid, "the content names another grid than {grid}");
+    for field in [el::LEVEL, el::XP] {
+        own[field..field + 4].copy_from_slice(&held[field..field + 4]);
+    }
+    Ok(d1_rsat::encode(ITEM_ELEMENT_TAG, &own)?.payload)
 }
 
 /// [`subclass_abilities_for`]'s run, also returning the element: the talent tool on `element`
@@ -10056,6 +10076,39 @@ mod tests {
         // Without a card the element is repaired all the same.
         s.chr_mut().roster.clear();
         assert_eq!(run(&mut s, element(711, 132)), (1, element(711, 133)));
+    }
+
+    /// #2039: without the talent tool (Windows without a Python) the repair still gives a Hunter's or Warlock's subclass its
+    /// own grid, where it kept the Titan's.
+    #[test]
+    fn a_subclass_gets_its_own_grid_without_the_talent_tool() {
+        use crate::investment::snapshot::element as el;
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if d1_rsat::schemas().is_err() {
+            eprintln!("SKIP: the selected executable is absent; set D1_EBOOT to an owned image");
+            return;
+        }
+        let tool = std::env::var_os("D1_TALENT_NODE_TOOL");
+        std::env::remove_var("D1_TALENT_NODE_TOOL");
+        let decode = |w: &[u8]| d1_rsat::decode(ITEM_ELEMENT_TAG, w).unwrap().object;
+        let striker = Store::in_memory(Identity::from_env(), &lab_sources()).chr().items.iter()
+            .map(|i| decode(&i.element)).find(|e| el::u16_at(e, ITEM_CONTENT) == 710).expect("the fixtures' Striker element");
+        for content in [STARTING_SUBCLASS[1], SECOND_SUBCLASS[1], STARTING_SUBCLASS[2], SECOND_SUBCLASS[2]] {
+            let mut e = striker.clone();
+            set_item_content(&mut e, content);
+            e[el::XP..el::XP + 4].copy_from_slice(&5000u32.to_le_bytes());
+            let want = subclass_grid(content).unwrap();
+            assert_eq!(subclass_to_regrid(&e), Some((132, want)));
+            let wire = d1_rsat::encode(ITEM_ELEMENT_TAG, &e).unwrap().payload;
+            let (repaired, card) = regrid_subclass_with(&wire, &[], want, true).unwrap();
+            let after = decode(&repaired);
+            assert_eq!((el::u16_at(&after, el::GRID), subclass_to_regrid(&after)), (want, None), "{content}");
+            assert_eq!((el::u32_at(&after, el::XP), el::u16_at(&after, ITEM_CONTENT), &after[..8]), (5000, content, &e[..8]));
+            assert!(card.is_empty(), "the card is left as it is");
+        }
+        if let Some(t) = tool {
+            std::env::set_var("D1_TALENT_NODE_TOOL", t);
+        }
     }
 
     /// The real talent tool and codec on Titan Defender (711) and the third subclasses carrying Striker's grid and defaults.
