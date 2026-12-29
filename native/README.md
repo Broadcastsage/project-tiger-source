@@ -590,6 +590,8 @@ Settings (environment variables):
 - `D1_PIPE_WAIT=1`: a draw whose pipeline is still being built waits for it instead of being skipped: nothing
   missing from the picture, but the game stalls on new shaders. Off by default.
 - `D1_NO_PIPELINE_CACHE=1`: don't load or save compiled pipelines in `~/.cache/d1native/pipelines.bin` (Windows: `%LOCALAPPDATA%\d1native\pipelines.bin`).
+- `D1_GCN_UNORM_PACK=0`: shaders pack unsigned normalized 16-bit exports signed, as before (for A/B). Only the shader
+  that makes the water's ripples does it: signed, still water gets a slope and the ripples half their height.
 - `D1_HLE_TRACE=1`: every X press writes a `[trace]` report to the log 6 s later, listing the system functions the game started calling after the press (for finding what a menu action waits on). Costs some frame rate.
 
 - `D1_CAPTURE_ALL_TEX=1`: a frame capture saves every texture the frame samples (up to 1 GB), not just the icons (up to 256x256) and a few of each other kind. Captures stay on your machine.

@@ -46,7 +46,7 @@ check-interp: build/interp_test build/preview_test build/input_latency_test buil
 	./build/audio_port_lifetime_test
 	./build/swapchain_test
 	env -u D1_GCN_UNORM_PACK ./build/normalized_test
-	D1_GCN_UNORM_PACK=1 ./build/normalized_test unsigned
+	D1_GCN_UNORM_PACK=0 ./build/normalized_test signed
 	./build/event_queue_test
 	./build/kernel_hle_test
 	./build/np_id_test
