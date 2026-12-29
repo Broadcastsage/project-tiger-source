@@ -6410,7 +6410,9 @@ impl ScriptBridge {
                 for k in groups {
                     reports.forget(&k);
                     self.encoders.forget(&k);
-                    if self.rows.reset(k) && self.routed_consoles.contains(&k) {
+                    // What a public area serves (`apply_change`): there, and in an instance opened later, the old value would stay.
+                    let routed = self.routed_consoles.contains(&k) || (self.encoders.interactable() && !self.rows.is_listed(&k));
+                    if self.rows.reset(k) && routed {
                         if let (Some(row), Some((mh, q))) = (self.rows.get(&k), self.interaction_link.as_ref()) {
                             public_row_links().route_row(*mh, Arc::as_ptr(q) as usize, k, row);
                         }
@@ -13194,6 +13196,26 @@ pub(crate) mod tests {
         let player = entry(&first, 0xeaaf16e2, 0xc, 0).a_value.clone().expect("the client's own player row");
         assert_eq!((u32_at(&player.1, 0x4C), u32_at(&player.1, 0x50)), (1, TEST_FLAG), "and the flag");
         assert!(p.take_routed_delta().is_empty(), "nothing more is due");
+    }
+
+    /// A row a wipe clears goes back to the default in the public area that serves it, and in an instance opened later.
+    #[test]
+    fn a_row_a_wipe_clears_does_not_stay_in_the_public_area() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7F08;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let (mut b, t) = routing_bridge(&shared, MISSION, true);
+        let group = b.run.as_ref().expect("run").activity.group_of(PLACED);
+        let (mut p, _) = routed_public(MISSION, group, true);
+        let mut prop = placement_change();
+        prop.item.type_index = 51;
+        prop.state = serde_json::json!({"incarnation": 1, "present": true});
+        let item = prop.item;
+        b.apply(SidecarMsg::Rows { changes: vec![prop] }, t);
+        assert!(entry(&p.take_routed_delta(), group, 4, 51).a_value.is_some());
+        b.apply(SidecarMsg::RowsCleared { items: vec![item] }, t);
+        assert!(entry(&p.take_routed_delta(), group, 4, 51).a_value.is_none(), "back to the default");
+        let (_, seen) = routed_public(MISSION, group, true);
+        assert!(entry(&seen.lock().unwrap()[0], group, 4, 51).a_value.is_none(), "and so in a new instance");
     }
 
     #[test]
