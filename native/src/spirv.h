@@ -103,6 +103,7 @@ enum { SpvStorageUniformConstant = 0, SpvStorageInput = 1, SpvStorageUniform = 2
 enum { SpvDecorationBlock = 2, SpvDecorationArrayStride = 6, SpvDecorationBuiltIn = 11,
        SpvDecorationFlat = 14, SpvDecorationNonWritable = 24, SpvDecorationLocation = 30,
        SpvDecorationBinding = 33, SpvDecorationDescriptorSet = 34, SpvDecorationOffset = 35,
+       SpvDecorationNoContraction = 42,
        SpvDecorationNonUniform = 5300 };
 enum { SpvBuiltInPosition = 0, SpvBuiltInPointSize = 1, SpvBuiltInClipDistance = 3, SpvBuiltInCullDistance = 4,
        SpvBuiltInWorkgroupId = 26, SpvBuiltInLocalInvocationId = 27, SpvBuiltInFragCoord = 15, SpvBuiltInFrontFacing = 17,

@@ -2,6 +2,7 @@
 // gcn_features_test: what vertex shaders make of pos1..pos3 (PA_CL_VS_OUT_CNTL), and which compute shaders are
 // translated whole (the others are never run). Hand-assembled GCN, no game code. xlate_vktest runs the stores.
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -472,6 +473,52 @@ static void check_direct_vsharp_coalesce(const char* dump_dir) {
     check_direct_vsharp_case(dump_dir, "smrd_x4_nodirect", smrd_x4, 2, 0, 1, 0, 0, 0, 0, 0);
 }
 
+// What a fetch of one channel makes of the raw value x: the arithmetic between its OpConvert[US]ToF and the register,
+// worked out here. The driver must not fuse any of it (NoContraction). known: 1 a constant, 2 made from x.
+static float norm_of(const GcnShaderOut* o, int x) {
+    static float val[4096];
+    static uint8_t known[4096], strict[4096];
+    memset(known, 0, sizeof known);
+    memset(strict, 0, sizeof strict);
+    float last = NAN;
+    const uint32_t* w = o->spirv;
+    assert(w[3] <= 4096);  // ids
+    for (size_t i = 5; i < o->spirv_words; i += w[i] >> 16) {
+        uint32_t op = w[i] & 0xffff, id = w[i] >> 16 > 2 ? w[i + 2] : 0;
+        if (op == SpvOpDecorate && w[i + 2] == SpvDecorationNoContraction) strict[w[i + 1]] = 1;
+        if (op == SpvOpConstant && w[i] >> 16 == 4) { memcpy(&val[id], &w[i + 3], 4); known[id] = 1; }
+        if (op == SpvOpConvertUToF || op == SpvOpConvertSToF) { val[id] = (float)x; known[id] = 2; }
+        if ((op == SpvOpFMul || op == SpvOpFAdd) && known[w[i + 3]] && known[w[i + 4]] && known[w[i + 3]] + known[w[i + 4]] > 2) {
+            volatile float a = val[w[i + 3]], b = val[w[i + 4]], c = op == SpvOpFMul ? a * b : a + b;
+            val[id] = c; known[id] = 2;
+            assert(strict[id]);
+        }
+        if (op == SpvOpExtInst && w[i + 4] == GLSLNMax && known[w[i + 5]] == 2) { val[id] = fmaxf(val[w[i + 5]], val[w[i + 6]]); known[id] = 2; }
+        if (op == SpvOpBitcast && known[w[i + 3]] == 2) last = val[w[i + 3]];
+    }
+    return last;
+}
+// Normalized attributes are x / (2^n - 1), rounded once: the game compares them for equality (#1821).
+static void check_normalized_fetch(void) {
+    // buffer_load_format_x v4, v0, s[4:7] idxen; exp pos0 v4 v4 v4 v4 done; s_endpgm
+    const uint32_t code[] = {0xe0002000, 0x80010400, 0xf80008cf, 0x04040404, 0xbf810000};
+    // dfmt, bits of its last channel, signed
+    static const struct { uint32_t dfmt, bits; int is_signed; } k[] = {{1, 8, 0}, {1, 8, 1}, {2, 16, 0}, {2, 16, 1}, {8, 2, 0}, {8, 2, 1}, {9, 10, 0}, {9, 10, 1}};
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
+        vbuf[1] = 16u << 16; vbuf[2] = 64; vbuf[3] = 4 | (uint32_t)k[i].is_signed << 12 | k[i].dfmt << 15;
+        GcnShaderIn in = {.stage = GCN_STAGE_VS, .code = code, .code_dwords = 5, .desc = desc};
+        GcnShaderOut o;
+        assert(!gcn_translate(&in, &o) && !o.unsupported);
+        int max = (1 << (k[i].bits - k[i].is_signed)) - 1;
+        for (int x = k[i].is_signed ? -max - 1 : 0; x <= max; x++) {
+            float want = (float)((double)x / max), got = norm_of(&o, x);
+            assert(got == (want < -1 ? -1 : want));
+        }
+        if (k[i].bits == 8 && !k[i].is_signed) assert(5 * norm_of(&o, 51) == 1.0f && 5 * norm_of(&o, 102) == 2.0f && 5 * norm_of(&o, 204) == 4.0f);
+        gcn_translate_free(&o);
+    }
+}
+
 static void check_static_mimg_inference(void) {
     // 1. Static Cube (type 11) via v_cubeid_f32 and Dim2DArray (type 13) via da=1,
     //    with live desc() (returning 2D type 9) taking precedence.
@@ -738,6 +785,7 @@ int main(int argc, char** argv) {
     const uint32_t lane[] = {0x7E000000u | 2u << 9 | 256u, 0xBF810000u};
     const uint32_t barrier[] = {0xBF8A0000u, 0xBF810000u};
     assert(!cs(mbcnt, 2) && !cs(lane, 2) && cs(barrier, 2));
+    check_normalized_fetch();
     puts("gcn_features_test: PASS");
     return 0;
 }
