@@ -3453,6 +3453,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_205_RAW", "<unset>", "⭐ 205 body override - MUST agree with D1_503_RAW on the shared 0x80801941"),
     ("D1_ACTIVITY_FOLLOW_FILE", "<unset>", "write each kind-4 matchmaking request's activity hash here (read by the Activity Host)"),
     ("D1_UNLOCK_CLOCK", "<unset>", "⭐ the unlock schedule clock in 0x80801941 field [1] on BOTH 503 and 205: `now` = the Unix seconds at responder start (frozen per process so 503 and 205 agree), a decimal integer = that Unix-seconds value; unset/empty/0 = off (bodies as before). Dated flags (435 TTK, 128 VoG) apply only when the clock is sent. Not applied to D1_503_RAW/D1_205_RAW"),
+    ("D1_MODIFIER_FLAGS", "0", "1 = the unlock flags of the week's modifiers are served besides, so the Director's cards list them (Nightfall, Heroic strikes, ...; ps4/fixtures/56578/activities/modifier-weeks.tsv); D1_AH_CONTENT_OPTIONS puts them in force"),
     ("D1_UNLOCK_FLAGS", "<unset>", "⭐ unlock-flag INDICES (<= 50) served on BOTH 503 and 205, decoded back before use"),
     ("D1_504_RAW", "<unset>", "504 login_character body override"),
     ("D1_701_RAW", "<unset>", "701 body override"),
@@ -3834,6 +3835,7 @@ fn unlock_flag_override() -> Option<(Vec<u8>, Vec<u8>)> {
             return None;
         }
     };
+    let indices = with_modifier_flags(indices);
     let Some((b503, b205)) = d1_bap::unlock_bodies_with_clock(&indices, unlock_clock()) else {
         warn!("      ⛔ D1_UNLOCK_FLAGS has {} flags; the container holds 50 - serving the default flags", indices.len());
         return None;
@@ -3849,6 +3851,19 @@ fn unlock_flag_override() -> Option<(Vec<u8>, Vec<u8>)> {
     }
     warn!("      ⭐ D1_UNLOCK_FLAGS: serving {} unlock flags on 503+205: {indices:?}", indices.len());
     Some((b503, b205))
+}
+
+/// `D1_MODIFIER_FLAGS=1`: the flags of the week's modifiers besides, as far as the container's 50 have room, so that the
+/// Director's cards list the modifiers the activity host puts in force ([`d1_bap::modifier_weeks`], #2148).
+fn with_modifier_flags(indices: Vec<u16>) -> Vec<u16> {
+    if !std::env::var("D1_MODIFIER_FLAGS").is_ok_and(|v| v.trim() == "1") {
+        return indices;
+    }
+    let (out, left) = d1_bap::modifier_weeks::with_week(&indices, 50, d1_bap::modifier_weeks::now(), unlock_clock());
+    for g in left {
+        warn!("      D1_MODIFIER_FLAGS: no room for the modifiers of activities {:?}; they are in force, but not on the cards", g.activities);
+    }
+    out
 }
 
 /// The 503 body with `account_soid` at [`d1_bap::INV_503_ACCOUNT_SOID_BIT_OFFSET`], MSB-first.
