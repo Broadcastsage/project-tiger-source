@@ -59,7 +59,7 @@ const NAMED = [
   ["strike_overlord/enc_crux_overlord.es", "group_dead([sq_enforcers_lite01, sq_enforcers_lite02])", "Tlu'urn comes a little later while the second group still stands, as recorded; only the two bosses' deaths end the fight"],
   // the game's own timers, lost when they run out
   ["venus_raid_1_oracle.esu", "not _destruct.is_alive()", "the oracle's time limit: running out is the miss"],
-  ["quest_safari_oracle.esu", "not _destruct.is_alive()", "an oracle nobody destroys goes by itself (#1962, on main): a quest object, not a squad"],
+  ["quest_safari_oracle.esu", "not _destruct.is_alive()", "an Oracle the client never reports destroyed goes after 180 s: a quest object, not a squad"],
   ["raid_epiphany_scepter.es", "is_dead(singer)", "the song's length: running out wipes the party"],
   ["_event_crews_3.esu", "pf_point[site].", "a public event's own time limit: it is lost"],
   ["_event_crews_4.esu", "pf_point[site].", "a public event's own time limit: it is lost"],

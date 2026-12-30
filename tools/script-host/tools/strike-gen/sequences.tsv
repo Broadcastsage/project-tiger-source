@@ -2149,9 +2149,12 @@ quest_safari	278551ae	taken_invasion_party[3].taken_invasion_spawn[0]._sequence	
 quest_safari	278551ae	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	start	order	taken_invasion_party[3].taken_area_fx_object	5.9	1	nothing recorded within 3 s before it
 quest_safari	278551ae	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	stop	after	taken_invasion_party[1].taken_invasion_spawn[3]._sequence	0.6	1	nothing here starts the piece
 quest_safari	38ad3280	fallen_kill_dialog	start	objective_done	phase_raid_bridge.kill_captain_generic_objective._player_objective	0.0	1	-
-quest_safari	38ad3280	headlands_exit_dialog	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
-quest_safari	38ad3280	headlands_exit_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	nothing here starts the piece
-quest_safari	38ad3280	landing_dialog	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
+# quest_safari's five lines below started together in the recording, 0.1 s after an effect of a public encounter in the start area, with the
+# opening music: that is the mission's start, and it is what they are cued by here. In the content all but the landing line name the
+# volume of the same name with the suppression mode 2, postpone: the client holds each back until a player is in it (inferred).
+quest_safari	38ad3280	headlands_exit_dialog	start	start		0.0	1	-
+quest_safari	38ad3280	headlands_exit_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
+quest_safari	38ad3280	landing_dialog	start	start		0.0	1	-
 quest_safari	38ad3280	mission_done_dialog	start	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
 quest_safari	38ad3280	music_cue1	mask:1	with_start	music_cue1	0.0	1	its start is not written
 quest_safari	38ad3280	music_cue1	mask:3	objective_up	phase_raid_bridge.vault_trigger_volume_objective._player_objective	0.0	1	nothing here starts the piece
@@ -2164,12 +2167,12 @@ quest_safari	38ad3280	oracle_1_dialog	start	fallen	enc_intro_wave._squad[1]	0.0	
 quest_safari	38ad3280	oracle_2_dialog	start	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	0.0	1	cued by an objective's count: which count is not recorded
 quest_safari	38ad3280	oracle_3_dialog	start	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	2.8	1	cued by an objective's count: which count is not recorded
 quest_safari	38ad3280	oracle_last_dialog	start	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	3.1	1	nothing recorded within 3 s before it
-quest_safari	38ad3280	raid_bridge_enter_dialog	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
-quest_safari	38ad3280	raid_bridge_enter_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	nothing here starts the piece
-quest_safari	38ad3280	warp_ruins_enter_dialog	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
-quest_safari	38ad3280	warp_ruins_enter_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	nothing here starts the piece
-quest_safari	38ad3280	warp_ruins_exit_dialog	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
-quest_safari	38ad3280	warp_ruins_exit_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	nothing here starts the piece
+quest_safari	38ad3280	raid_bridge_enter_dialog	start	start		0.0	1	-
+quest_safari	38ad3280	raid_bridge_enter_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
+quest_safari	38ad3280	warp_ruins_enter_dialog	start	start		0.0	1	-
+quest_safari	38ad3280	warp_ruins_enter_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
+quest_safari	38ad3280	warp_ruins_exit_dialog	start	start		0.0	1	-
+quest_safari	38ad3280	warp_ruins_exit_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
 quest_safari	726e51de	seq_ambient_music	start	slice	slice 00000050	0.1	1	cued by entering an area: our host has no question for a slice
 quest_safari	f300fb1f	vex_security_do._sound	start	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	2.3	1	cued by an objective's count: which count is not recorded
 quest_safari	f300fb1f	vex_security_do._sound	stop	placed	sq_or_3_guard_b	0.0	1	ends by itself
