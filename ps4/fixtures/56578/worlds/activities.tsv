@@ -382,9 +382,9 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 379	0xa896d162	Shining Sands	ACTIVITY_TYPE_PVP_FFA	pvp_srl_mercury01	0	only slice set	0	0	0xc2dacaf7	generated	client's activity definition names it
 380	0x0f8af752	Wrath of the Machine	ACTIVITY_TYPE_RAID	raid_promise	168	the script's start slice set	0	0	0x24c67333	generated	client's activity definition names it
 381	0x52bb19d0	Wrath of the Machine	ACTIVITY_TYPE_RAID	raid_promise	168	the script's start slice set	0	0	0x24c67333	generated	client's activity definition names it
-382	0xa938696a	-	STORY_CINEMATIC	cinematic_peace	0	stand-in: first private slice set	0	0	0x4786c0e0	generated	client's activity definition names it
+382	0xa938696a	-	STORY_CINEMATIC	cinematic_peace	1	first phase state	0	0	0x4786c0e0	generated	client's activity definition names it
 383	0xfa8621da	Iron Temple	ACTIVITY_TYPE_SOCIAL	cinematic_efrideet	0	stand-in: first private slice set	0	0	0x4786c0e0	generated	client's activity definition names it
-384	0x29866189	-	STORY_CINEMATIC	cinematic_fall	0	stand-in: first private slice set	0	0	0x4786c0e0	generated	client's activity definition names it
+384	0x29866189	-	STORY_CINEMATIC	cinematic_fall	1	first phase state	0	0	0x4786c0e0	generated	client's activity definition names it
 385	0x6af5e479	Rise of Iron: Prelude	CREDITS	-	-	-	-	-	-	missing evidence	client's activity definition names no world
 386	0x011d9448	King of the Mountain	STORY_CINEMATIC	-	-	-	-	-	-	missing evidence	client's activity definition names no world
 387	0x062b2eb8	King of the Mountain	ACTIVITY_TYPE_STORY	mission_pug	9	first phase state	0	0	0x4786c0e0	generated	client's activity definition names it

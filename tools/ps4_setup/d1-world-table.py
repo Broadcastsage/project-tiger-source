@@ -175,18 +175,23 @@ def read_captured(path):
 
 REPO = Path(__file__).resolve().parents[2]
 
+# The one phase row of a scene that plays from a step schedule (ps4/fixtures/56578/mission/cine-*-steps.txt) and that no
+# capture shows: it has no script to name it.
+SCENE_PHASES = {'cinematic_fall': 'cine_240_fal_phase', 'cinematic_peace': 'cine_250_pce_phase'}
+
 
 def script_start(world, repo=REPO):
     """The slice set whose scenario state is named for the first phase of the repository's own script for
-    `world`, or None. Every captured start whose world has such a state is that set (11 activities, 6 worlds),
-    so it is taken before a stand-in. An opening cutscene lives only there: a client started elsewhere waits
-    on it for good (King of the Mountain, 17 Dec)."""
+    `world` (or for its SCENE_PHASES row), or None. Every captured start whose world has such a state is
+    that set (11 activities, 6 worlds), so it is taken before a stand-in. An opening cutscene lives only
+    there: a client started elsewhere waits on it for good (King of the Mountain, 17 Dec)."""
     root = next((repo / 'ps4/scripts/56578' / world / 'es').rglob(f'{world}.es'), None)
     phase = root and re.search(r'^@phase\("([^"]+)"', root.read_text(encoding='utf-8'), re.M)
+    phase = phase[1] if phase else SCENE_PHASES.get(world)
     if not phase:
         return None
     state = 0x811C9DC5
-    for byte in phase[1].encode():
+    for byte in phase.encode():
         state = (state * 0x01000193 & 0xFFFFFFFF) ^ byte
     table = (repo / 'ps4/fixtures/56578/scripts/slice-states.tsv').read_text(encoding='utf-8')
     rows = [x.split('\t') for x in table.splitlines() if x.startswith(world + '\t')]

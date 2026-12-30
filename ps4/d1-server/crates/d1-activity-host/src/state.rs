@@ -6489,6 +6489,61 @@ mod tests {
         assert!(!group.cinematic_over(c.hashes.activity, 1), "a new launch");
     }
 
+    /// The scenes after The Plaguelands and The Iron Tomb, from their committed schedules, for two players: the world
+    /// waits, the scene plays until the client reports its end, and it completes as itself and leads to the Iron Temple.
+    #[test]
+    fn the_scenes_of_rise_of_iron_play_to_their_end() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/56578/mission");
+        for (file, index, hash) in [("cine-fall-steps.txt", 384u16, 0x2986_6189u32), ("cine-peace-steps.txt", 382, 0xA938_696A)] {
+            let mut lifetimes = Vec::new();
+            let steps: Vec<MissionStep> = std::fs::read_to_string(dir.join(file)).unwrap().lines()
+                .map(|l| l.split('#').next().unwrap_or("").split_whitespace().collect::<Vec<_>>())
+                .filter(|f| !f.is_empty())
+                .map(|f| {
+                    assert_eq!(f[0].parse(), Ok(index), "{file}");
+                    let list = std::fs::read_to_string(dir.join(f[3])).unwrap_or_else(|e| panic!("{}: {e}", f[3]));
+                    lifetimes.push(crate::sensor_list::listed_phase(&list).unwrap());
+                    let of = |name: &str| f.iter().find_map(|t| t.strip_prefix(name));
+                    let complete = of("complete=").map(|v| StepCompletion { next: of("next=").and_then(StepCompletion::parse_next), ..StepCompletion::parse(v).unwrap() });
+                    MissionStep {
+                        when: StepWhen::parse(f[1]).unwrap(), team0: vec![1], team_minus1: vec![1], personal: None, region: None, incident: None, complete, lifetime: None, results: None,
+                    }
+                })
+                .collect();
+            assert_eq!(lifetimes, [0, 1, 4, 6, 8], "{file}: as the live scenes");
+            let done = steps[3].complete.expect("the scene completes when it is over");
+            assert_eq!((done.hashes.activity, done.next), (hash, Some((397, 0xD129_0DE0))), "{file}");
+            assert!(steps.iter().enumerate().all(|(i, s)| i == 3 || s.complete.is_none()));
+
+            let now = Instant::now();
+            let groups = crate::group::InstanceGroups::shared();
+            let host = 0xD1A0_0000_0053_0000u64 + u64::from(index); // synthetic, unique to this test
+            let mut party: Vec<ActivityInstance> = (0..2u64).map(|conn| {
+                let mut i = ActivityInstance::new(host + (conn << 32), "d1ah-scene", now);
+                i.set_group(crate::group::GroupLink::new(groups.clone(), conn));
+                i.on_connect(now);
+                let mut img = vec![0u8; 0x100];
+                img[8..16].copy_from_slice(&host.to_le_bytes());
+                img[0x20..0x28].copy_from_slice(&(0xA + conn).to_le_bytes());
+                i.on_client_message(&ClientMessage::JoinRequest { struct_image: img }, now);
+                i.set_mission_steps(std::collections::HashMap::from([(i.activity_index(), steps.clone())]));
+                i
+            }).collect();
+            let at = |s: u64| now + Duration::from_secs(s);
+            let mut all = |now: Instant| party.iter_mut().map(|i| (i.advance_mission(now), i.mission_step)).collect::<Vec<_>>();
+            assert_eq!(all(at(0)), [(true, Some(0)); 2]);
+            assert_eq!(all(at(19)), [(false, Some(0)); 2], "the cushion while the client loads");
+            assert_eq!(all(at(20)), [(true, Some(1)); 2]);
+            assert_eq!(all(at(21)), [(true, Some(2)); 2], "the scene plays");
+            assert_eq!(all(at(150)), [(false, Some(2)); 2], "until the client says it is over");
+            party[0].incidents.push((891, at(151)));
+            let mut all = |now: Instant| party.iter_mut().map(|i| (i.advance_mission(now), i.mission_step)).collect::<Vec<_>>();
+            assert_eq!(all(at(151)), [(true, Some(3)); 2], "done, for both");
+            assert_eq!(all(at(152)), [(true, Some(4)); 2], "the end");
+            assert_eq!(all(at(1000)), [(false, Some(4)); 2]);
+        }
+    }
+
     /// A private slice set's current record carries the FNV basis as its hash (run awk6:
     /// `0x11/0x811c9dc5`, The Awoken's PRV17.17) and still counts; hash 0 and the unset index-0
     /// basis record do not.
