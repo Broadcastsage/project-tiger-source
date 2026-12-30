@@ -249,7 +249,7 @@ export const FIGHTS = [
   ["strike_overlord", 1, "enc_deck_overlord", "sq_performance01", "pf_enter_hold.reached() or enc_hold_overlord.bay_cleared()"],
   ["strike_overlord", 2, "enc_deck_overlord", "sq_performance01", "enc_hold_overlord.hall_cleared()"],
   ["strike_overlord", 4, "enc_crux_overlord", "sq_boss_mortar", "pf_enter_deck.reached() or enc_deck_overlord.deck_cleared()"],
-  ["strike_oyster", 2, "bundle_f35bc347", "sq_eye_capt_bouncer", "bundle_cc212d95.guard_cleared()"],
+  ["strike_oyster", 2, "bundle_f35bc347", "sq_eye_capt_bouncer", "bundle_cc212d95.guard_cleared()", "bundle_cc212d95.ships_cleared()", "bundle_cc212d95.boss_cleared()"],
   ["strike_pandora", 1, "enc_tower_pandora", "sq_right_shrieker", "pf_objective_block.reached() or enc_block_pandora.block_cleared()"],
   ["strike_pandora", 3, "enc_cell_pandora", "sq_boss", "enc_tower_pandora.cleanup_cleared()"],
   ["strike_pandora", 4, "enc_cell_pandora", "sq_boss", "enc_tower_pandora.taken_cleared()"],
