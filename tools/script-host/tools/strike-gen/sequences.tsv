@@ -308,8 +308,11 @@ act_mars_m03_penthouse	73f53631	taken_invasion_party[2].taken_invasion_spawn[1].
 act_mars_m03_penthouse	73f53631	taken_invasion_party[2].taken_invasion_spawn[1]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[1]._sequence	0.6	1	nothing here starts the piece
 act_mars_m03_penthouse	73f53631	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	start	fallen	pf_encounter_simple_roof._squad[0]	8.2	1	nothing recorded within 3 s before it
 act_mars_m03_penthouse	73f53631	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	stop	fallen	pf_encounter_simple_roof._squad[0]	15.2	1	nothing recorded within 3 s before it
-act_mars_m03_penthouse	c588d132	seq_d_atrium_to_penthouse_s01	start	objective_done	phase_m03_penthouse_goto.pf_objective_penthouse_goto._player_objective	2.7	1	-
-act_mars_m03_penthouse	c588d132	seq_d_atrium_to_penthouse_s01	stop	objective_done	phase_m03_penthouse_goto.pf_objective_penthouse_goto._player_objective	0.0	1	ends by itself
+# seq_d_atrium_to_penthouse_s01 and the two seq_d_downtown_travel lines below: the recording stops each as its walk ends, and has the start at that
+# same moment (2.7 s later for the first). The start is moved to the walk's beginning (ours): the content has the client hold each back until a
+# player is in its place (tv_atrium_to_penthouse, the location downtown, tv_downtown_travel), and the party is there during the walk.
+act_mars_m03_penthouse	c588d132	seq_d_atrium_to_penthouse_s01	start	objective_up	phase_m03_penthouse_goto.pf_objective_penthouse_goto._player_objective	0.0	1	-
+act_mars_m03_penthouse	c588d132	seq_d_atrium_to_penthouse_s01	stop	objective_done	phase_m03_penthouse_goto.pf_objective_penthouse_goto._player_objective	0.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_atrium_to_penthouse_sfx01	start	objective_done	phase_m03_penthouse_goto.pf_objective_penthouse_goto._player_objective	0.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_atrium_to_penthouse_sfx01	stop	objective_done	phase_m03_penthouse_goto.pf_objective_penthouse_goto._player_objective	0.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_atrium_vex_s01	start	fallen	sq_atrium_dn_cabal_support1	0.0	1	-
@@ -318,10 +321,10 @@ act_mars_m03_penthouse	c588d132	seq_d_downtown_obj_s01	start	objective_done	phas
 act_mars_m03_penthouse	c588d132	seq_d_downtown_obj_s02	start	after	seq_d_downtown_to_atrium_s01	0.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_downtown_to_atrium_s01	start	report	pf_placement_m03_button._object	1.5	1	-
 act_mars_m03_penthouse	c588d132	seq_d_downtown_to_atrium_s01	stop	objective_done	phase_m03_atrium_goto.pf_objective_atrium_goto._player_objective	2.9	1	ends by itself
-act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s01	start	objective_done	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	-
-act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s01	stop	objective_done	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	ends by itself
-act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s02	start	objective_done	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	-
-act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s02	stop	objective_done	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	ends by itself
+act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s01	start	objective_up	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	-
+act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s01	stop	objective_done	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	-
+act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s02	start	objective_up	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	-
+act_mars_m03_penthouse	c588d132	seq_d_downtown_travel_s02	stop	objective_done	phase_m03_downtown.pf_objective_downtown_trigger._player_objective	0.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_penthouse_obj_s02	start	order	phase_m03_penthouse_close.o_ghost_top_cage	3.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_penthouse_obj_s03	start	order	phase_m03_penthouse_close.o_ghost_top_cage	3.0	1	-
 act_mars_m03_penthouse	c588d132	seq_d_penthouse_sfx01	start	order	phase_m03_penthouse_close.o_ghost_top_cage	3.0	1	-
@@ -406,12 +409,15 @@ act_mars_m05_warbase	f305afe6	seq_wave_announce_drop1	start	fallen	sq_boss_intro
 act_mars_m05_warbase	f305afe6	seq_wave_announce_drop2	start	fallen	sq_boss_reinforce	13.8	1	a nudge after a long wait
 act_mars_m05_warbase	f305afe6	seq_wave_announce1	start	placed	sq_bridge_b_a	0.0	1	loops, and no stop of it that is sure to come can be ordered
 act_mars_m06_subway	04e6ac69	seq_d_bg_obj_s01	start	report	pf_placement_m06_interact._object	1.6	1	-
-act_mars_m06_subway	04e6ac69	seq_d_bg_to_transit_s01	start	objective_done	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.0	1	-
-act_mars_m06_subway	04e6ac69	seq_d_bg_to_transit_s01	stop	objective_done	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.9	1	ends by itself
-act_mars_m06_subway	04e6ac69	seq_d_bg_travel_s01	start	objective_done	phase_m06_battleground.pf_objective_battleground_interact._player_objective	0.0	1	-
-act_mars_m06_subway	04e6ac69	seq_d_bg_travel_s01	stop	report	pf_placement_m06_interact._object	0.4	1	ends by itself
-act_mars_m06_subway	04e6ac69	seq_d_lobby_dark_s01	start	objective_done	phase_m06_lobby_s.pf_objective_lobby_s_trigger._player_objective	0.0	1	-
-act_mars_m06_subway	04e6ac69	seq_d_lobby_dark_s01	stop	objective_done	phase_m06_lobby_s.pf_objective_lobby_s_trigger._player_objective	0.0	1	ends by itself
+# seq_d_bg_to_transit_s01, seq_d_bg_travel_s01 and seq_d_lobby_dark_s01 below: the recording has each start as its objective is done, the moment
+# it is stopped (within 1 s). The start is moved to when that objective comes up (ours): the content has the client hold each back until a
+# player is in its place (tv_lobby_to_subway, tv_bg_obj_near, the location lobby), and the party is there before the objective is done.
+act_mars_m06_subway	04e6ac69	seq_d_bg_to_transit_s01	start	objective_up	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.0	1	-
+act_mars_m06_subway	04e6ac69	seq_d_bg_to_transit_s01	stop	objective_done	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.9	1	-
+act_mars_m06_subway	04e6ac69	seq_d_bg_travel_s01	start	objective_up	phase_m06_battleground.pf_objective_battleground_interact._player_objective	0.0	1	-
+act_mars_m06_subway	04e6ac69	seq_d_bg_travel_s01	stop	report	pf_placement_m06_interact._object	0.4	1	-
+act_mars_m06_subway	04e6ac69	seq_d_lobby_dark_s01	start	objective_up	phase_m06_lobby_s.pf_objective_lobby_s_trigger._player_objective	0.0	1	-
+act_mars_m06_subway	04e6ac69	seq_d_lobby_dark_s01	stop	objective_done	phase_m06_lobby_s.pf_objective_lobby_s_trigger._player_objective	0.0	1	-
 act_mars_m06_subway	04e6ac69	seq_d_lobby_to_subway_s01	start	objective_done	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.0	1	-
 act_mars_m06_subway	04e6ac69	seq_d_lobby_to_subway_s01	stop	objective_done	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.9	1	ends by itself
 act_mars_m06_subway	04e6ac69	seq_d_plains_lz_s01	start	objective_up	phase_m06_battleground_goto.pf_objective_battleground_goto._player_objective	1.0	1	-
@@ -423,7 +429,8 @@ act_mars_m06_subway	04e6ac69	seq_m_ascent_s01	start	report	phase_m06_subway_clos
 act_mars_m06_subway	04e6ac69	seq_m_climax_s01	mask:1	with_start	seq_m_climax_s01	0.0	1	-
 act_mars_m06_subway	04e6ac69	seq_m_climax_s01	mask:3	objective_done	phase_m06_subway.pf_objective_kill_warp_gates._player_objective	0.0	1	-
 act_mars_m06_subway	04e6ac69	seq_m_climax_s01	mask:7	fallen	sq_warpgate2_support4	18.1	1	nothing recorded within 3 s before it
-act_mars_m06_subway	04e6ac69	seq_m_climax_s01	start	after	seq_d_bg_to_transit_s01	0.7	1	-
+# recorded 0.7 s after seq_d_bg_to_transit_s01, which the recording has at this event: the music keeps its moment
+act_mars_m06_subway	04e6ac69	seq_m_climax_s01	start	objective_done	phase_m06_subway_goto.pf_objective_subway_goto._player_objective	0.7	1	-
 act_mars_m06_subway	04e6ac69	seq_m_climax_s01	stop	objective_done	phase_m06_subway.pf_objective_kill_warp_gates._player_objective	0.0	1	-
 act_mars_m06_subway	04e6ac69	seq_m_intro_s01	start	start	lifetime	0.0	1	-
 act_mars_m06_subway	04e6ac69	seq_plains_to_bg_s01	start	start	lifetime	0.0	1	-

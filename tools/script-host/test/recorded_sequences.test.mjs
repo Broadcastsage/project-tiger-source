@@ -183,6 +183,39 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     assert.deepEqual(seen.filter((s) => s[4] && s[0] === "seq_dialog_plains_intro" && s[1] === "play"), []);
   });
 
+  for (const [name, phaseIndex, row] of [
+    ["act_mars_m03_penthouse", 1, "seq_d_downtown_travel_s01"],
+    ["act_mars_m03_penthouse", 1, "seq_d_downtown_travel_s02"],
+    ["act_mars_m03_penthouse", 4, "seq_d_atrium_to_penthouse_s01"],
+    ["act_mars_m06_subway", 1, "seq_d_bg_travel_s01"],
+    ["act_mars_m06_subway", 3, "seq_d_lobby_dark_s01"],
+    ["act_mars_m06_subway", 5, "seq_d_bg_to_transit_s01"],
+  ]) {
+    it(`replay: a held line is started on the way to its objective, not once it is done (${name} ${row})`, async () => {
+      // the client holds each back until a player is in its place, and the party is there before the objective is done
+      const { seen, plays } = await replay(name, {
+        seconds: 60, phaseIndex,
+        // seq_d_bg_travel_s01 is stopped by the client's report that the console was used, which the assist does not send
+        script: ({ tick, hz, send, rows }) => {
+          const used = rows.find((r) => r.name === "pf_placement_m06_interact._object");
+          if (used && tick === 12 * hz) send({ type: "interactable", bundle: used.bundle, type_index: used.typeIndex, used: true, used_stamp: 1 });
+        },
+      });
+      const stops = seen.filter((s) => s[0] === row && s[1] === "stop").map((s) => s[3]);
+      assert.equal(plays(row).length, 1, "started once");
+      assert.equal(stops.length, 1, "stopped once, when the objective is done");
+      // the synthetic player takes some 10 s to get there
+      assert.ok(plays(row)[0][3] <= stops[0] - 5, `started at ${plays(row)[0][3]}, stopped at ${stops[0]}`);
+    });
+  }
+
+  it("replay: A Rising Tide's climax music still starts as the goto to the subway is done", async () => {
+    const { seen, plays } = await replay("act_mars_m06_subway", { seconds: 60, phaseIndex: 5 });
+    const stop = seen.find((s) => s[0] === "seq_d_bg_to_transit_s01" && s[1] === "stop")[3]; // 0.9 s after the goto, the music 0.7 s
+    assert.equal(plays("seq_m_climax_s01").length, 1);
+    assert.ok(Math.abs(plays("seq_m_climax_s01")[0][3] - (stop - 0.2)) < 0.15, `music at ${plays("seq_m_climax_s01")[0][3]}, the line's stop at ${stop}`);
+  });
+
   it("replay: what closes a strike plays once it is complete", async () => {
     for (const [name, phaseIndex, closing] of [
       ["cosmo_portal_1", 7, ["s01_x125", "s01_x130"]],
