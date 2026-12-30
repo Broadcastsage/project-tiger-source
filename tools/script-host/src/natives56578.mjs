@@ -346,6 +346,13 @@ export function installNatives56578(bs, log) {
         return true;
       }
     );
+    // stop() of a cinematic row: idle again, as at the client's own report of its end (BullShcript's stop() knows sequences and
+    // timers only). For an in-world scene whose last shot repeats, which has no end of its own.
+    bs.nativeRegistry.rowVerb((self) => self.types !== undefined && self.row?.typeId === self.types.Cinematic, (self, method) => {
+      if (method !== "stop") return undefined;
+      bs.nativeRegistry.events.noteCinematicFinished(self);
+      return true;
+    });
     for (const [verb, plain] of [["cue_start", "start"], ["cue_stop", "stop"], ["cue_mask", "set_switch_mask"]]) {
       if (bs.nativeRegistry.lookup(verb)) continue;
       bs.nativeRegistry.verb(verb, (self, args) => {
