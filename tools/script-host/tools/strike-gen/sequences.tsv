@@ -1208,12 +1208,16 @@ mission_darksnow	1702136e	phm_dks_010_210_dialogue_sequence	stop	objective_done	
 mission_darksnow	1702136e	phm_dks_990_020_dialogue_sequence	start	report	takeoff_object	0.4	1	a report our scripts do not wait for
 mission_darksnow	1702136e	phm_dks_990_050_dialogue_sequence	start	objective_done	kill_cabal_stronghold_phase.enter_base_trigger_volume_objective._player_objective	0.0	1	-
 mission_darksnow	1702136e	phm_dks_990_050_dialogue_sequence	stop	objective_done	kill_cabal_stronghold_phase.enter_base_trigger_volume_objective._player_objective	0.0	1	-
+# phm_dks_990_070, 090 and 100 below: each waits for a player in the volume of its name (suppression mode 2, postpone). For such a line the 56578 client
+# checks no age (0x40D000, 0x40C7E0): while its row is on it can still be said, however late. The Taken reveal is fought in that room, and the volume the party
+# comes back in there (taken_reveal_spawn_override, read by its name) reaches into those of 070 and 100, so the recorded stops are written. Our objective ends 3 s after the party is at the door: 070 (5.4 s)
+# and 090 (7.0 s) are over by then. The place of 100 is at the door itself, so its stop waits for its length more (3.4 s, ours; recorded: 0.0).
 mission_darksnow	1702136e	phm_dks_990_070_dialogue_sequence	start	objective_up	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	-
-mission_darksnow	1702136e	phm_dks_990_070_dialogue_sequence	stop	objective_done	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	ends by itself
+mission_darksnow	1702136e	phm_dks_990_070_dialogue_sequence	stop	objective_done	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	-
 mission_darksnow	1702136e	phm_dks_990_090_dialogue_sequence	start	objective_up	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	-
-mission_darksnow	1702136e	phm_dks_990_090_dialogue_sequence	stop	objective_done	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	ends by itself
+mission_darksnow	1702136e	phm_dks_990_090_dialogue_sequence	stop	objective_done	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	-
 mission_darksnow	1702136e	phm_dks_990_100_dialogue_sequence	start	objective_up	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	-
-mission_darksnow	1702136e	phm_dks_990_100_dialogue_sequence	stop	objective_done	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	0.0	1	ends by itself
+mission_darksnow	1702136e	phm_dks_990_100_dialogue_sequence	stop	objective_done	enter_base_phase.investigate_base_trigger_volume_objective._player_objective	3.4	1	-
 mission_darksnow	1702136e	phm_dks_990_105_dialogue_sequence	start	report	taken_door_device	0.0	1	a report our scripts do not wait for
 mission_darksnow	1702136e	phm_dks_990_130_dialogue_sequence	start	report	taken_door_device	0.4	1	a report our scripts do not wait for
 mission_darksnow	1702136e	phm_dks_990_140_dialogue_sequence	start	objective_done	taken_reveal_base_phase.kill_taken_objective._player_objective	1.4	1	-

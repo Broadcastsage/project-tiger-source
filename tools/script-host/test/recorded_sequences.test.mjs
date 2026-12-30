@@ -300,6 +300,20 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     assert.deepEqual(plays("seq_d_o2_s01").map((s) => s[4]), [false]);
   });
 
+  it("replay: The Coming War's lines on the way to the reveal are off before its fight, and none is cut", async () => {
+    const { seen, rows, plays } = await replay("mission_darksnow", { seconds: 200, phaseIndex: 2 });
+    const fight = plays("phm_dks_990_140_dialogue_sequence")[0]?.[3]; // once the fight is over
+    assert.ok(fight, "the fight is over");
+    for (const [line, more] of [["070", 0], ["090", 0], ["100", 3.4]]) {
+      const name = `phm_dks_990_${line}_dialogue_sequence`;
+      const length = [...rows.values()].find((r) => r.name === name).sequenceDurationSeconds;
+      assert.ok(more === 0 || more >= length, `${name} is ${length} s long`);
+      assert.equal(plays(name).length, 1, name);
+      const stop = seen.find((s) => s[0] === name && s[1] === "stop")?.[3];
+      assert.ok(stop >= plays(name)[0][3] + length && stop < fight, `${name} stops at ${stop}, the fight is over at ${fight}`);
+    }
+  });
+
   it("replay: a line one of our own scripts starts is played once", async () => {
     const { plays } = await replay("act_venus_m01_engineering", { seconds: 130 });
     assert.equal(plays("md_vn01_010_90").length, 1);
