@@ -316,6 +316,17 @@ impl CrucibleConn {
         })
     }
 
+    pub fn automatic_seats(&self, leader: bool) -> Option<(usize, d1_status::PvpFill)> {
+        let registry = self.config.registry.lock().ok()?;
+        let game = registry.get(self.host?)?;
+        let seats = game.automatic_seats()?;
+        let count = game.members().filter(|m| m.present && m.character.identity.starts_with(crate::pvp_driver::BOT)).count();
+        Some((seats, d1_status::PvpFill {
+            mode: game.mode().id.clone(), leader, round_id: game.serial(),
+            count: if seats == 0 { 0 } else { count.min(11) as u8 },
+        }))
+    }
+
     /// Whether `playlist_hash` plays a free-for-all mode.
     pub fn launched_is_ffa(&self, playlist_hash: u32) -> bool {
         let Ok(r) = self.config.registry.lock() else { return false };
