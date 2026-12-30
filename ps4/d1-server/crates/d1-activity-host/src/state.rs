@@ -923,6 +923,8 @@ pub struct ActivityInstance {
     membership_dirty: bool,
     /// The wipe's world restart the last membership carried.
     restart_sent: Option<crate::script_bridge::WorldRestart>,
+    /// How far the client's own game is with it (udt 21).
+    client_restart: crate::script_bridge::ClientRestart,
     /// The client's last [`ReplicateMembership::CLIENT_TELEPORT_STATE`].
     teleport_state: u8,
     /// The client's answer to the last slice-set request ([`ReplicateMembership::MEMBER_REQUEST_TOKEN`]).
@@ -1289,6 +1291,7 @@ impl ActivityInstance {
             held_step: None,
             membership_dirty: false,
             restart_sent: None,
+            client_restart: Default::default(),
             teleport_state: 0,
             request_token: 0,
             membership_update: 1,
@@ -1811,6 +1814,12 @@ impl ActivityInstance {
             if busy != self.teleport_state {
                 tracing::info!("the client's teleport state: {} -> {busy}", self.teleport_state);
                 self.teleport_state = busy;
+            }
+            let at = |k: usize| struct_image.get(ReplicateMembership::CLIENT_RESTART + k).copied().unwrap_or(0);
+            let own = crate::script_bridge::ClientRestart { state: at(0), epoch: at(1) };
+            if own != self.client_restart {
+                tracing::info!("the client's world restart: {:?} -> {own:?}", self.client_restart);
+                self.client_restart = own;
             }
             let token = struct_image.get(ReplicateMembership::MEMBER_REQUEST_TOKEN).copied().unwrap_or(0);
             if token != self.request_token && self.restart_sent.is_some() {
@@ -3467,7 +3476,10 @@ impl ActivityInstance {
         if self.group.as_mut().is_some_and(|g| g.take_changed()) {
             self.membership_dirty = true;
         }
-        let restart = self.script_bridge.as_ref().and_then(|b| b.world_restart()).map(|r| r.next_after(self.restart_sent, self.request_token, self.teleport_state));
+        // Under a raid's own rules nobody stands up but by the restart's last step: it waits for each player's game. Everywhere
+        // else a wipe goes by the clock, as recorded.
+        let own = if self.script_bridge.as_ref().is_some_and(|b| b.raid_rules()) { self.client_restart } else { Default::default() };
+        let restart = self.script_bridge.as_ref().and_then(|b| b.world_restart()).map(|r| r.next_after(self.restart_sent, self.request_token, self.teleport_state, own));
         if restart != self.restart_sent {
             // This one takes the request away: only then does the game leave its black screen.
             let arrived = restart.filter(|r| r.request == 0 && self.restart_sent.is_some_and(|s| s.epoch == r.epoch && s.request != 0));
@@ -4674,17 +4686,18 @@ fn name_playlist(s: &mut GlobalActivityState, index: u16, knob: Option<&str>, am
     }
 }
 
-/// `D1_AH_OWN_RULES=1`: every activity runs under its own rules, see [`name_playlist`].
+/// `D1_AH_OWN_RULES=1` or `raids`: the raids run under their own rules too, see [`name_playlist`].
 pub fn own_rules() -> bool {
-    std::env::var("D1_AH_OWN_RULES").as_deref() == Ok("1")
+    matches!(std::env::var("D1_AH_OWN_RULES").as_deref(), Ok("1" | "raids"))
 }
 
 /// Whether the activity `index` in `world` runs under its own rules: with `D1_AH_OWN_RULES` 1 every one, with `missions`
 /// every one outside the Crucible but those whose darkness zones hold the dead (`holds`, `D1_AH_SCRIPTS_ROWS_ACTIVITIES`;
-/// empty = everywhere). Those are the raids: by their own rules nobody stands up again there, not even after the wipe.
+/// empty = everywhere). Those are the raids: by their own rules nobody stands up again there but after the wipe, or revived.
+/// With `raids` they are among them.
 fn own_rules_for(knob: &str, holds: &str, index: u16, world: &str) -> bool {
     let held = holds.trim().is_empty() || holds.split(',').any(|t| t.trim().parse() == Ok(index));
-    knob == "1" || knob == "missions" && !held && !world.starts_with("pvp_")
+    knob == "1" || !world.starts_with("pvp_") && (knob == "raids" || knob == "missions" && !held)
 }
 
 /// Whether the `D1_AH_PLAYLIST_ACTIVITIES` list names `index`, or `ambient` is on and it is a patrol.
@@ -5300,6 +5313,7 @@ mod tests {
         assert!(of("missions", 164, "act_cosmo_m0_highway") && of("missions", 564, "strike_oyster"));
         assert!(!of("missions", 13, "venus_raid_1") && !of("missions", 131, "pvp_anomaly"));
         assert!(!own_rules_for("missions", "", 164, "act_cosmo_m0_highway"), "the zones hold everywhere");
+        assert!(of("raids", 13, "venus_raid_1") && of("raids", 164, "act_cosmo_m0_highway") && !of("raids", 131, "pvp_anomaly"));
         assert!(of("1", 13, "venus_raid_1") && !of("", 164, "act_cosmo_m0_highway"));
         // The strike's instance knows its playlist.
         let (mut i, _) = instance();
