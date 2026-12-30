@@ -47,7 +47,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 ${m.provenance}
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+${m.sources ?? "**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred."}
 
 ## Bundle names
 
@@ -237,6 +237,7 @@ const STASH = {
 const LIGHT = {
   world: "mission_deja",
   title: "Lost to Light",
+  sources: "**A community source gives one thing:** that Oryx comes after the crystal (Destinypedia's transcript of the mission). Every other flow below is read from row names and is labelled ours or inferred.",
   activity: "238 (the normal path; activity 230 is a derived cinematic row of it)",
   spec: "deja.mjs",
   extraClass: "the objective with an incoming and a completion line and no trigger (rows with no phase prefix)",
@@ -264,7 +265,7 @@ const LIGHT = {
     ["1", "`goto_selection_phase`", "`lowercitadel` (40, the start)", "goto selection", "`bundle_f9ce1750`, `bundle_63e75cfa`", "ready; the ambient squads; the selection trigger (bound to the `selection` location)"],
     ["2", "`selection_entrance_phase`", "`selection` (80)", "goto selection again", "`bundle_72133705`", "the selection's ambient squads; the destination trigger"],
     ["3", "`selection_boss_phase`", "`selection` (80)", "kill the boss, gather the shard", "`bundle_72133705`", "the boss fight, done once the boss squad is dead (ours); a wait (open value)"],
-    ["4", "`selection_crystal_phase`", "`selection` (80)", "the dummy objective", "none", "set incoming, active, a wait (open value), complete"],
+    ["4", "`selection_crystal_phase`", "`selection` (80)", "the dummy objective", "`bundle_72133705`", "set incoming, active; Oryx's squad after 30 s, done 10 s later (ours)"],
     ["5", "`selection_escape_phase`", "`selection` (80, then 88)", "escape", "`bundle_72133705`", "the ambush; the strength trigger; two triggers declared"],
     ["6", "`strength_escape_a_phase`", "`strength` (88)", "pick up the key", "`bundle_63e75cfa`", "the three ambush groups; the quarantine trigger"],
     ["7", "`strength_escape_b_phase`", "`strength` (88)", "escape (again)", "none", "the destination trigger"],
@@ -276,7 +277,7 @@ const LIGHT = {
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run; the phases without an objective take the slice around them, and the last three take `launchtubes`, where that run ends (the moon bay phase's own location is slice set 56, which it does not visit).",
   replay: "`selection_entrance_phase` begins at 23 s, `selection_boss_phase` 46, `selection_crystal_phase` 81, `selection_escape_phase` 92, `strength_escape_a_phase` 115, `strength_escape_b_phase` 138, `goto_launchtubes_phase` 161, `launchtubes_escape_a_phase` 182, `launchtubes_escape_b_phase` 306, `moonbay_phase` 447, `activity_complete` at 472 s with 21 assists (the first phase begins at 0 s)",
   members: 152,
-  openValues: "- 10 s (twice): what completes the shard and the dummy objective. Nothing in the rows or in one run of the live capture (Xbox 360, build 51539) says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts, that the ambush steps are sequential and which phase holds which objective are ours or inferred.\n",
+  openValues: "- 10 s: what completes the shard. Nothing in the rows or in one run of the live capture (Xbox 360, build 51539) says. Open value, placeholder of ours.\n- 30 s, then 10 s: from the crystal to Oryx's squad, and from there to the escape. Round figures of ours: the lines that play from the crystal on last 28.9 s in the content, and one filmed run is quiet for about 30 s and has the escape objective about 8 s after that. That Oryx comes after the crystal and not in the fight with Baxx is from a published transcript of the mission (Destinypedia); the live capture's order (after the boss's squads, before the ambush) fits. Not known: whether his squad is ever taken away again; it is not.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts, that the ambush steps are sequential and which phase holds which objective are ours or inferred.\n",
   openList: "Open: the secret branch (the explore-ketch and clear-ketch objectives, the secret door trigger and volume, activity 239); what completes the shard, the dummy objective and the escape; the moon bay trigger; the conditions of every trigger; the cinematics.",
   notWritten: [
     "The music row and the objectives' own incoming and completion lines beyond waiting on them.",

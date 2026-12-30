@@ -154,7 +154,7 @@ goto_selection_objective.finish()`,
       name: "selection_boss_phase",
       region: "selection",
       short: "kill the boss, gather the shard",
-      comment: `the boss. Two objectives in the order one run of the live capture shows them, both active in slice 80: kill_boss_objective (shown announced only: that it is done once the boss squad is dead is ours) and gather_shard_objective (what completes it is not observed: its wait is an open value of ours). The objective rows carry no phase prefix, so placing them here is ours. The selection's bundle places the boss squad with the three ambient reinforcement squads, the first boss thrall squad, the second boss thrall squad with the four boss anchors, and Oryx's squad, in the order that run shows them change, as the first objective starts (one step at a time, ours); it is done once the boss squad is dead. The boss door (an object, created as the party enters the selection) is shut here by the original (both runs of the live capture order position 1); ours leaves it open, as no order opens it again and the way out is behind it. The phase's quarantine volume is not written.`,
+      comment: `the boss. Two objectives in the order one run of the live capture shows them, both active in slice 80: kill_boss_objective (shown announced only: that it is done once the boss squad is dead is ours) and gather_shard_objective (what completes it is not observed: its wait is an open value of ours). The objective rows carry no phase prefix, so placing them here is ours. The selection's bundle places the boss squad with the three ambient reinforcement squads, the first boss thrall squad, and the second boss thrall squad with the four boss anchors, in the order that run shows them change, as the first objective starts (one step at a time, ours); it is done once the boss squad is dead. The boss door (an object, created as the party enters the selection) is shut here by the original (both runs of the live capture order position 1); ours leaves it open, as no order opens it again and the way out is behind it. The phase's quarantine volume is not written.`,
       objectives: [],
       instances: [obj("kill_boss_objective"), obj("gather_shard_objective")],
       encs: [SELECTION],
@@ -170,12 +170,15 @@ gather_shard_objective.finish()`,
       name: "selection_crystal_phase",
       region: "selection",
       short: "the crystal (dummy objective)",
-      comment: `the crystal. One objective, dummy_objective (the only objective row that carries its phase's prefix; it has no incoming or completion sequence), shown announced only in slice 80 in one run of the live capture, after the shard. It is announced, held for a short time and completed (ours: nothing observed says what it waits for; the wait is an open value of ours). One run of the live capture shuts the boss door again as this objective goes active; not written, so that nobody is shut out. The phase's third-door volume (no phase prefix) is not written.`,
+      comment: `the crystal. One objective, dummy_objective (the only objective row that carries its phase's prefix; it has no incoming or completion sequence), shown announced only in slice 80 in one run of the live capture, after the shard. It is announced, held for a short time and completed (ours: nothing observed says what it waits for). In one filmed run the restricted zone is back about 30 s after the crystal is taken, and the escape objective comes about 8 s after that; the lines that play from the crystal on (dialog_40_sequence, recorded at the shard's end) last 28.9 s in the content. So Oryx's squad comes 30 s in, and the phase ends 10 s later (round figures, ours). That he comes only after the crystal, not in the fight, is from a published transcript of the mission; that run of the live capture has his squad after the boss's and before the ambush's, which fits. One run of the live capture shuts the boss door again as this objective goes active; not written, so that nobody is shut out. The phase's third-door volume (no phase prefix) is not written.`,
       objectives: [],
       bare: ["dummy_objective"],
+      encs: [SELECTION],
       body: `dummy_objective.set_incoming()
 dummy_objective.set_active()
-sleep(10)  # open value: ours, nothing observed says what the dummy objective waits for
+sleep(30)  # ours: the lines after the crystal last 28.9 s (content), and one filmed run is quiet for about 30 s
+${SELECTION}.begin_oryx()
+sleep(10)  # ours: about 8 s in that run
 dummy_objective.set_complete()
 dummy_objective.clear()`,
     },
@@ -362,12 +365,12 @@ ${sections(e, {
             { p: ["boss_squad", ...all(e, "ambient_reinforcement_squads")] },
             { p: el(e, "boss_thrall_squads", 0) },
             { p: [...el(e, "boss_thrall_squads", 1), ...all(e, "boss_anchor_squads")] },
-            { p: ["oryx_squad"] },
             // Baxx cannot be killed: a tester's run of 28 December 2026 has his health stop at 0.036 for good, as the boss of Queen's Ransom
-            // does (traitor.mjs). Oryx takes him. Ours: the 5 %, the seconds, and that he is removed while the effect plays; his
+            // does (traitor.mjs). The blight takes him; Oryx himself comes after the crystal (begin_oryx). Ours: the 5 %, the seconds, and that he is removed while the effect plays; his
             // performance (boss_performance) is not started, because no source gives the name of its scene.
-            { x: ["sleep_until_timeout(boss_squad__boss.is_alive(), 30)", "sleep_until(boss_squad__boss.get_health_fraction() < 0.05 or squads_dead([boss_squad], []))  # Oryx takes him: he cannot be killed", "taken_fx_object.create()", "sleep(4)", "boss_squad.remove()"] },
+            { x: ["sleep_until_timeout(boss_squad__boss.is_alive(), 30)", "sleep_until(boss_squad__boss.get_health_fraction() < 0.05 or squads_dead([boss_squad], []))  # he is taken: he cannot be killed", "taken_fx_object.create()", "sleep(4)", "boss_squad.remove()"] },
           ],
+          oryx: [{ p: ["oryx_squad"] }],
           escape: [
             { p: ["taken_boss_squad"] },
             { p: all(e, "ambush_rear_squads") },

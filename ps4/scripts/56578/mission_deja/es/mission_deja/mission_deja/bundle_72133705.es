@@ -16,6 +16,7 @@
 @activity_bundle(0x72133705)
 bool ambient_done = false
 bool boss_done = false
+bool oryx_done = false
 bool escape_done = false
 object boss_door_object
 object taken_fx_object
@@ -136,9 +137,8 @@ script sc_boss():
     place_squads([boss_squad, ambient_reinforcement_squads[0], ambient_reinforcement_squads[1], ambient_reinforcement_squads[2]], [])
     place_squads([boss_thrall_squads[0]], [])
     place_squads([boss_thrall_squads[1], boss_anchor_squads[0], boss_anchor_squads[1], boss_anchor_squads[2], boss_anchor_squads[3]], [])
-    place_squads([oryx_squad], [])
     sleep_until_timeout(boss_squad__boss.is_alive(), 30)
-    sleep_until(boss_squad__boss.get_health_fraction() < 0.05 or squads_dead([boss_squad], []))  # Oryx takes him: he cannot be killed
+    sleep_until(boss_squad__boss.get_health_fraction() < 0.05 or squads_dead([boss_squad], []))  # he is taken: he cannot be killed
     taken_fx_object.create()
     sleep(4)
     boss_squad.remove()
@@ -146,6 +146,16 @@ script sc_boss():
 
 def boss_cleared():
     return boss_done
+
+def begin_oryx():
+    sc_oryx.wake()
+
+script sc_oryx():
+    place_squads([oryx_squad], [])
+    oryx_done = true
+
+def oryx_cleared():
+    return oryx_done
 
 def begin_escape():
     sc_escape.wake()
