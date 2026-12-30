@@ -474,6 +474,19 @@ export function installNatives56578(bs, log) {
         return true;
       });
     }
+    // set_object_place(n): the object stands at the n-th of the places its row has in content, from 0 (row_encoders.rs, object state +4).
+    // Our name. Some rows list several places, and two rows may list the same ones; without it an object stands at the first. Said
+    // before create(); it stays until another is named.
+    if (!bs.nativeRegistry.lookup("set_object_place")) {
+      bs.nativeRegistry.verb("set_object_place", (self, args) => {
+        if (self.row?.typeId !== self.types.Object || !Number.isInteger(args[0]) || args[0] < 0) {
+          self.writer.note(`${self.path}:set_object_place() wants an object and a whole number from 0`);
+          return false;
+        }
+        waitStateByWriter.get(self.writer)?.objectPlaces?.set(bs.api.itemKey(self.row.bundle, self.row.typeIndex), args[0]);
+        return true;
+      });
+    }
     // was_entered(): a player monitor the client has reported anyone in since the mission started (a hard wipe forgets it).
     // test_any_inside() is who is in it now, so a wait armed after the party ran through would never end.
     if (!bs.nativeRegistry.lookup("was_entered")) {
