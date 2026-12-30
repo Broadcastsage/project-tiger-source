@@ -2217,33 +2217,36 @@ quest_safari	f300fb1f	vex_security_so._sound	start	objcount	phase_raid_bridge.ki
 quest_safari	f300fb1f	vex_security_so._sound	stop	after	oracle_last_dialog	0.3	1	ends by itself
 quest_safari	f300fb1f	vex_security_ti._sound	start	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	3.2	1	nothing recorded within 3 s before it
 quest_safari	f300fb1f	vex_security_ti._sound	stop	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	5.3	1	ends by itself
-quest_sightline	c5052fd1	dialog_20_10_sequence	start	start	lifetime	2.9	2	a world with no scripts
-quest_sightline	c5052fd1	dialog_20_15_sequence	start	report	taken_invasion_party[0].taken_area_fx_object	0.3	2	a world with no scripts
-quest_sightline	c5052fd1	dialog_30_10_sequence	start	report	taken_fx_object	1.8	2	a world with no scripts
+quest_sightline	c5052fd1	dialog_20_10_sequence	start	start	lifetime	2.9	2	-
+# quest_sightline's two lines below: the recordings have dialog_20_15 0.3 s after an effect of the area's Taken invasion, in the Rocketyard, and
+# dialog_30_10 1.8 s after a report of the lookout's Taken effect. Neither is a moment of the mission. Inferred from the rows' order and the
+# mission's transcript (destinypedia), which has a line at the landing, one after Tsugoth and one after the Echo: they follow those two objectives.
+quest_sightline	c5052fd1	dialog_20_15_sequence	start	objective_done	rocketyard_kill_boss_objective._player_objective	0.0	2	-
+quest_sightline	c5052fd1	dialog_30_10_sequence	start	objective_done	kill_shade_objective._player_objective	1.8	2	-
 quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[1]._sequence	start	fallen	encounter_a_turret_squads[2]	6.2	2	nothing recorded within 3 s before it
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[1]._sequence	stop	fallen	encounter_a_anchor_squads[1]	0.0	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	1.9	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	0.0	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[3]._sequence	start	order	taken_fx_objects[0]	0.0	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	0.0	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[4]._sequence	start	fallen	followup_turret_squad	2.7	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[4]._sequence	stop	after	taken_invasion_party[2].taken_invasion_spawn[3]._sequence	2.1	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[2]._sequence	start	fallen	followup_encounter._squad[1]	0.7	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[2]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[4]._sequence	0.4	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[3]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	2.9	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[2].taken_invasion_spawn[0]._sequence	0.2	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[0]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	2.7	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[0]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	0.4	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[1]._sequence	start	order	taken_fx_objects[0]	1.3	2	a world with no scripts
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[1]._sequence	stop	fallen	encounter_a_anchor_squads[1]	0.0	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	1.9	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	0.0	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[3]._sequence	start	order	taken_fx_objects[0]	0.0	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	0.0	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[4]._sequence	start	fallen	followup_turret_squad	2.7	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[0].taken_invasion_spawn[4]._sequence	stop	after	taken_invasion_party[2].taken_invasion_spawn[3]._sequence	2.1	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[2]._sequence	start	fallen	followup_encounter._squad[1]	0.7	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[2]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[4]._sequence	0.4	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[3]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	2.9	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[1].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[2].taken_invasion_spawn[0]._sequence	0.2	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[0]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	2.7	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[0]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	0.4	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[1]._sequence	start	order	taken_fx_objects[0]	1.3	2	the area's Taken invasion, which no script of ours runs
 quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[1]._sequence	stop	order	music	4.8	2	nothing recorded within 3 s before it
-quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[3]._sequence	start	fallen	followup_turret_squad	0.8	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[2]._sequence	1.6	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	2.1	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.0	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[2]._sequence	start	fallen	taken_invasion_party[1].fodder_squad[2]	1.3	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[2]._sequence	stop	report	taken_invasion_party[0].taken_area_fx_object	1.7	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	start	order	taken_fx_objects[0]	0.0	2	a world with no scripts
-quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[3]._sequence	0.0	2	a world with no scripts
+quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[3]._sequence	start	fallen	followup_turret_squad	0.8	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[2].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[3].taken_invasion_spawn[2]._sequence	1.6	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	start	report	mini_taken_invasion_core.taken_area_fx_object	2.1	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[1]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.0	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[2]._sequence	start	fallen	taken_invasion_party[1].fodder_squad[2]	1.3	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[2]._sequence	stop	report	taken_invasion_party[0].taken_area_fx_object	1.7	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	start	order	taken_fx_objects[0]	0.0	2	the area's Taken invasion, which no script of ours runs
+quest_sightline	dc9b54a6	taken_invasion_party[3].taken_invasion_spawn[3]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[3]._sequence	0.0	2	the area's Taken invasion, which no script of ours runs
 raid_epiphany	f8df2296	seq_roar	start	placed	sq_glyph_guardian[0]	0.0	1	our scripts name it: left to them
 raid_epiphany	f8df2296	seq_roar	stop	placed	sq_wave_trash[7]	0.9	1	our scripts name it: left to them
 strike_kingpin	0234f6c3	mix_kng_030_010_30	start	report	d_reactor_door	0.3	1	loops, and no stop of it that is sure to come can be ordered

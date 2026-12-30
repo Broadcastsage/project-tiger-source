@@ -325,7 +325,7 @@ const STRIKES = [
     phases: [["rocketyard_phase", "rocketyard"], ["command_entrance_phase", "rocketyard"], ["command_lookout_phase", "command"]],
     objectives: ["rocketyard_phase.rocketyard_kill_boss_objective", "command_entrance_phase.hunt_taken_objective", "command_lookout_phase.kill_shade_objective"],
     bare: ["rocketyard_kill_boss_objective", "hunt_taken_objective", "kill_shade_objective"],
-    encounters: { bundle_3fdf251c: 0x3fdf251c, bundle_41a7d88d: 0x41a7d88d },
+    encounters: { bundle_3fdf251c: 0x3fdf251c, bundle_47a9fe94: 0x47a9fe94, bundle_41a7d88d: 0x41a7d88d },
     regions: { rocketyard: [160], command: [32] },
     minMembers: 10,
   },
@@ -773,6 +773,7 @@ it("a wait on a squad that is only a spawn place ends at once", () => {
     "mission_microwave/es/mission_microwave/mission_microwave/bundle_6bb0c6e1.es": ["encounter_d_spawn_owner_squad"],
     "quest_apollo/es/quest_apollo/quest_apollo/bundle_c9515940.es": ["encounter_a_spawn_owner_squad"],
     "quest_nitrogen/es/quest_nitrogen/quest_nitrogen/bundle_1e92ac86.es": [1, 2, 3, 4, 5].map((i) => `reinforce_spawners0${i}`),
+    "quest_sightline/es/quest_sightline/quest_sightline/bundle_47a9fe94.es": ["encounter_a_spawn_owner_squad"],
     "quest_sightline/es/quest_sightline/quest_sightline/bundle_41a7d88d.es": ["wave_2_spawn_owner_squad", "wave_3_spawn_owner_squad"],
   };
   for (const [file, places] of Object.entries(cases)) {
