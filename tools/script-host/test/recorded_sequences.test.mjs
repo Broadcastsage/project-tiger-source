@@ -330,6 +330,32 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     assert.ok(plays("seq_dialog_delta_sea_transition")[0]?.[3] < 16, `at ${plays("seq_dialog_delta_sea_transition")[0]?.[3]} s`);
   });
 
+  it("replay: Pretender to the Throne's first line comes with the party, and its last once the mission is complete", async () => {
+    const start = await replay("mission_rook", { seconds: 10 });
+    assert.equal(start.plays("seq_hsm_rok_010_20").length, 1);
+    const { plays, completeAt } = await replay("mission_rook", { seconds: 60, phaseIndex: 2 });
+    assert.ok(completeAt > 0, "it completes");
+    assert.equal(plays("seq_hsm_rok_010_90").length, 1);
+    assert.ok(plays("seq_hsm_rok_010_90")[0][3] >= completeAt);
+  });
+
+  it("replay: The Buried City's second downtown line comes after the whole of the one before, and is not cut", async () => {
+    const { seen, rows } = await replay("act_mars_m03_penthouse", {
+      seconds: 60, phaseIndex: 1,
+      script: ({ tick, hz, send, rows }) => {
+        const used = rows.find((r) => r.name === "pf_placement_m03_button._object");
+        if (tick === 20 * hz) send({ type: "interactable", bundle: used.bundle, type_index: used.typeIndex, used: true, used_stamp: 1 });
+      },
+    });
+    const [before, line] = ["seq_d_downtown_to_atrium_s01", "seq_d_downtown_obj_s02"].map((name) => {
+      const own = seen.filter((s) => s[0] === name);
+      assert.equal(own.filter((s) => s[1] === "play").length, 1, name);
+      return { at: own[0][3], stop: own.find((s) => s[1] === "stop")?.[3], lasts: [...rows.values()].find((r) => r.name === name).sequenceDurationSeconds };
+    });
+    assert.ok(line.at >= before.at + before.lasts && line.at < before.at + before.lasts + 1, `${line.at}, the one before from ${before.at} for ${before.lasts}`);
+    for (const { at, stop, lasts } of [before, line]) assert.ok(stop === undefined || stop >= at + lasts, `stopped at ${stop}, from ${at} for ${lasts}`);
+  });
+
   it("replay: a squad that falls while nobody is in its area is followed then, not when somebody comes back", async () => {
     let squad;
     const { plays } = await replay(world, {
@@ -373,6 +399,10 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     ["mission_microwave", [["falls", 0x6bb0c6e1, "boss_minion_squads[0]"]], { dialog_30_sequence: 0 }],
     ["mission_pursuit", [["falls", 0xa4930efa, "mesa_captain_spear_squad"], ["falls", 0xa4930efa, "pit_vandal_major_squads[1]"]], { cannon_dialog: 0, pit_complete_dialog: 1 }],
     ["mission_traitor", [["falls", 0x253d3c66, "sq_fallen_entrance"]], { grav_view_dialog: 0 }],
+    ["mission_rook", [["area", 0xbdff5892], ["falls", 0xbdff5892, "sq_initial1"]], { seq_hsm_rok_010_30: 0, seq_hsm_rok_010_60: 1 }],
+    ["mission_paradox", [["area", 0xf9440ab9]], { dialog_80_sequence: 0 }],
+    ["cosmo_portal_1", [["area", 0x634863c2], ["area", 0xfe8501fa]], { s01_x100: 0, s01_x120: 1 }],
+    ["act_venus_m01_engineering", [["area", 0x288128f1]], { md_vn01_020_30: 0 }],
   ]) {
     it(`replay: a line follows the squad or the area it was recorded with (${name})`, async () => {
       const { plays } = await replay(name, { seconds: 2 + 6 * list.length, assist: false, script: steps(list) });
