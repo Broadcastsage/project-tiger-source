@@ -216,6 +216,11 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     });
   }
 
+  it("replay: Tenebrous Tunnels' line at the way into the catacombs is started as the chase begins, not after it", async () => {
+    const { plays } = await replay("quest_apollo", { seconds: 20, phaseIndex: 4, assist: false });
+    assert.equal(plays("dialog_40_10_sequence").length, 1); // nobody falls here, so the chase is not done
+  });
+
   it("replay: A Rising Tide's climax music still starts as the goto to the subway is done", async () => {
     const { seen, plays } = await replay("act_mars_m06_subway", { seconds: 60, phaseIndex: 5 });
     const stop = seen.find((s) => s[0] === "seq_d_bg_to_transit_s01" && s[1] === "stop")[3]; // 0.9 s after the goto, the music 0.7 s

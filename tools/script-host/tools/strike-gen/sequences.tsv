@@ -2042,7 +2042,10 @@ patrol_shat_com01	f800f659	taken_invasion_party[3].taken_invasion_spawn[4]._sequ
 patrol_shat_com01	f800f659	taken_invasion_party[3].taken_invasion_spawn[4]._sequence	stop	report	taken_invasion_party[3].taken_area_fx_object	2.9	2	a world with no scripts
 quest_apollo	1364ecdd	dialog_20_10_sequence	start	objective_done	track_taken_objective._player_objective	0.0	1	-
 quest_apollo	1364ecdd	dialog_30_10_sequence	start	slice	slice 000000b0	0.8	1	-
-quest_apollo	1364ecdd	dialog_40_10_sequence	start	objective_done	chase_shade_objective._player_objective	0.0	1	-
+# quest_apollo's dialog_40_10: the recording has it as chase_shade_objective is done. In the content the client holds it back until a player is in
+# dialog_40_10_volume (postpone), at the way into the catacombs, before every squad and trigger of our chase. The start is moved to when that
+# objective comes up (ours), or the party would be past the place.
+quest_apollo	1364ecdd	dialog_40_10_sequence	start	objective_up	chase_shade_objective._player_objective	0.0	1	-
 quest_apollo	1364ecdd	dialog_40_20_sequence	start	placed	19c643d9:chase_a_squad	0.4	1	-
 # quest_apollo: two bundles have a shade_squad and the recording does not say which. In the content the client holds this line back until a
 # player is in dialog_40_30_volume, at the way into the upper garden (over fa1c069f's background_blight_trigger_volume): so that one (inferred).
