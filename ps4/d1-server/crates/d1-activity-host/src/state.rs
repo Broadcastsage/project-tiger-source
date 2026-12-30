@@ -1978,6 +1978,10 @@ impl ActivityInstance {
                     c.launched = self.match_launched.clone();
                 }
                 c.on_client_message(msg, host, index, slot, physics, now);
+                if let (Some(link), Some((seats, fill))) = (&self.group, c.automatic_seats(physics)) {
+                    if physics { link.pvp_seats(seats); }
+                    if let Some(p) = &self.presence { p.pvp_fill(fill); }
+                }
             }
         }
         // ⭐⭐ THE HOST HEARTBEAT. If this turn produced nothing to say, and we have been silent
