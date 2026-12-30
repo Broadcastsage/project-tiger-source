@@ -971,6 +971,8 @@ pub struct ActivityInstance {
     playlist_entry: Option<crate::playlist_entries::Picked>,
     /// [`crate::content_options::enabled`].
     content_options: bool,
+    /// What the launch says about its Crucible match beside the playlist.
+    match_launched: crate::pvp::Launched,
     /// ⭐ `D1_AH_SENSOR_STAMP=1`: frame udt 5 as the live hosts did (see [`SensorStamp`]).
     /// `None` (default) keeps every frame as built: stamp 0, `init = 1`, no heartbeats.
     sensor_stamp: Option<SensorStamp>,
@@ -1303,6 +1305,7 @@ impl ActivityInstance {
             playlist_entries: Default::default(),
             playlist_entry: None,
             content_options: crate::content_options::enabled(),
+            match_launched: Default::default(),
             sensor_last_sent: None,
             sensor_stamp: None,
             script_bridge: None,
@@ -1898,7 +1901,7 @@ impl ActivityInstance {
                     c.joined_world = Some(world);
                     c.world_bubbles = bubbles;
                     c.launched_hash = followed.map(|(h, _)| h);
-                    c.launched_record = self.playlist_entry.map(|p| p.mode);
+                    c.launched = self.match_launched.clone();
                 }
                 c.on_client_message(msg, host, index, slot, physics, now);
             }
@@ -2505,6 +2508,15 @@ impl ActivityInstance {
                 }
             }
         }
+        // The score chosen in the lobby: the client has its mode's own (`score_to_win`, read at `0x4001A0`).
+        let chosen = self.crucible.as_ref().filter(|_| !self.match_launched.options.is_empty()).and_then(|c| {
+            c.chosen_goal(c.launch_playlist(self.followed.map(|(h, _)| h), self.activity_index)?, &self.match_launched)
+        });
+        if let Some(goal) = chosen {
+            if let Err(e) = s.set_option(crate::scoreboard_rows::SCORE_TO_WIN, crate::messages::OptionValue::Int(goal)) {
+                tracing::warn!("score_to_win for activity {}: {e}", self.activity_index);
+            }
+        }
         // D1_AH_ACTIVITY_OPTIONS: this activity's option list (the client copies it at its world
         // transition and builds the activity's option table from it at activity start).
         for &(name, value) in activity_options(self.activity_index) {
@@ -2727,6 +2739,10 @@ impl ActivityInstance {
                     tracing::info!("⭐ crucible playlist {}: entry {} on map {}, mode {:#010x}", p.playlist, p.entry, p.activity, p.mode);
                     (self.launched_mode, self.activity_index) = (Some(p.playlist), p.activity);
                 }
+                self.match_launched = crate::pvp::Launched {
+                    record: self.playlist_entry.map(|p| p.mode),
+                    options: self.group.as_ref().map(|g| g.chosen(host)).unwrap_or_default(),
+                };
                 self.presence = crate::discord_status::announce(self.activity_index, &self.presence_peer, self.fireteam_size());
                 self.cast = None;
                 let mut cast = None;

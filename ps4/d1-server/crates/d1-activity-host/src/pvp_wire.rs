@@ -240,8 +240,8 @@ pub struct CrucibleConn {
     /// the world this connection was served and the activity it launched (state.rs sets both at the join).
     pub joined_world: Option<String>,
     pub launched_hash: Option<u32>,
-    /// the mode of the launched playlist's entry this connection plays (state.rs, at the join).
-    pub launched_record: Option<u32>,
+    /// what the launch says about the match beside the playlist (state.rs, at the join).
+    pub launched: crate::pvp::Launched,
     /// the served world's bubble count, for the physics host's authority grant (state.rs, at the join).
     pub world_bubbles: Option<usize>,
     /// the session's udt-5 stamp tick and when it was read.
@@ -282,7 +282,7 @@ impl CrucibleConn {
             match_map: None,
             joined_world: None,
             launched_hash: None,
-            launched_record: None,
+            launched: Default::default(),
             world_bubbles: None,
             session_stamp: None,
             cursor: None,
@@ -314,6 +314,15 @@ impl CrucibleConn {
             let (_, line) = self.config.activity(activity_index)?;
             line.and_then(|l| l.playlist).or(self.config.playlist)
         })
+    }
+
+    /// What wins a match of `playlist_hash` with this lobby ([`crate::pvp::ModeDef::goal`]), where it is not the mode's own.
+    pub fn chosen_goal(&self, playlist_hash: u32, launched: &crate::pvp::Launched) -> Option<i32> {
+        let r = self.config.registry.lock().ok()?;
+        let data = &r.config().data;
+        let playlist = data.playlist(playlist_hash)?;
+        let own = data.rules(playlist, &crate::pvp::Launched { record: launched.record, options: Vec::new() })?.goal();
+        data.rules(playlist, launched)?.goal().filter(|g| Some(*g) != own)
     }
 
     /// Whether `playlist_hash` plays a free-for-all mode.
@@ -367,7 +376,7 @@ impl CrucibleConn {
                 let playlist = launched_mode.or(line.as_ref().and_then(|l| l.playlist)).or(self.config.playlist);
                 self.poll_matches_file();
                 let joined = self.config.registry.lock().map_err(|_| "the match registry is poisoned".to_string()).and_then(|mut r| {
-                    r.join_as(host, map, playlist, self.launched_record, member, launched_mode.is_some(), ms)?;
+                    r.join_as(host, map, playlist, &self.launched, member, launched_mode.is_some(), ms)?;
                     if physics_host {
                         if let Some(d) = r.get_mut(host) {
                             d.set_physics_host(Some(me));
@@ -1087,7 +1096,7 @@ mod tests {
             let limit = d.mode().score_limit.unwrap();
             assert!(res.team_scores[&winner.unwrap()] >= limit);
             let loser = d.member(crate::pvp_driver::tests::id(3)).unwrap().team.unwrap();
-            assert_eq!(res.team_scores[&loser], 200.0, "one zone (stand-in 200 points)");
+            assert_eq!(res.team_scores[&loser], 75.0, "one zone");
             assert_eq!(d.grants().len(), 4);
         }
         run(&b, &mut conns, ended_at, ended_at + 61_000);

@@ -5,7 +5,8 @@
   activity-options.json and activity-rule-programs.json with the generator's own functions, so a
   re-export that starts setting score_to_win for a playlist fails this test until crucible.json is
   regenerated.
-- The modes' `records` are the content's own mode records, and cover every playlist entry.
+- The modes' `records` are the content's own mode records, and cover every playlist entry; their numbers and the lobby's lists are the
+  content's.
 - With D1_EBOOT (the owned 56578 executable), the client facts it records are re-checked: the
   score_to_win hash is in the code exactly once, and time_limit and the preset companions are
   nowhere. Without it that part skips and says so.
@@ -103,6 +104,15 @@ class CrucibleLimits(unittest.TestCase):
         known = [h for v in ours.values() for h in v]
         self.assertEqual(sorted(named - set(known)), [])
         self.assertEqual(len(known), len(set(known)))
+
+    def test_the_records_and_the_lobby_are_the_contents(self):
+        """Limits, points and the lobby's lists: what the generator reads from the committed content tables."""
+        def read(name):
+            return (ACTIVITIES / name).read_text(encoding='utf-8')
+        self.assertEqual(self.crucible['records']['rules'], self.gen.record_rules(read('mode-records.tsv'), read('mode-options.tsv')))
+        self.assertEqual(self.crucible['lobby'], self.gen.lobby_block(read('match-options.tsv')))
+        own = self.gen.activity_modes(read('activity-modes.tsv'))
+        self.assertEqual([(p['record'], p['max_players']) for p in self.crucible['playlists']], [own[p['hash']] for p in self.crucible['playlists']])
 
     def test_the_client_reads_score_to_win_only(self):
         eboot = os.environ.get('D1_EBOOT')

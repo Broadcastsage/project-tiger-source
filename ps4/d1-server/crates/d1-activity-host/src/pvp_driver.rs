@@ -44,8 +44,8 @@
 //!   turns shared instances on under `D1_AH_CRUCIBLE`); the driver records who holds it and logs a
 //!   migration.
 //!
-//! **Placeholders.** Every score limit, time limit, mercy lead, round count, point value,
-//! reputation amount, the countdown, the round break, the pairing window and the rematch delay is
+//! **Placeholders.** Score and time limits, round counts and most points are the content's ([`pvp::RecordRules`]). Every
+//! mercy lead, reputation amount, the countdown, the round break, the pairing window and the rematch delay is
 //! a labelled stand-in (`crucible.json`'s evidence, [`DriverConfig`]). The notes say what a captured
 //! match would settle (notes/ps4-56578-crucible-wire-2026-11-06.md).
 
@@ -54,7 +54,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::checkpoints::CharacterId;
 use crate::pvp::{
-    self, Boon, CrucibleData, CrucibleMatch, MatchEffect, MatchEvent, MatchPhase, MatchResult, Millis, ModeDef, PassageOutcome,
+    self, Boon, CrucibleData, CrucibleMatch, Launched, MatchEffect, MatchEvent, MatchPhase, MatchResult, Millis, ModeDef, PassageOutcome,
     PlaylistDef, PlayerStatsEntry, ScoreboardState, StatEntry, TeamStatsEntry, Timings, TrialsPassage,
 };
 use crate::rewards::{ActivityOutcome, ActivityRewards, CharacterRef};
@@ -459,15 +459,13 @@ impl std::fmt::Debug for MatchDriver {
 impl MatchDriver {
     /// A match of `setup`'s playlist, in its lobby (lifetime 1, pregame).
     pub fn new(setup: MatchSetup, shared: Arc<Shared>, now: Millis) -> Result<Self, String> {
-        Self::with_mode(setup, None, shared, now)
+        Self::launched(setup, &Launched::default(), shared, now)
     }
 
-    /// [`Self::new`] in the mode of the playlist's entry that is played (`record`, [`crate::playlist_entries`]): a playlist
-    /// can hold several. `None`: the playlist's own.
-    pub fn with_mode(setup: MatchSetup, record: Option<u32>, shared: Arc<Shared>, now: Millis) -> Result<Self, String> {
+    /// [`Self::new`] with what the launch says beside the playlist ([`CrucibleData::rules`]).
+    pub fn launched(setup: MatchSetup, launched: &Launched, shared: Arc<Shared>, now: Millis) -> Result<Self, String> {
         let playlist = shared.data.playlist(setup.playlist).cloned().ok_or_else(|| format!("{:#010x} is not a Crucible playlist", setup.playlist))?;
-        let entry = record.and_then(|r| shared.data.mode_of_record(r));
-        let mode = Arc::new(entry.or_else(|| shared.data.mode(&playlist.mode)).cloned().ok_or_else(|| format!("playlist {} plays unknown mode {}", playlist.name, playlist.mode))?);
+        let mode = Arc::new(shared.data.rules(&playlist, launched).ok_or_else(|| format!("playlist {} plays unknown mode {}", playlist.name, playlist.mode))?);
         if !shared.data.maps.iter().any(|m| m.hash == setup.map) {
             tracing::warn!("crucible: {:#010x} is not one of the Crucible maps; the match runs anyway", setup.map);
         }
@@ -475,8 +473,9 @@ impl MatchDriver {
         let timings = Timings { min_players, countdown_ms: shared.config.countdown_ms, round_break_ms: shared.config.round_break_ms };
         let m = CrucibleMatch::new(Arc::clone(&mode), timings, now);
         tracing::info!(
-            "⭐ crucible: host {:#018x} plays {} ({}) on {:#010x}; waits for {min_players} player(s)",
-            setup.host, playlist.name, mode.name, setup.map
+            "⭐ crucible: host {:#018x} plays {} ({}) on {:#010x}; waits for {min_players} player(s); up to {}, to {:?} in {:?} s",
+            setup.host, playlist.name, mode.name, setup.map, mode.max_players, mode.goal(),
+            mode.rounds.as_ref().map_or(mode.time_limit_s, |r| r.time_limit_s)
         );
         let mut d = Self {
             setup,
@@ -577,13 +576,7 @@ impl MatchDriver {
 
     fn score_to_win(&self) -> Option<(u32, i32)> {
         let tag = self.shared.config.score_to_win_tag?;
-        // ⚠ STAND-IN values (crucible.json): the mode's score limit, or a round mode's wins.
-        let v = match (&self.mode.rounds, self.mode.score_limit) {
-            (Some(r), _) => f64::from(r.wins_needed),
-            (None, Some(l)) => l,
-            (None, None) => return None,
-        };
-        Some((tag, v as i32))
+        Some((tag, self.mode.goal()?))
     }
 
     fn lifetime_publish(&self, state: i8) -> Publish {
@@ -972,14 +965,14 @@ impl MatchRegistry {
     /// from the formed match if one names the host, else `playlist` (the launch's). A join after a
     /// finished match (8) starts the next one on the same host (a rematch).
     pub fn join(&mut self, host: u64, map: u32, playlist: Option<u32>, member: Member, now: Millis) -> Result<(), String> {
-        self.join_as(host, map, playlist, None, member, false, now)
+        self.join_as(host, map, playlist, &Launched::default(), member, false, now)
     }
 
     /// [`Self::join`]; `private` when the launch is a Private Match, which starts with whoever is
     /// in it. Teams are the lobby's own, as each game reports them ([`MatchDriver::set_team`]).
-    /// `record`: the mode of the playlist's entry that is played ([`MatchDriver::with_mode`]).
+    /// `launched`: what the launch says beside the playlist ([`CrucibleData::rules`]).
     #[allow(clippy::too_many_arguments)]
-    pub fn join_as(&mut self, host: u64, map: u32, playlist: Option<u32>, record: Option<u32>, member: Member, private: bool, now: Millis) -> Result<(), String> {
+    pub fn join_as(&mut self, host: u64, map: u32, playlist: Option<u32>, launched: &Launched, member: Member, private: bool, now: Millis) -> Result<(), String> {
         if self.matches.get(&host).is_some_and(|d| d.over()) {
             self.matches.remove(&host);
         }
@@ -994,7 +987,7 @@ impl MatchRegistry {
                     fireteams: Vec::new(),
                 },
             };
-            let d = MatchDriver::with_mode(setup, record, Arc::clone(&self.shared), now)?;
+            let d = MatchDriver::launched(setup, launched, Arc::clone(&self.shared), now)?;
             self.matches.insert(host, d);
         }
         self.matches.get_mut(&host).expect("just made").join(member, now);
@@ -1069,6 +1062,43 @@ pub(crate) mod tests {
     pub(crate) fn data() -> Arc<CrucibleData> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/56578/activities/crucible.json");
         Arc::new(serde_json::from_str(&std::fs::read_to_string(p).expect("crucible.json")).expect("crucible.json parses"))
+    }
+
+    /// A match plays by the numbers of the game's own mode record, a playlist's entry by its own, and a Private Match by what
+    /// was chosen in its lobby.
+    #[test]
+    fn a_match_plays_by_the_contents_numbers() {
+        let d = data();
+        let rules = |playlist: u32, launched: &Launched| d.rules(d.playlist(playlist).unwrap(), launched).unwrap();
+        let points = |m: &ModeDef, incident: &str| m.scoring.iter().find(|s| s.stat == "score" && s.incident == incident).map(|s| (s.points, s.credit));
+        use crate::pvp::Credit::{Both, Player};
+        // Control and Elimination, the Director's and the Private Match's.
+        for (control, players) in [(0x8431_E527, 12), (0xD94C_9686, 12)] {
+            let m = rules(control, &Launched::default());
+            assert_eq!((m.goal(), m.time_limit_s, m.max_players, m.team_size), (Some(20000), Some(720), players, 6));
+            assert_eq!((points(&m, "player_kill"), points(&m, "zone_captured"), points(&m, "player_assist")), (Some((100.0, Both)), Some((75.0, Both)), Some((50.0, Player))));
+        }
+        let m = rules(0x5459_EC33, &Launched::default());
+        let r = m.rounds.as_ref().unwrap();
+        assert_eq!((r.wins_needed, r.time_limit_s, r.respawn, m.max_players), (5, Some(90), false, 6));
+        assert_eq!(points(&m, "player_kill"), None, "a round is won, not a score");
+        // Crimson Doubles is played in rounds, two a side; Freelance plays the entry's mode, a Salvage here.
+        let crimson = rules(0x5606_93E9, &Launched { record: Some(0xE432_E9B9), ..Default::default() });
+        assert_eq!((crimson.id.as_str(), crimson.max_players, crimson.team_size, crimson.goal()), ("crimson_doubles", 4, 2, Some(5)));
+        let salvage = rules(0x9D97_917F, &Launched { record: Some(0x5ACD_E7CF), ..Default::default() });
+        assert_eq!((salvage.id.as_str(), salvage.goal(), salvage.team_size), ("salvage", Some(7500), 3));
+        // A private Skirmish holds twelve; the lobby asked for 2500 in 300 s (its lists' first values), and a value it has not.
+        let lobby = Launched { options: vec![(4, 0), (17, 0), (4, 99), (999, 0)], ..Default::default() };
+        let m = rules(0xFB5D_13A3, &lobby);
+        assert_eq!((m.max_players, m.team_size, m.goal(), m.time_limit_s), (12, 6, Some(2500), Some(300)));
+        let lobby = Launched { options: vec![(11, 1), (12, 0), (4, 0)], ..Default::default() };
+        let m = rules(0x6D71_4C3A, &lobby);
+        assert_eq!(m.rounds.map(|r| (r.wins_needed, r.time_limit_s)), Some((5, Some(60))));
+        // Every playlist has its record, and each has numbers.
+        for p in &d.playlists {
+            let r = d.records.rules.iter().find(|r| Some(r.hash) == p.record).unwrap_or_else(|| panic!("{}", p.name));
+            assert!(r.score_to_win > 0.0 && r.time_limit_s > 0, "{}", p.name);
+        }
     }
 
     /// A playlist of `mode` with no event flavour (lowest hash, for a stable choice).

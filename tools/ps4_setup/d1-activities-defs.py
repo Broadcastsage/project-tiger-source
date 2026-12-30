@@ -8,7 +8,10 @@ Reads, beside `--dir`:
 - `sequences/*.json` (tools/ps4_setup/d1-activity-sequence.py: the live captures);
 - `activity-options.json` and `../characters/activity-rule-programs.json` (`d1-oracle
   content-tables`: the owned 56578 content), for what each Crucible playlist's option tags set;
-- `mode-records.tsv` (the same), for which of our modes plays each of the game's own mode records;
+- `mode-records.tsv` and `mode-options.tsv` (the same), for which of our modes plays each of the game's own mode records, and for the
+  record's own limits and points;
+- `activity-modes.tsv` (the same), for each playlist's own record and how many players its match holds;
+- `match-options.tsv` (the same), for the limits a player can choose in the lobby of a Private Match;
 
 and two local inputs that never enter the repository:
 - `--scripts`: Blam Network's restored 56578 scripts (Fukugen Daihon, unlicensed). Only
@@ -603,6 +606,59 @@ def mode_records(text):
     return {mid: sorted(v) for mid, v in out.items()}
 
 
+# What the match host counts, by the option of a mode record that says what it is worth. The names were found by trying words against the
+# hashes. `zone_held` counts every ZONE_INTERVAL seconds, `zones_all` when one side has taken every zone.
+POINTS = {
+    'player_kill': 'base_kill_score', 'player_assist': 'base_damage_assist_score', 'player_revive': 'base_revive_score',
+    'zone_captured': 'base_capture_score', 'zone_neutralized': 'base_neutralize_score', 'zone_held': 'base_zone_control_score',
+    'zones_all': 'base_zone_control_domination_score', 'spark_scored': 'base_flag_capture_runner_score',
+}
+# A Crest's worth and Zone Control's 5: only those modes have the options, their names are not known.
+CREST, ZONE_INTERVAL = 0xED33F095, 0x4D934ED3
+RECORDS_SRC = ("mode-options.tsv (d1-oracle content-tables): the mode record's own score_to_win, time_limit and base_*_score. That kills and "
+               "objectives count for the side and the rest for the player alone is ours")
+
+
+def record_rules(records, options):
+    """The numbers of every Crucible mode record: {hash, score_to_win, time_limit_s, respawn_s, points, ...}."""
+    ours = {h for v in mode_records(records).values() for h in v}
+    wait = {int(f[0], 16): float(f[1]) for f in (line.split('\t') for line in records.splitlines()) if f[0].startswith('0x')}
+    out = []
+    for line in options.splitlines():
+        if not line.startswith('0x'):
+            continue
+        h, items = line.split('\t')
+        if int(h, 16) not in ours:
+            continue
+        have = {int(n, 16): float(v) for n, k, v in (i.split(':') for i in items.split(',')) if k in 'ifb'}
+        points = {k: have.get(fnv1(o)) for k, o in POINTS.items()} | {'crest_collected': have.get(CREST)}
+        points = {k: v for k, v in points.items() if v is not None}
+        out.append({'hash': int(h, 16), 'score_to_win': have[SCORE_TO_WIN], 'time_limit_s': int(have[TIME_LIMIT]),
+                    'respawn_s': wait[int(h, 16)], 'zone_interval_s': int(have.get(ZONE_INTERVAL, 0)), 'points': points})
+    return sorted(out, key=lambda r: r['hash'])
+
+
+def activity_modes(text):
+    """activity hash -> (its mode record, how many players a match of it holds)."""
+    rows = [line.split('\t') for line in text.splitlines() if line[:1].isdigit()]
+    return {int(h, 16): (int(m, 16), int(n)) for _, h, m, _, n in rows}
+
+
+# The captions of the lobby's options that set a limit, and what they set: the lists are the preset tags' own numbers (`score_to_win`
+# 2500 to 500000 and 25 to 300; 3, 5, 7, 10 where a match is won by rounds; `time_limit` 300 to 1800 s and 60 to 420 s a round).
+# The lobby shows the first and the third as a Skirmish's score limit and time limit (lab/crucible-bots/bodylab/pmmap.py).
+CAPTIONS = {'0xaaa5c840': 'score', '0x2e1d2baa': 'rounds', '0x347e2a81': 'time', '0x7201128e': 'round_time'}
+
+
+def lobby_block(text):
+    """The lobby's options that set a limit (match-options.tsv)."""
+    rows = [line.split('\t') for line in text.splitlines() if line[:1].isdigit()]
+    return {'options': [{'option': int(i), 'sets': CAPTIONS[c], 'values': [int(float(v)) for v in vs.split(',')]}
+                        for i, c, _, vs in rows if c in CAPTIONS],
+            'evidence': ev('content', 'match-options.tsv (d1-oracle content-tables): the captions are matched to what they set by '
+                           "their values, which are the preset tags' own")}
+
+
 def option_values(options, tag, names):
     """name hash -> value for `names` in option tag `tag` (absent tags and names are left out)."""
     return {o['name_hash']: o['value'] for o in options.get(tag, []) if o['name_hash'] in names}
@@ -700,7 +756,7 @@ PVP_SCRIPTS = {
 }
 
 
-def crucible(catalog, scripts_ok, programs, options, records=None):
+def crucible(catalog, scripts_ok, programs, options, records=None, rules=(), own=None, lobby=None):
     rows = catalog['activities']
     by_map = {v: k for k, v in PVP_SCRIPTS.items()}
     maps = []
@@ -723,6 +779,8 @@ def crucible(catalog, scripts_ok, programs, options, records=None):
         modes[mid]['type_hashes'] = sorted(set(modes[mid]['type_hashes']) | {r['type_hash']})
         playlists.append({'hash': r['hash'], 'name': r['name'], 'mode': mid, 'flavours': fl,
                           'level_advantages': 'iron_banner' in fl or 'trials' in fl, 'matchmade': r['matchmade'],
+                          'record': (own or {}).get(r['hash'], (None, None))[0],
+                          'max_players': (own or {}).get(r['hash'], (None, None))[1],
                           'evidence': ev('manifest', f"type {r['type_name']}; level {r['level']}; "
                                          f"party {r['min_party']}-{r['max_party']}, {r['max_players']} players; "
                                          'mode and flavour mapping is ours'),
@@ -764,6 +822,8 @@ def crucible(catalog, scripts_ok, programs, options, records=None):
                     'drop_items': [marks, 2807593482], 'ffa_winning_places': 3,
                     'evidence': ev('stand-in', 'reputation amounts: ' + STAND_IN_SRC + '; drop items: the playlists\' '
                                    'manifest rewards (Legendary Marks, Treasure of Ages); free-for-all top three win: D1 knowledge')},
+        'records': {'rules': list(rules), 'evidence': ev('content', RECORDS_SRC)},
+        'lobby': lobby or {'options': []},
         'content_limits': limits,
     }
 
@@ -799,7 +859,12 @@ def main():
                json.loads((a.dir / 'activity-options.json').read_text(encoding='utf-8'))['data']}
     programs = {e['hash']: e for e in json.loads((a.dir.parent / 'characters' / 'activity-rule-programs.json')
                                                  .read_text(encoding='utf-8'))['data']}
-    cr = crucible(catalog, scripts_ok, programs, options, mode_records((a.dir / 'mode-records.tsv').read_text(encoding='utf-8')))
+    def read(name):
+        return (a.dir / name).read_text(encoding='utf-8')
+
+    cr = crucible(catalog, scripts_ok, programs, options, mode_records(read('mode-records.tsv')),
+                  record_rules(read('mode-records.tsv'), read('mode-options.tsv')), activity_modes(read('activity-modes.tsv')),
+                  lobby_block(read('match-options.tsv')))
     write(a.dir / 'crucible.json', cr)
     print(f'{len(strikes)} strikes, {len(raids)} raids, {len(arenas)} arenas and events, '
           f"{len(cr['modes'])} Crucible modes, {len(cr['maps'])} maps, {len(cr['playlists'])} playlists -> {a.dir}")
