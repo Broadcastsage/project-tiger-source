@@ -312,4 +312,51 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     });
     assert.ok(plays("seq_dialog_plains_base_arrive")[0]?.[3] < 6);
   });
+
+  // Squads fall, and areas are entered, one after the other; each line must come with its own and with nothing before it.
+  const steps = (list) => ({ tick, hz, send, rows }) => list.forEach(([what, bundle, name], i) => {
+    const at = (2 + 6 * i) * hz;
+    if (what === "area") {
+      if (tick === at) send({ type: "active_bundles", bundles: [bundle] });
+      return;
+    }
+    const row = rows.find((r) => r.name === name && r.bundle >>> 0 === bundle);
+    const item = { type: "squad_alive", bundle: row.bundle, type_index: row.typeIndex };
+    if (tick === at) send({ ...item, count: 1 });
+    if (what === "falls" && tick === at + hz) send({ ...item, count: 0 });
+  });
+  for (const [name, list, expected] of [
+    // the name of the squad is in two bundles: the one the line is not about comes first
+    ["quest_apollo", [["area", 0xd2857cbb], ["comes", 0x19c643d9, "chase_a_squad"], ["comes", 0x19c643d9, "shade_squad"], ["comes", 0xfa1c069f, "shade_squad"]],
+      { dialog_30_10_sequence: 0, dialog_40_20_sequence: 1, dialog_40_30_sequence: 3 }],
+    ["quest_oxygen", [["falls", 0x844f6b71, "boss"], ["falls", 0x5b08155e, "boss"], ["falls", 0x1bd970ae, "quest_encounter_wave01.primary_squads[3]"], ["falls", 0x5b08155e, "quest_encounter_wave01.primary_squads[3]"]],
+      { msm_oxy_030_010_seq: 1, msm_oxy_040_010_seq: 3 }],
+    ["quest_catalyst", [["area", 0x588daa41], ["falls", 0xc6348bb7, "mid_squad"]], { dialog_20_30_sequence: 0, dialog_20_40_sequence: 1 }],
+    ["quest_peekaboo", [["area", 0xe4ae268a]], { dialog_20_15_sequence: 0 }],
+    // a squad of a class, placed by the class
+    ["quest_infidel", [["falls", 0xbd3354e6, "enc_fa_drop_c._squad[1]"], ["falls", 0xbd3354e6, "enc_fa_drop_c._squad[2]"]], { mission_done_dialog: 1 }],
+    ["act_moon_m4_uppercitadel", [["falls", 0xbb01bfea, "pf_encounter_simple_henge_wave1_b._squad[0]"]], { seq_d_hellmouth_henge_s02: 0 }],
+    // a row of the activity's own bundle, after a squad of another one
+    ["mission_microwave", [["falls", 0x6bb0c6e1, "boss_minion_squads[0]"]], { dialog_30_sequence: 0 }],
+    ["mission_pursuit", [["falls", 0xa4930efa, "mesa_captain_spear_squad"], ["falls", 0xa4930efa, "pit_vandal_major_squads[1]"]], { cannon_dialog: 0, pit_complete_dialog: 1 }],
+    ["mission_traitor", [["falls", 0x253d3c66, "sq_fallen_entrance"]], { grav_view_dialog: 0 }],
+  ]) {
+    it(`replay: a line follows the squad or the area it was recorded with (${name})`, async () => {
+      const { plays } = await replay(name, { seconds: 2 + 6 * list.length, assist: false, script: steps(list) });
+      for (const [line, i] of Object.entries(expected)) {
+        assert.equal(plays(line).length, 1, line);
+        const at = plays(line)[0][3];
+        assert.ok(at >= 2 + 6 * i && at < 8 + 6 * i, `${line} at ${at}, its step at ${2 + 6 * i}`);
+      }
+    });
+  }
+
+  it("replay: Entropy's Pinnacle's first and last lines, and the one after The Dread Patrol's race", async () => {
+    const start = await replay("quest_catalyst", { seconds: 10 });
+    for (const line of ["dialog_20_10_sequence", "dialog_20_20_sequence"]) assert.equal(start.plays(line).length, 1, line);
+    for (const [name, phaseIndex, line] of [["quest_catalyst", 4, "dialog_30_10_sequence"], ["quest_deadflower", 2, "race_wall_phase._sequence_race_outro"]]) {
+      const { plays } = await replay(name, { seconds: 500, phaseIndex });
+      assert.equal(plays(line).length, 1, `${name} ${line}`);
+    }
+  });
 });
