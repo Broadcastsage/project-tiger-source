@@ -247,8 +247,7 @@ def begin_fallen():
 
 script sc_fallen():
     sleep_until(waves_placed)
-    sleep_until(squads_dead([sq_ch1_fallen_on_playership_1, sq_ch1_fallen_on_playership_2, sq_ch1_fallen_on_playership_3], []))
-    sleep_until(sq_ch1_fallen_on_playership_1.was_reported_alive() and sq_ch1_fallen_on_playership_1.alive_count() == 0 and sq_ch1_fallen_on_playership_2.was_reported_alive() and sq_ch1_fallen_on_playership_2.alive_count() == 0 and sq_ch1_fallen_on_playership_3.was_reported_alive() and sq_ch1_fallen_on_playership_3.alive_count() == 0 and sq_m0_fallen_1.alive_count() == 0 and sq_m0_fallen_2.alive_count() == 0)
+    sleep_until(squads_dead([sq_ch1_fallen_on_playership_1, sq_ch1_fallen_on_playership_2, sq_ch1_fallen_on_playership_3, sq_m0_fallen_1, sq_m0_fallen_2], []))
     fallen_done = true
 
 def fallen_cleared():

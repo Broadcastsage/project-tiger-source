@@ -344,8 +344,7 @@ def begin_fallen():
 
 script sc_fallen():
     sleep_until(waves_placed)
-    sleep_until(${e.D(...ship)})
-    sleep_until(${ship.map((n) => `${n}.was_reported_alive() and ${n}.alive_count() == 0`).join(" and ")} and sq_m0_fallen_1.alive_count() == 0 and sq_m0_fallen_2.alive_count() == 0)
+    sleep_until(${e.D(...ship, "sq_m0_fallen_1", "sq_m0_fallen_2")})
     fallen_done = true
 
 def fallen_cleared():
