@@ -90,7 +90,7 @@ impl Loadout {
         let has = |word: &str| word.split('/').any(|w| words(of).any(|fact| fact == w));
         let mut filter = asked.split('+');
         let element = filter.next();
-        if !filter.all(|word| has(word)) { return false; }
+        if !filter.all(&has) { return false; }
         if has("super/grenade") {
             return source != "weapon" && self.1 == element;
         }
