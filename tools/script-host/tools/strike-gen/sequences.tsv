@@ -1222,8 +1222,11 @@ mission_darksnow	1702136e	phm_dks_010_190_dialogue_sequence	start	report	airfiel
 mission_darksnow	1702136e	phm_dks_010_210_dialogue_sequence	start	report	airfield_door_device	0.0	1	a report our scripts do not wait for
 mission_darksnow	1702136e	phm_dks_010_210_dialogue_sequence	stop	objective_done	exfil_airfield_phase.exfil_trigger_volume_objective._player_objective	0.0	1	ends by itself
 mission_darksnow	1702136e	phm_dks_990_020_dialogue_sequence	start	report	takeoff_object	0.4	1	a report our scripts do not wait for
-mission_darksnow	1702136e	phm_dks_990_050_dialogue_sequence	start	objective_done	kill_cabal_stronghold_phase.enter_base_trigger_volume_objective._player_objective	0.0	1	-
-mission_darksnow	1702136e	phm_dks_990_050_dialogue_sequence	stop	objective_done	kill_cabal_stronghold_phase.enter_base_trigger_volume_objective._player_objective	0.0	1	-
+# phm_dks_990_050: the recording has it start and stop as enter_base_trigger_volume_objective is done. In the content the client holds it back until a player is in
+# phm_dks_990_050_volume (postpone), the end of the stronghold, right before the volume that ends that goto. The start is moved to when the goto comes up (ours). The stop is
+# not written: the two places touch and the line is 10.4 s long, so it could cut the line.
+mission_darksnow	1702136e	phm_dks_990_050_dialogue_sequence	start	objective_up	kill_cabal_stronghold_phase.enter_base_trigger_volume_objective._player_objective	0.0	1	-
+mission_darksnow	1702136e	phm_dks_990_050_dialogue_sequence	stop	objective_done	kill_cabal_stronghold_phase.enter_base_trigger_volume_objective._player_objective	0.0	1	ends by itself
 # phm_dks_990_070, 090 and 100 below: each waits for a player in the volume of its name (suppression mode 2, postpone). For such a line the 56578 client
 # checks no age (0x40D000, 0x40C7E0): while its row is on it can still be said, however late. The Taken reveal is fought in that room, and the volume the party
 # comes back in there (taken_reveal_spawn_override, read by its name) reaches into those of 070 and 100, so the recorded stops are written. Our objective ends 3 s after the party is at the door: 070 (5.4 s)

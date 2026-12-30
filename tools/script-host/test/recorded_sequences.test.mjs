@@ -344,6 +344,15 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     assert.equal(plays("_seq_scan_cabal_terminal").length, 0);
   });
 
+  it("replay: The Coming War's line at the end of the stronghold is started on the way there, and nothing cuts it", async () => {
+    const { seen } = await replay("mission_darksnow", { seconds: 120, phaseIndex: 1 });
+    const line = seen.filter((s) => s[0] === "phm_dks_990_050_dialogue_sequence");
+    assert.deepEqual(line.map((s) => s[1]), ["play"]);
+    // the goto ends 10 s after it comes up here, and its class waits 3 s more
+    const next = seen.find((s) => s[0] === "phm_dks_990_070_dialogue_sequence" && s[1] === "play");
+    assert.ok(next && line[0][3] + 10 < next[3], `${line[0][3]} s, the next step's lines at ${next?.[3]} s`);
+  });
+
   it("replay: after a wipe a line already said is not said again", async () => {
     // the wipe falls while the cues of the first phase are still coming: this line was said 6 s before it
     const { plays } = await replay("act_moon_m3_lowercitadel", { seconds: 200, wipeAt: 70 });
