@@ -53,3 +53,14 @@ test("no script also places a ship it flies, or what that ship brings", () => {
   assert.deepEqual(lost, []);
   assert.deepEqual(Object.entries(SHIPS).flatMap(([b, ships]) => Object.keys(ships).map((s) => `${b} ${s}`)).filter((s) => !flown.has(s)), []);
 });
+
+test("The Garden's Spire: its three ships come and leave by the warbase's three ways", () => {
+  const text = fs.readFileSync(path.join(SCRIPTS, "act_mars_m05_warbase/es/act_mars_m05_warbase/act_mars_m05_warbase/enc_warbase_m05.es"), "utf8");
+  for (const [ship, way] of [["sq_dropship", "cps_colossus"], ["sq_dropship_c1", "cps_boss_a"], ["sq_dropship_c2", "cps_boss_b"]]) {
+    assert.doesNotMatch(text, new RegExp(`^ *${ship}\\.place\\(\\)`, "m"), `${ship} is not only placed`);
+    assert.match(text, new RegExp(`^ +sc_fly_${ship}\\.wake\\(\\)`, "m"), `${ship}'s flight is started`);
+    const flight = text.split(`script sc_fly_${ship}():`)[1].split("\nscript ")[0];
+    const steps = [`${ship}__pilot.place()`, `snap_to(${way}_enter, 0)`, `move_to(${way}_exit, 0, false)`, `${ship}__pilot.remove()`].map((s) => flight.indexOf(s));
+    assert.ok(steps.every((at, i) => at > (steps[i - 1] ?? -1)), `${ship}: ${steps.join(" ")}`);
+  }
+});

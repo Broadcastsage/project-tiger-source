@@ -65,6 +65,12 @@ export const SHIPS = {
     sq_dropship_base: fly(HARVESTER, ["cps_dropship_base_entry", 0], ["cps_dropship_base_exit", 1]),
     sq_dropship_sand: fly(HARVESTER, ["cps_dropship_sand_entry", 0], ["cps_dropship_sand_exit", 1]),
   },
+  // The Garden's Spire. Its ways are not named after its ships: each ship has the one whose marker is nearest where it appears.
+  f305afe6: {
+    sq_dropship: fly(HARVESTER, ["cps_colossus_enter", 0], ["cps_colossus_exit", 0]),
+    sq_dropship_c1: fly(HARVESTER, ["cps_boss_a_enter", 0], ["cps_boss_a_exit", 0]),
+    sq_dropship_c2: fly(HARVESTER, ["cps_boss_b_enter", 0], ["cps_boss_b_exit", 0]),
+  },
   "502ef694": {
     sq_dropship_ledge: fly(SKIFF, ["cps_dropship_ledge_entry", 0], ["cps_dropship_ledge_exit", 0]),
     sq_dropship_window: fly(SKIFF, ["cps_dropship_window_entry", 0], ["cps_dropship_window_exit", 0]),
