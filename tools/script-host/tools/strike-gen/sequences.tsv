@@ -235,7 +235,9 @@ act_cosmo_m6_rasputin	698062d6	seq_hive_announce	start	slice	slice 00000088	0.2	
 act_cosmo_m6_rasputin	ed3c5b0a	pf_event_dropship_multipoint_fallen[1].pf_preset.seq_glimmer_announce	start	slice	slice 00000030	0.0	1	cued by entering an area: our host has no question for a slice
 act_cosmo_m6_rasputin	ed3c5b0a	pf_event_dropship_multipoint_fallen[1].pf_preset.seq_glimmer_complete_gold	start	slice	slice 00000030	0.0	1	cued by entering an area: our host has no question for a slice
 act_cosmo_m6_rasputin	ed3c5b0a	pf_event_dropship_multipoint_fallen[1].pf_preset.seq_glimmer_update_wave_generic	start	slice	slice 00000030	0.0	1	cued by entering an area: our host has no question for a slice
-act_cosmo_m6_rasputin	ef78ad7a	seq_dialog_delta_intro	start	after	seq_dialog_vendor_door_opened	0.0	1	-
+# seq_dialog_delta_intro: the recording lists it with seq_dialog_vendor_door_opened, at the door. Its name is the first area's, and the mission's transcript on Destinypedia has the line on the way in
+# as play begins. The start is moved to when the first objective comes up (ours; that this row is that line is inferred).
+act_cosmo_m6_rasputin	ef78ad7a	seq_dialog_delta_intro	start	objective_up	phase_rasputin_vendor_main.sp_objective_goto._player_objective	0.0	1	-
 # seq_dialog_delta_sea_transition: the recording has it 0.8 s after the vendor goto is done. In the content the client holds it back until a player is in
 # tv_delta_sea_transition (postpone), some 450 m before that goto's own volume, with tv_sea and tv_sea_stairs between them. The start is moved to when the goto comes up (ours).
 act_cosmo_m6_rasputin	ef78ad7a	seq_dialog_delta_sea_transition	start	objective_up	phase_rasputin_vendor_main.sp_objective_goto._player_objective	0.0	1	-
@@ -729,7 +731,9 @@ act_moon_m7_selection	995fbd7f	seq_dialog_selection_crota_roar_1	start	fallen	sq
 act_moon_m7_selection	995fbd7f	seq_dialog_selection_crota_roar_2	start	fallen	sq_m7_exploder4	3.2	1	nothing recorded within 3 s before it
 act_moon_m7_selection	995fbd7f	seq_dialog_selection_crota_roar_3	start	order	sp_specops_oversoul.ho_selection_wizard_cast	5.7	1	nothing recorded within 3 s before it
 act_moon_m7_selection	995fbd7f	seq_dialog_selection_crystal	start	monitor	pm_ledge	3.0	1	a report our scripts do not wait for
-act_moon_m7_selection	995fbd7f	seq_dialog_selection_eris_roar_1	start	objective_done	moon_m7_phase_selection.sp_objective_goto._player_objective	1.0	1	-
+# seq_dialog_selection_eris_roar_1: the recording has it 1 s after the goto to the selection is done. In the content the client holds it back until a player is in the launch tubes (postpone),
+# which the party has left by then. It is moved to the moment of the roar it answers, seq_dialog_selection_crota_roar_1, held for the same place and recorded there (ours). The roar itself is not played.
+act_moon_m7_selection	995fbd7f	seq_dialog_selection_eris_roar_1	start	fallen	sq_tube_trooper_b	4.5	1	-
 act_moon_m7_selection	995fbd7f	seq_dialog_selection_kill_progress_a	start	slice	slice 00000050	2.0	1	cued by entering an area: our host has no question for a slice
 act_moon_m7_selection	995fbd7f	seq_dialog_selection_kill_progress_b	start	placed	sq_cave_trooper_a	0.0	1	the event's row is not in our scripts
 act_moon_m7_selection	995fbd7f	seq_dialog_selection_outro	start	report	hive_crota_thrall_spawn_3.o_fx	2.1	1	a report our scripts do not wait for
@@ -830,9 +834,12 @@ act_venus_m05_vault	a7fdba00	seq_vn05_010_s050	start	objective_up	phase_archive_
 act_venus_m05_vault	a7fdba00	seq_vn05_010_s060	start	objective_done	phase_archive_objective01.pf_po_open_door._player_objective	10.3	2	a nudge after a long wait
 act_venus_m05_vault	a7fdba00	seq_vn05_010_s070	start	report	phase_archive_objective01.pf_ia_open_door._object	1.1	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_010_s080	start	after	seq_vn05_010_s070	2.1	2	-
-act_venus_m05_vault	a7fdba00	seq_vn05_020_s010	start	after	seq_act_venus_m5_cue1_music	0.0	2	-
+# seq_vn05_020_s010: the recordings have it after seq_act_venus_m5_cue1_music, whose end here comes 6 s after the vault core is used. In the content the client holds the line back until a
+# player is in tv_vn05_020_s010 (postpone), on the way down from the archive to the core. The start is moved to when that objective comes up (ours). s020, recorded 2 s after s010's end, would then
+# come too early, as our host counts the end from the start: it starts from the trigger of its own name, pt_vn05_020_s020, a little further on (content; that this is its cue is inferred). s030 follows it as recorded.
+act_venus_m05_vault	a7fdba00	seq_vn05_020_s010	start	objective_up	phase_goto_vault.pf_po_vault_core._player_objective	0.0	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s010	stop	order	light_seq_event1	0.0	2	-
-act_venus_m05_vault	a7fdba00	seq_vn05_020_s020	start	after	seq_vn05_020_s010	2.0	2	-
+act_venus_m05_vault	a7fdba00	seq_vn05_020_s020	start	after	seq_vn05_020_s010	2.0	2	our scripts name it: left to them
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s030	start	after	seq_vn05_020_s020	1.1	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s040	start	report	phase_goto_vault.pf_ia_vault_core._object	0.4	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s050	start	after	seq_vn05_020_s040	0.5	2	-
@@ -1323,7 +1330,9 @@ mission_marathon_warlock	9b7e4984	unleash_arc_03_phase._seq_all_vex_dead	start	f
 mission_marathon_warlock	9b7e4984	unleash_arc_03_phase._seq_finish_unleash	start	fallen	_sq_seekers[1]	0.5	1	our scripts name it: left to them
 mission_marathon_warlock	9b7e4984	unleash_arc_03_phase._seq_kill_the_vex	start	after	unleash_arc_03_phase._seq_start_unleash	0.7	1	our scripts name it: left to them
 mission_marathon_warlock	9b7e4984	unleash_arc_03_phase._seq_start_unleash	start	objective_done	unleash_arc_03_phase.pf_obj_unleash_arc._player_objective	1.7	1	our scripts name it: left to them
-mission_microwave	0eaa3407	dialog_20_20_sequence	start	objective_done	track_shade_objective._player_objective	0.0	1	-
+# dialog_20_20_sequence: recorded as track_shade_objective is done. In the content the client holds it back until a player is in dialog_20_20_volume (postpone), at the last
+# squad before the base, more than 100 m short of where that objective ends. The start is moved to when the objective comes up (ours).
+mission_microwave	0eaa3407	dialog_20_20_sequence	start	objective_up	track_shade_objective._player_objective	0.0	1	-
 mission_microwave	0eaa3407	dialog_20_30_sequence	start	order	arena_door_device	0.0	1	-
 mission_microwave	0eaa3407	dialog_20_sequence	start	objective_done	track_shade_objective._player_objective	0.0	1	-
 mission_microwave	0eaa3407	dialog_30_sequence	start	fallen	6bb0c6e1:boss_minion_squads[0]	1.2	1	-

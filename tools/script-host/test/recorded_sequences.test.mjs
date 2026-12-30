@@ -260,7 +260,9 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     ["act_moon_m4_uppercitadel", 1, ["seq_d_hellmouth_travel_s01"]],
     ["act_moon_m4_uppercitadel", 2, ["seq_d_hellmouth_to_upperc_s01"]],
     ["act_mars_m05_warbase", 2, ["seq_d_o1_s06", "seq_d_o1_s07"]],
-    ["act_cosmo_m6_rasputin", 0, ["seq_dialog_delta_sea_transition"]],
+    ["act_cosmo_m6_rasputin", 0, ["seq_dialog_delta_intro", "seq_dialog_delta_sea_transition"]],
+    ["mission_microwave", 0, ["dialog_20_20_sequence"]],
+    ["act_venus_m05_vault", 2, ["seq_vn05_020_s010"]],
   ]) {
     it(`replay: ${world}, ${names.join(", ")} started on the way, not at its end`, async () => {
       // nobody arrives and nothing is used here, so the objective stays up
@@ -268,6 +270,18 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
       for (const name of names) assert.equal(plays(name).length, 1, name);
     });
   }
+
+  it("replay: The Archive's computer greets the party at its own trigger, before the vault core is used, and the Ghost answers it", async () => {
+    const enter = ({ tick, hz, send, rows }) => {
+      const at = rows.find((r) => r.name === "pt_vn05_020_s020");
+      if (tick === 40 * hz) send({ type: "trigger", bundle: at.bundle, type_index: at.typeIndex });
+    };
+    const { plays } = await replay("act_venus_m05_vault", { seconds: 60, phaseIndex: 2, kinds: ["ready"], script: enter });
+    const [greets, answers, core] = ["seq_vn05_020_s020", "seq_vn05_020_s030", "seq_vn05_020_s040"].map((n) => plays(n).map((s) => s[3]));
+    assert.deepEqual([greets.length, answers.length, core.length], [1, 1, 0]);
+    assert.ok(greets[0] >= 40 && greets[0] < 41, `greets at ${greets[0]} s`);
+    assert.ok(answers[0] > greets[0] + 7.8, `answers at ${answers[0]} s, after its 7.8 s`);
+  });
 
   it("replay: Sword of Crota's line at the henge is said as its fight begins, before the line of its second half", async () => {
     const { plays, seen } = await replay("act_moon_m4_uppercitadel", { seconds: 120, phaseIndex: 1 });
@@ -486,6 +500,7 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     // a squad of a class, placed by the class
     ["quest_infidel", [["falls", 0xbd3354e6, "enc_fa_drop_c._squad[1]"], ["falls", 0xbd3354e6, "enc_fa_drop_c._squad[2]"]], { mission_done_dialog: 1 }],
     ["act_moon_m4_uppercitadel", [["falls", 0xbb01bfea, "pf_encounter_simple_henge_wave1_b._squad[0]"]], { seq_d_hellmouth_henge_s02: 0 }],
+    ["act_moon_m7_selection", [["falls", 0x52f0f353, "sq_tube_trooper_b"]], { seq_dialog_selection_eris_roar_1: 0 }],
     // a row of the activity's own bundle, after a squad of another one
     ["mission_microwave", [["falls", 0x6bb0c6e1, "boss_minion_squads[0]"]], { dialog_30_sequence: 0 }],
     ["mission_pursuit", [["falls", 0xa4930efa, "mesa_captain_spear_squad"], ["falls", 0xa4930efa, "pit_vandal_major_squads[1]"]], { cannon_dialog: 0, pit_complete_dialog: 1 }],
