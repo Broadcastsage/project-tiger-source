@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Dialogue, sound and music rows changed in recordings of the original: the operation, the event it follows, the delay in seconds
-# (median) and how many recordings show it; `left_out` says why nothing is written for a line (`-`: tools/strike-gen/sequences.mjs writes it).
+# (median) and how many recordings show it; an event row can name its bundle, as <bundle>:<row>; `left_out` says why nothing is written for a line (`-`: tools/strike-gen/sequences.mjs writes it).
 world	bundle	row	op	event	event_row	delay	recordings	left_out
 ?	13dfffbf	13dfffbf/5/65	start	order	bridge_phase03.om_relic_container	0.0	1	row not named by the export
 ?	13dfffbf	13dfffbf/5/65	stop	order	bridge_phase03.om_relic_container	0.3	1	row not named by the export
@@ -1312,36 +1312,38 @@ mission_omen	9368148a	_seq_taken_boss_defeated	start	order	_music_score_omen	4.0
 mission_omen	9368148a	_seq_taken_boss_spawns	start	report	_o_gateway_extended_push[0]	6.0	1	nothing recorded within 3 s before it
 mission_omen	9368148a	_seq_thrall_spilling_out	start	after	_seq_approach_rupture	2.6	1	-
 mission_omen	9368148a	_seq_trigger_volume_near_first_statue	start	monitor	pm_thrall_tracker_mid	2.5	1	a report our scripts do not wait for
-mission_pact	0f0a7e94	command_enter_dialog	start	fallen	sq_fallen_servitor	1.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	command_enter_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	nothing here starts the piece
+# mission_pact: three bundles have a sq_fallen_servitor and the recording does not say which. The first is the shore's (99f4fbfa) and the second
+# the refinery's (61b048de), told apart by the two delays and by the area the content gives servitor_a_done_dialog and servitor_b_done_dialog.
+mission_pact	0f0a7e94	command_enter_dialog	start	fallen	61b048de:sq_fallen_servitor	1.7	1	-
+mission_pact	0f0a7e94	command_enter_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
 mission_pact	0f0a7e94	grotto_enter_dialog	start	start	lifetime	0.0	1	-
-mission_pact	0f0a7e94	grotto_enter_dialog	stop	fallen	sq_fallen_servitor	0.7	1	the event's row is not in our scripts
+mission_pact	0f0a7e94	grotto_enter_dialog	stop	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
 mission_pact	0f0a7e94	landing_dialog	start	start	lifetime	0.0	1	-
 mission_pact	0f0a7e94	mission_done_dialog	start	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
-mission_pact	0f0a7e94	refinery_enter_dialog	start	fallen	sq_fallen_servitor	0.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	refinery_exit_dialog	start	fallen	sq_fallen_servitor	1.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	refinery_exit_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	nothing here starts the piece
-mission_pact	0f0a7e94	refinery_mid_dialog	start	fallen	sq_fallen_servitor	0.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	rocketyard_enter_dialog	start	fallen	sq_fallen_servitor	1.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	rocketyard_exit_dialog	start	fallen	sq_fallen_servitor	1.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	rocketyard_exit_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	nothing here starts the piece
+mission_pact	0f0a7e94	refinery_enter_dialog	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
+mission_pact	0f0a7e94	refinery_exit_dialog	start	fallen	61b048de:sq_fallen_servitor	1.7	1	-
+mission_pact	0f0a7e94	refinery_exit_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
+mission_pact	0f0a7e94	refinery_mid_dialog	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
+mission_pact	0f0a7e94	rocketyard_enter_dialog	start	fallen	61b048de:sq_fallen_servitor	1.7	1	-
+mission_pact	0f0a7e94	rocketyard_exit_dialog	start	fallen	61b048de:sq_fallen_servitor	1.7	1	-
+mission_pact	0f0a7e94	rocketyard_exit_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
 mission_pact	0f0a7e94	seq_captain_roar	start	slice	slice 00000078	0.1	1	cued by entering an area: our host has no question for a slice
 mission_pact	0f0a7e94	seq_m_cue1	mask:3	with_start	seq_m_cue1	0.0	1	its start is not written
 mission_pact	0f0a7e94	seq_m_cue1	start	start	lifetime	0.0	1	loops, and no stop of it that is sure to come can be ordered
-mission_pact	0f0a7e94	seq_m_cue1	stop	fallen	sq_fallen_servitor	0.7	1	nothing here starts the piece
+mission_pact	0f0a7e94	seq_m_cue1	stop	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	nothing here starts the piece
 mission_pact	0f0a7e94	seq_m_cue2	mask:3	with_start	seq_m_cue2	0.0	1	its start is not written
-mission_pact	0f0a7e94	seq_m_cue2	start	fallen	sq_fallen_servitor	0.7	1	loops, and no stop of it that is sure to come can be ordered
-mission_pact	0f0a7e94	seq_m_cue2	stop	fallen	sq_fallen_servitor	1.7	1	nothing here starts the piece
-mission_pact	0f0a7e94	seq_m_cue3	mask:1	with_start	seq_m_cue3	0.0	1	its start is not written
-mission_pact	0f0a7e94	seq_m_cue3	mask:3	objective_up	phase_command_boss.kill_generic_objective._player_objective	0.0	1	nothing here starts the piece
-mission_pact	0f0a7e94	seq_m_cue3	mask:7	placed	sq_adds_kings_left02	0.0	1	nothing here starts the piece
-mission_pact	0f0a7e94	seq_m_cue3	start	fallen	sq_fallen_servitor	2.1	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	seq_m_cue3	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	nothing here starts the piece
+mission_pact	0f0a7e94	seq_m_cue2	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	loops, and no stop of it that is sure to come can be ordered
+mission_pact	0f0a7e94	seq_m_cue2	stop	fallen	61b048de:sq_fallen_servitor	1.7	1	nothing here starts the piece
+mission_pact	0f0a7e94	seq_m_cue3	mask:1	with_start	seq_m_cue3	0.0	1	-
+mission_pact	0f0a7e94	seq_m_cue3	mask:3	objective_up	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
+mission_pact	0f0a7e94	seq_m_cue3	mask:7	placed	66c01eb9:sq_adds_kings_left02	0.0	1	-
+mission_pact	0f0a7e94	seq_m_cue3	start	fallen	61b048de:sq_fallen_servitor	2.1	1	-
+mission_pact	0f0a7e94	seq_m_cue3	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
 mission_pact	0f0a7e94	seq_m_outro	start	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
-mission_pact	0f0a7e94	servitor_a_done_dialog	start	fallen	sq_fallen_servitor	0.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	servitor_b_approach_dialog	start	fallen	sq_fallen_servitor	0.7	1	the event's row is not in our scripts
-mission_pact	0f0a7e94	servitor_b_approach_dialog	stop	fallen	sq_fallen_servitor	1.7	1	nothing here starts the piece
-mission_pact	0f0a7e94	servitor_b_done_dialog	start	fallen	sq_fallen_servitor	1.7	1	the event's row is not in our scripts
+mission_pact	0f0a7e94	servitor_a_done_dialog	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
+mission_pact	0f0a7e94	servitor_b_approach_dialog	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
+mission_pact	0f0a7e94	servitor_b_approach_dialog	stop	fallen	61b048de:sq_fallen_servitor	1.7	1	-
+mission_pact	0f0a7e94	servitor_b_done_dialog	start	fallen	61b048de:sq_fallen_servitor	1.7	1	-
 mission_pact	66c01eb9	seq_fallen_wave_announce2	start	placed	sq_adds_kings_left02	0.0	1	loops, and no stop of it that is sure to come can be ordered
 mission_pact	66c01eb9	seq_fallen_wave_announce3	start	placed	sq_adds_kings_left02	0.0	1	loops, and no stop of it that is sure to come can be ordered
 mission_pact	66c01eb9	seq_fallen_wave_announce4	start	objective_done	phase_command_boss.kill_generic_objective._player_objective	2.6	1	loops, and no stop of it that is sure to come can be ordered

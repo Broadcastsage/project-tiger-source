@@ -144,7 +144,9 @@ export class Variant {
     if (kind === "start") return { file: this.root, wait: ["c_player_script_utilities.all_players_are_ready()"] };
     if (kind === "lifetime6") return { file: this.root, wait: ["c_lifetime_script_utilities.get_lifetime_sensor().is_over()"] };
     if (kind === "report" || kind === "monitor") return this.asked(kind, row, bundle);
-    const found = this.declared(row, bundle);
+    // "<bundle>:<row>" in the list: a row name several bundles have, and which of them it is
+    const [, from, name] = /^([0-9a-f]{8}):(.+)$/.exec(row) ?? [];
+    const found = from ? this.declared(name, parseInt(from, 16), true) : this.declared(row, bundle);
     if (kind === "objective_up" || kind === "objective_done") {
       const obj = row.replace(/\._(player_objective|meta_objective)$/, "");
       const [verb, mark] = kind === "objective_up" ? ["announce", "set_active"] : ["finish", "set_complete"];
@@ -173,9 +175,12 @@ export class Variant {
       const hit = found.find(({ file, expr }) => new RegExp(`(?<![\\w.])${base(expr).replace(/\./g, "\\.")}(?![\\w])`).test(
         file.text.split("\n").filter((l) => !/^(squad|static_array|dynamic_array)\b/.test(l)).join("\n")));
       if (!hit) return "a squad our scripts do not place";
-      const wait = [`${hit.expr}.was_reported_alive()`];
-      if (kind === "fallen") wait.push(`${hit.expr}.alive_count() == 0`);
-      return { file: hit.file, wait };
+      // a squad named with its bundle is asked from the root when the cued row is the root's own, which that bundle's script cannot name
+      const far = from && bundle === this.root.bundle && hit.file !== this.root;
+      const squad = far ? `${hit.file.stem}.${hit.expr}` : hit.expr;
+      const wait = [`${squad}.was_reported_alive()`];
+      if (kind === "fallen") wait.push(`${squad}.alive_count() == 0`);
+      return far ? { file: this.root, wait, edits: [[this.root, `encounter_handle ${hit.file.stem}`]] } : { file: hit.file, wait };
     }
     if (kind === "order") {
       for (const { file, expr } of found) {
@@ -381,7 +386,7 @@ export function plan(variants, list, meta) {
       if (typeof found === "string") { reason = found; continue; }
       if (dry) return "";
       const { at, seq } = found;
-      variant.declare(seq.edits);
+      variant.declare([...(at.edits ?? []), ...seq.edits]);
       if (at.flag) variant.flag(at.flag);
       if (at.mark) variant.mark(at.mark);
       const delay = Math.max(0, Number(line.delay) || 0);

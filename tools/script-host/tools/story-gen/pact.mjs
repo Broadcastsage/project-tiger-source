@@ -26,8 +26,8 @@ export const spec = {
   phaseBundle: W,
   start: ["hive_shore", "phase_hive_shore"],
   pad: 24,
-  encountersComment: `The encounters are the mission's own bundles; none has a name found, so each is a file named for its group id. Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README). The dialogue and cue sequences of the phase bundle are not written.`,
-  rootComment: `The Ruling House (world ${W}; activity 216 and the activities that name the same world). The root starts nothing of its own: it declares the five phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the place of the last phase (phase_command_end) is inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences, its cinematics and checkpoints are not written.`,
+  encountersComment: `The encounters are the mission's own bundles; none has a name found, so each is a file named for its group id. Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README). The dialogue and music of the phase bundle are played at their recorded cues (tools/strike-gen/sequences.tsv).`,
+  rootComment: `The Ruling House (world ${W}; activity 216 and the activities that name the same world). The root starts nothing of its own: it declares the five phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the place of the last phase (phase_command_end) is inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's cinematics and checkpoints are not written.`,
   regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: command is slice set 32, hive_shore 120 and refinery 152). One run of the live capture (Xbox 360, build 51539; label capture) shows the party start in slice 120 and move 120, 152, 160 (a transit slice whose content comes from a public host, not written) and 32. A phase's region here is the slice its first objective is served in: the shore in 120, the refinery and the first command objective in 152, and the boss in 32. The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
   sliceNote: "# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants",
   phases: [
@@ -134,19 +134,25 @@ def cave_cleared():
     {
       bundle: REFINERY,
       id: 0x61b048de,
-      header: `The refinery: the bundle 0x61b048de (slice set 152; no name found for it). Written: the eight squads one run of the live capture shows change, in that order (sq_fallen_strike01, sq_hive_strike01 and 02, sq_hive_pod01, sq_hive_runners01, sq_fallen_pod01, sq_hive_guards01, sq_fallen_guards01), and the two spawn triggers it crosses (pt_hive_faction_spawn, pt_servitor_spawn), declared (what each gates is not observed). Not written: the Fallen strike 02, pod 02 and guards 02, the servitor, the Hive pod 02, the runner monitors, the Hive runners' volumes and the two objective rows: one run of the live capture does not show them change and what places them is not in the rows.`,
+      header: `The refinery: the bundle 0x61b048de (slice set 152; no name found for it). Written: the eight squads one run of the live capture shows change, in that order (sq_fallen_strike01, sq_hive_strike01 and 02, sq_hive_pod01, sq_hive_runners01, sq_fallen_pod01, sq_hive_guards01, sq_fallen_guards01), and the two spawn triggers it crosses (pt_hive_faction_spawn, pt_servitor_spawn), declared (what each gates is not observed). And the refinery's servitor (sq_fallen_servitor), which that run does not show change: its row, its spawn trigger and the second servitor's lines (servitor_b_*, which the content ties to this area) are content. Not written: the runner monitors, the Hive runners' volumes and the two objective rows.`,
       body(e) {
         e.bools.push("fight_done = false");
         e.trig("pt_hive_faction_spawn", "pt_servitor_spawn");
         const all = ["sq_fallen_strike01", "sq_hive_strike01", "sq_hive_strike02", "sq_hive_pod01", "sq_hive_runners01", "sq_fallen_pod01", "sq_hive_guards01", "sq_fallen_guards01"];
         return `def begin_fight():
     sc_fight.wake()
+    sc_servitor.wake()
 
 # The squads in the order one run of the live capture shows them change; the placement is ours, the order is capture.
 script sc_fight():
 ${all.map((n) => `    ${e.P(n)}`).join("\n")}
     sleep_until(${e.D(...all)})
     fight_done = true
+
+# The servitor: placed by its own spawn trigger (inferred from the row name) or, ours, once the rest of the fight is over. Nothing waits on it.
+script sc_servitor():
+    sleep_until(pt_servitor_spawn.is_triggered() or fight_done)
+    ${e.P("sq_fallen_servitor")}
 
 def fight_cleared():
     return fight_done

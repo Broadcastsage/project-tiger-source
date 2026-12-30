@@ -7,10 +7,10 @@
 # squads one run of the live capture shows change, in that order (sq_fallen_strike01,
 # sq_hive_strike01 and 02, sq_hive_pod01, sq_hive_runners01, sq_fallen_pod01, sq_hive_guards01,
 # sq_fallen_guards01), and the two spawn triggers it crosses (pt_hive_faction_spawn,
-# pt_servitor_spawn), declared (what each gates is not observed). Not written: the Fallen strike
-# 02, pod 02 and guards 02, the servitor, the Hive pod 02, the runner monitors, the Hive runners'
-# volumes and the two objective rows: one run of the live capture does not show them change and
-# what places them is not in the rows.
+# pt_servitor_spawn), declared (what each gates is not observed). And the refinery's servitor
+# (sq_fallen_servitor), which that run does not show change: its row, its spawn trigger and the
+# second servitor's lines (servitor_b_*, which the content ties to this area) are content. Not
+# written: the runner monitors, the Hive runners' volumes and the two objective rows.
 
 @activity_bundle(0x61b048de)
 bool fight_done = false
@@ -26,6 +26,7 @@ squad sq_hive_runners01
 squad sq_fallen_pod01
 squad sq_hive_guards01
 squad sq_fallen_guards01
+squad sq_fallen_servitor
 mission_pact_squadwait cw_0
 mission_pact_squadwait cw_1
 mission_pact_squadwait cw_2
@@ -250,6 +251,7 @@ def wait_fall(boss):
 
 def begin_fight():
     sc_fight.wake()
+    sc_servitor.wake()
 
 # The squads in the order one run of the live capture shows them change; the placement is ours, the order is capture.
 script sc_fight():
@@ -263,6 +265,12 @@ script sc_fight():
     place_squads([sq_fallen_guards01], [])
     sleep_until(squads_dead([sq_fallen_strike01, sq_hive_strike01, sq_hive_strike02, sq_hive_pod01, sq_hive_runners01, sq_fallen_pod01, sq_hive_guards01, sq_fallen_guards01], []))
     fight_done = true
+
+# The servitor: placed by its own spawn trigger (inferred from the row name) or, ours, once the rest of the fight is over. Nothing waits on it.
+script sc_servitor():
+    pt_servitor_spawn.reset()
+    sleep_until(pt_servitor_spawn.is_triggered() or fight_done)
+    place_squads([sq_fallen_servitor], [])
 
 def fight_cleared():
     return fight_done
