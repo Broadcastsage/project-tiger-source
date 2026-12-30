@@ -13,7 +13,8 @@
 //!   ([`super::armsday`]).
 //!
 //! Checks, in order, each refusing with the game's own `VendorItemStatus`:
-//! 1. the sale exists, and the vendor is not a package or preview (`inhibitBuying`): NotAvailable;
+//! 1. the sale exists, and the vendor is not a package or preview (`inhibitBuying`): NotAvailable. Nor
+//!    is it a quest's reward without a price, which the quest's turn-in gives (904): NotAvailable;
 //! 2. the vendor offers it now ([`super::rotation`]; Xûr off his weekend): OutsidePurchaseWindow;
 //! 3. the sale's `requiredLevel` (manifest) against the character's level: NoProgression. Not where it is
 //!    only the level to wear the item, nor for a sale that collects something already earned
@@ -133,6 +134,9 @@ fn buy_with_quantity<S: PlayerStore + Clone>(s: &mut S, m: &Market, chr: Charact
     let v = m.vendor(vendor);
     if v.map(|v| v.inhibit_buying).unwrap_or(false) {
         return refuse(Status::NotAvailable, format!("{} is a package or preview, not a store", v.unwrap().name));
+    }
+    if sold.costs.is_empty() && crate::investment::starter_quest::is_reward(vendor, sale) {
+        return refuse(Status::NotAvailable, format!("sale {vendor}.{sale} is a quest's reward: its turn-in (904) gives it"));
     }
     if opts.check_stock && v.is_some() && !rotation::offered(m.t, vendor, clock.minutes()).contains(&sale) {
         let st = if m.kind(vendor) == Kind::Xur { Status::OutsidePurchaseWindow } else { Status::NotAvailable };
@@ -607,6 +611,22 @@ mod tests {
         s.characters[0].level = 1;
         let e = buy(&mut s, &m, CHR, 42, 149, at(WEDNESDAY), ANY_STOCK).unwrap_err();
         assert!(e.why.contains("requires level 40"), "{}", e.why);
+    }
+
+    /// A quest's reward is given by its turn-in (904), never bought: the manifest hides each of these sales from purchase.
+    #[test]
+    fn a_quests_free_reward_is_not_for_sale() {
+        let (m, t) = (market(), crate::tables::tables());
+        let mut rewards = 0;
+        for (&(v, k), _) in m.sales.iter().filter(|((v, k), x)| x.costs.is_empty() && crate::investment::starter_quest::is_reward(*v, *k)) {
+            rewards += 1;
+            assert!(t.categories[&(v, t.rules[&(v, k)].category)].hide, "{v}.{k} is hidden from purchase");
+            let mut s = rich();
+            let before = format!("{s:?}");
+            assert_eq!(buy(&mut s, &m, CHR, v, k, at(WEDNESDAY), ANY_STOCK).map_err(|e| e.status), Err(Status::NotAvailable), "{v}.{k}");
+            assert_eq!(format!("{s:?}"), before, "{v}.{k}");
+        }
+        assert_eq!(rewards, 245);
     }
 
     /// Every priced sale that stores nothing either grants a bounty's rewards or is refused with

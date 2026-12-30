@@ -316,7 +316,8 @@ pub fn interact(s: &mut Snapshot, vendor: i8, a: i16, b: i16, sale: i32, templat
     // live) is not given, until the item is known.
     use super::starter_quest as q;
     // A quest step's turn-in; the sale it names is its reward, free whatever its price.
-    if b == 0 && q::values_enabled() && q::turn_in_offers(v.index, a, sale) {
+    let turn_in = q::values_enabled() && q::turn_in_offers(v.index, a, sale);
+    if b == 0 && turn_in {
         let gifts = match u16::try_from(sale) {
             Ok(n) if !sale_fits(v.index, n, s.class_type) => {
                 return Err(Refusal::new(Status::NotAvailable, format!("vendor {} sale {sale} is another class's", v.index)));
@@ -327,6 +328,9 @@ pub fn interact(s: &mut Snapshot, vendor: i8, a: i16, b: i16, sale: i32, templat
         if let Some(what) = q::turn_in(s, v.index, a, &gifts, template)? {
             return Ok(format!("vendor {} interaction {a}: {what}", v.index));
         }
+    }
+    if turn_in && sale >= 0 {
+        return Err(Refusal::new(Status::NotAvailable, format!("vendor {} sale {sale} is the reward of a quest step that is not turned in (interaction {a}/{b})", v.index)));
     }
     if sale == -1 {
         if let Some(&line) = offers().get(&(v.index, a)) {
@@ -411,6 +415,35 @@ mod tests {
         let what = interact(&mut s, 9, 31, 0, -1, &T).unwrap();
         std::env::remove_var(q::VALUES_KNOB);
         assert_eq!(q::held(&s, 0).map(|h| h.1), Some(2), "{what}");
+    }
+
+    /// Every sale without a price that quests give as a reward: with no such quest held, neither the turn-in's own
+    /// answer nor a purchase gives it, once or again.
+    #[test]
+    fn a_quests_reward_is_not_given_without_the_quest() {
+        use super::super::starter_quest as q;
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var(q::VALUES_KNOB, "1");
+        let mut s = snapshot();
+        s.minted = (0..64).map(|i| 0xD100_0000_0000_0901 + i).collect();
+        let before = s.clone();
+        let mut given = Vec::new();
+        let mut answers = 0;
+        for (&(vendor, sale), _) in sales().iter().filter(|(_, r)| r.costs.is_empty()) {
+            for a in (0..=i16::from(u8::MAX) * 2).filter(|a| q::turn_in_offers(vendor, *a, sale.into())) {
+                for b in 0..2 {
+                    answers += 1;
+                    match interact(&mut s, vendor as i8, a, b, sale.into(), &T) {
+                        Err(e) if e.status == Status::NotAvailable && s == before => {}
+                        r => given.push((vendor, sale, a, b, r.map_err(|e| e.why))),
+                    }
+                    s = before.clone();
+                }
+            }
+        }
+        std::env::remove_var(q::VALUES_KNOB);
+        assert!(answers > 400, "{answers}");
+        assert!(given.is_empty(), "{} of {answers} answers: {:?}", given.len(), &given[..given.len().min(3)]);
     }
 
     /// A reward comes at the level the vendor shows, not the template's.
