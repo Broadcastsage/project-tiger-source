@@ -933,7 +933,7 @@ export const LEFT_OUT = {
     [/vestige/, "collectible"],
     [/blight_floor|d_cutter|fire_floor|thermal_vent/, "a hazard the original turns off again"],
     [/_placement[\w\[\]]*\._objects?(\[\d+\])?$|_placement_button\w*\._object/, "state of a console or scan point after a player uses it"],
-    [/specops_heart|o_dumpling|^phase_cinematic|lowergarden_cinematic|specops_deadking|^veil$|awoken_escort|o_crota_chant/, "set piece of a film or performance"],
+    [/specops_heart|o_dumpling|^phase_cinematic|lowergarden_cinematic|specops_deadking|^veil$|o_crota_chant/, "set piece of a film or performance"],
     [/o_vip_target|o_warden/, "arena target or warden object, placed by the arena"],
     [/lure/, "AI lure"],
     [/countdown_device/, "countdown timer"],
