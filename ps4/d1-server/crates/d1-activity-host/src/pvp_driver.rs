@@ -445,6 +445,9 @@ pub struct MatchDriver {
     grants: Vec<(CharacterId, CrucibleOutcome)>,
     physics_host: Option<CharacterId>,
     serial: u64,
+    /// Whose each zone is, once its object has said so ([`Self::zone`]), and when holding them last counted.
+    zones: BTreeMap<usize, Option<i32>>,
+    held_at: Millis,
 }
 
 /// Each match gets its own number, so a connection can tell a rematch on the same host.
@@ -497,6 +500,8 @@ impl MatchDriver {
             grants: Vec::new(),
             physics_host: None,
             serial: SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            zones: BTreeMap::new(),
+            held_at: 0,
         };
         d.set_lifetime(1);
         Ok(d)
@@ -741,6 +746,11 @@ impl MatchDriver {
                     let fx = self.m.handle(MatchEvent::Revive(reporter));
                     self.apply(fx);
                 }
+                // The zone's own object says whose it is now: the team has its points from that.
+                Report::ZoneCaptured if !self.zones.is_empty() => {
+                    self.m.credit("zone_captured", reporter);
+                    self.publish_board();
+                }
                 Report::ZoneCaptured => {
                     let team = self.members.get(&reporter).and_then(|m| m.team);
                     let fx = self.m.handle(MatchEvent::Incident { name: "zone_captured".into(), player: Some(reporter), team });
@@ -749,6 +759,44 @@ impl MatchDriver {
             }
         }
         self.pair();
+    }
+
+    /// The object of zone `zone`, one of `of`, says whose it is (`None`: nobody's). Taking one is the team's `zone_captured`.
+    pub fn zone(&mut self, zone: usize, of: usize, owner: Option<i32>, now: Millis) {
+        self.advance_clock(now);
+        let was = self.zones.insert(zone, owner).flatten();
+        if owner == was {
+            return;
+        }
+        tracing::info!("⭐ crucible: host {:#018x} zone {zone}: {was:?} -> {owner:?}", self.setup.host);
+        match (owner, was) {
+            (Some(t), _) => {
+                self.zone_incident("zone_captured", t);
+                if self.zones.len() == of && self.zones.values().all(|z| *z == owner) {
+                    self.zone_incident("zones_all", t);
+                }
+            }
+            // Only the other side takes a zone from one.
+            (None, Some(t)) if self.mode.teams == 2 => self.zone_incident("zone_neutralized", 1 - t),
+            _ => {}
+        }
+    }
+
+    fn zone_incident(&mut self, name: &str, team: i32) {
+        let fx = self.m.handle(MatchEvent::Incident { name: name.into(), player: None, team: Some(team) });
+        self.apply(fx);
+    }
+
+    /// `zone_held` for every zone a side has, as often as the mode counts it ([`pvp::RecordRules::zone_interval_s`]).
+    fn hold_zones(&mut self) {
+        let every = Millis::from(self.mode.zone_interval_s) * 1000;
+        let Some(since) = self.playing_since.filter(|_| every > 0) else { return };
+        while self.lifetime == 3 && self.now >= self.held_at.max(since) + every {
+            self.held_at = self.held_at.max(since) + every;
+            for team in self.zones.values().flatten().copied().collect::<Vec<_>>() {
+                self.zone_incident("zone_held", team);
+            }
+        }
     }
 
     /// Pair pending kills with pending deaths.
@@ -818,6 +866,7 @@ impl MatchDriver {
         self.advance_clock(now);
         let now = self.now;
         self.flush(now);
+        self.hold_zones();
         let fx = self.m.handle(MatchEvent::Tick(now));
         self.apply(fx);
         if let (Some(at), 6) = (self.results_at, self.lifetime) {
@@ -1016,6 +1065,13 @@ impl MatchRegistry {
             let friendly = !d.mode.is_ffa() && team(killer) == team(victim);
             d.report(killer, &[if friendly { incidents::BETRAYAL } else { incidents::KILL }], now);
             d.report(victim, &[incidents::PLAYER_DIED], now);
+        }
+    }
+
+    /// See [`MatchDriver::zone`].
+    pub fn zone(&mut self, host: u64, zone: usize, of: usize, owner: Option<i32>, now: Millis) {
+        if let Some(d) = self.matches.get_mut(&host) {
+            d.zone(zone, of, owner, now);
         }
     }
 
@@ -1270,6 +1326,48 @@ pub(crate) mod tests {
         assert_eq!(m.m.scoreboard.player_stat(id(1), pvp::fnv1("kills")), 1.0, "the suicide scores no kill");
         // A report from outside the instance is dropped.
         m.report(id(9), &[ANY_KILL, KILL], 15_500);
+    }
+
+    /// Zones score for the side whose they are, by the numbers of the mode's record.
+    #[test]
+    fn zones_score_for_the_side_that_has_them() {
+        let play = |playlist: u32| {
+            let d = data();
+            let rewards = Arc::new(Mutex::new(RecordingRewards::default()));
+            let mut m = MatchDriver::new(MatchSetup { host: 7, map: map(&d), playlist, expected_players: Some(2), fireteams: vec![] }, shared(&rewards), 0).unwrap();
+            m.join(Member::new(identity(1, 11), Some(0), 11), 0);
+            m.join(Member::new(identity(2, 22), Some(1), 22), 0);
+            m.tick(10_000);
+            m
+        };
+        let score = |m: &MatchDriver| (m.m.scoreboard.team_score(0), m.m.scoreboard.team_score(1));
+        // Control: 75 for taking a zone, 25 for taking it from the others; holding them is worth nothing by itself.
+        let mut m = play(0xD94C_9686);
+        for z in 0..3 {
+            m.zone(z, 3, None, 10_000);
+        }
+        m.zone(0, 3, Some(0), 11_000);
+        m.zone(0, 3, Some(0), 11_500);
+        assert_eq!(score(&m), (75.0, 0.0));
+        m.zone(0, 3, None, 20_000);
+        m.zone(0, 3, Some(1), 22_000);
+        m.tick(60_000);
+        assert_eq!(score(&m), (75.0, 100.0));
+        // The console's own word for it is the player's, not the side's a second time.
+        m.report(id(1), &[incidents::ZONE_CAPTURED[0]], 60_100);
+        assert_eq!(score(&m), (75.0, 100.0));
+        assert_eq!(m.m.scoreboard.player_stat(id(1), pvp::score_hash()), 75.0);
+        // Zone Control: 10 for each zone every five seconds, 300 for all three, nothing for taking one.
+        let mut m = play(0x5DBE_3FC3);
+        m.zone(0, 3, Some(1), 10_100);
+        m.zone(1, 3, Some(1), 10_100);
+        m.zone(2, 3, None, 10_100);
+        m.tick(14_900);
+        assert_eq!(score(&m), (0.0, 0.0));
+        m.tick(20_000);
+        assert_eq!(score(&m), (0.0, 40.0), "two zones, twice");
+        m.zone(2, 3, Some(1), 20_100);
+        assert_eq!(score(&m), (0.0, 340.0));
     }
 
     #[test]
