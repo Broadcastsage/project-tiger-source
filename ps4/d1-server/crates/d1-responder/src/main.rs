@@ -4568,6 +4568,7 @@ async fn main() -> Result<()> {
                                                     && players::is_primary(conn_index, PRIMARY_BAP_CONNECTION.load(Ordering::SeqCst))
                                                     && !select.withholds()
                                                     && player_store::push_waiting()
+                                                    && !player_store::push_held_for_104()
                                                 {
                                                     if let Some((key, nonces)) = chan.as_mut() {
                                                         deliver_pushes(&mut sock, key, nonces, &mut conv, &mut server_seq, &mut family4_version).await;
@@ -6457,7 +6458,7 @@ async fn main() -> Result<()> {
                                                                 && plain.len() >= 8 && u16::from_be_bytes([plain[6], plain[7]]) == 104
                                                                 && player_store::take_push_on_104();
                                                             if players::is_primary(conn_index, PRIMARY_BAP_CONNECTION.load(Ordering::SeqCst))
-                                                                && (inner_type == Some(d1_bap::TYPE_ECHO_REQUEST) || investment_104)
+                                                                && (inner_type == Some(d1_bap::TYPE_ECHO_REQUEST) && !player_store::push_held_for_104() || investment_104)
                                                                 && family4_version.is_some()
                                                             {
                                                                 if !select.withholds() {
