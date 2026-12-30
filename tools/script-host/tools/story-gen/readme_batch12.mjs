@@ -215,7 +215,8 @@ const HONOR = {
   openList: "Open: everything about the order (the way to confirm it is a lab run); what the three untriggered objectives of the preparations are; the conditions of the three triggers; what the bombs' hack devices and capture zones do.",
   notWritten: [
     "The dialogue and music sequences (the 20-odd `s_*` sequences of the phases), the objectives' own incoming and completion lines beyond waiting on them, the six glyphs and the six nav points.",
-    "The four enemy objectives (ambush, left, right and boss), the squad members (the skiffs' and hawks' pilots and the boss) and the path points of the skiffs and hawks.",
+    "The four enemy objectives (ambush, left, right and boss) and the boss's squad member.",
+    "What the two hawks bring (`sq_hawk_1`, `sq_hawk_2`): they fly in, wait and leave (`strike-gen/ships.mjs`), like the skiffs. From the content: the ways and their markers, and that a hawk has no doors. Inferred from the names: which way is whose. Ours: the 12 s wait, that they leave from where they stop (there is no way out) and at most 40 s for a flight; the squads placed beside them stay on the ground as before.",
     "The firing areas and influencer sets (255 rows), the squad group (the rows list no children).",
     COMMON_NOT_WRITTEN,
   ],

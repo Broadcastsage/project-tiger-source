@@ -9,8 +9,8 @@
 # and the skiff), the two dropship prefabs (sp_drop_a and sp_drop_b: each one squad and its
 # dropship) and the skiff's monitor with its volume (the skiff waits on it, inferred from the
 # names). The order, and that the deck comes before the captain's chamber, are ours. Not written:
-# the main objective, the prefabs' objectives, monitors, volumes and paths, the skiff's control
-# point, the squad groups, the firing areas and influencer sets: nothing says what places them.
+# the main objective, the prefabs' objectives, monitors and volumes, the skiff's control point,
+# the squad groups, the firing areas and influencer sets: nothing says what places them.
 
 @activity_bundle(0x49082d24)
 bool deck_done = false
