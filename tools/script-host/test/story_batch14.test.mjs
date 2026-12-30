@@ -112,7 +112,7 @@ const STRIKES = [
       ],
       [
         "oxygen_gatehouse_main_phase",
-        "0xae6c430f"
+        "0xe4f268a4"
       ]
     ],
     "objectives": [
@@ -123,7 +123,7 @@ const STRIKES = [
     ],
     "encounters": {
       "bundle_5b08155e": 1527256414,
-      "bundle_844f6b71": 2219797361
+      "bundle_1bd970ae": 467234990
     },
     "regions": {
       "0x2dec5fa8": [
@@ -132,8 +132,8 @@ const STRIKES = [
       "0x47b101e0": [
         80
       ],
-      "0xae6c430f": [
-        112
+      "0xe4f268a4": [
+        72
       ]
     },
     "minMembers": 8
@@ -757,6 +757,7 @@ it("quest waves place their empty rows but do not wait for them", () => {
   const cases = {
     "quest_oxygen/es/quest_oxygen/quest_oxygen_wave00.esu": [["primary_squads[0]", "anchor_squads[0]"], ["secondary_squads[0]", "secondary_squads[2]"]],
     "quest_oxygen/es/quest_oxygen/quest_oxygen_wave01.esu": [["secondary_squads[0]", "anchor_squads[0]"], ["primary_squads[0]", "primary_squads[4]"]],
+    "quest_oxygen/es/quest_oxygen/quest_oxygen_gate_skirmish00.esu": [["primary_squads[0]"], ["secondary_squads[0]", "anchor_squads[1]", "primary_squads_b[2]"]],
     "quest_lithium/es/quest_lithium/quest_lithium_skirmish.esu": [["anchor_squads[0]", "anchor_squads_b[0]"], ["primary_squads[0]", "primary_squads_b[0]"]],
   };
   for (const [file, [empty, held]] of Object.entries(cases)) {

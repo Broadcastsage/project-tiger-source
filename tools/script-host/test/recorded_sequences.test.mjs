@@ -428,8 +428,9 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     // the name of the squad is in two bundles: the one the line is not about comes first
     ["quest_apollo", [["area", 0xd2857cbb], ["comes", 0x19c643d9, "chase_a_squad"], ["comes", 0x19c643d9, "shade_squad"], ["comes", 0xfa1c069f, "shade_squad"]],
       { dialog_30_10_sequence: 0, dialog_40_20_sequence: 1, dialog_40_30_sequence: 3 }],
-    ["quest_oxygen", [["falls", 0x844f6b71, "boss"], ["falls", 0x5b08155e, "boss"], ["falls", 0x1bd970ae, "quest_encounter_wave01.primary_squads[3]"], ["falls", 0x5b08155e, "quest_encounter_wave01.primary_squads[3]"]],
-      { msm_oxy_030_010_seq: 1, msm_oxy_040_010_seq: 3 }],
+    ["quest_oxygen", [["falls", 0x844f6b71, "boss"], ["falls", 0x5b08155e, "boss"], ["falls", 0x1bd970ae, "quest_encounter_wave01.primary_squads[3]"], ["falls", 0x5b08155e, "quest_encounter_wave01.primary_squads[3]"],
+      ["falls", 0x5b08155e, "quest_encounter_wave01.primary_squads[1]"], ["falls", 0x1bd970ae, "quest_encounter_wave01.primary_squads[1]"]],
+      { msm_oxy_030_010_seq: 1, msm_oxy_040_010_seq: 3, msm_oxy_070_010_seq: 5 }],
     ["quest_catalyst", [["area", 0x588daa41], ["falls", 0xc6348bb7, "mid_squad"]], { dialog_20_30_sequence: 0, dialog_20_40_sequence: 1 }],
     ["quest_peekaboo", [["area", 0xe4ae268a]], { dialog_20_15_sequence: 0 }],
     // a squad of a class, placed by the class

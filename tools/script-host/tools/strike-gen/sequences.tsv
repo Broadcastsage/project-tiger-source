@@ -2124,13 +2124,14 @@ quest_lithium	525631ef	msm_lit_030_010_seq	start	fallen	pf_cloud_pressure_b._squ
 quest_lithium	525631ef	msm_lit_040_010_seq	start	order	music	0.0	1	the event's row is not in our scripts
 quest_lithium	525631ef	msm_lit_050_010_seq	start	fallen	sq_spider_boss	2.4	1	-
 quest_oxygen	38520963	msm_oxy_020_010_seq	start	monitor	pm_strike2_valley	2.6	1	a report our scripts do not wait for
-# quest_oxygen: 5b08155e is the outer gatehouse, the only bundle of the mission's own with a boss; the other, 844f6b71, is loaded by 19 worlds.
-# The line after it is said only inside tv_dialog, the outer gatehouse's ground: its wave is that bundle's too (inferred, both).
+# quest_oxygen: two bundles have a `boss`; the content's outer objective names 5b08155e's (its _squad row and that squad share one import id).
+# msm_oxy_040 is said only inside tv_dialog, the outer gatehouse's ground: its wave is that bundle's too. msm_oxy_070 is the last line by number, and
+# the gatehouse (1bd970ae, slice set 72) has the last fight: its wave is that one's (inferred, both).
 quest_oxygen	38520963	msm_oxy_030_010_seq	start	fallen	5b08155e:boss	1.0	1	-
 quest_oxygen	38520963	msm_oxy_040_010_seq	start	fallen	5b08155e:quest_encounter_wave01.primary_squads[3]	2.3	1	-
 quest_oxygen	38520963	msm_oxy_050_010_seq	start	order	music	0.0	1	the event's row is not in our scripts
 quest_oxygen	38520963	msm_oxy_060_010_seq	start	order	music	0.0	1	the event's row is not in our scripts
-quest_oxygen	38520963	msm_oxy_070_010_seq	start	fallen	quest_encounter_wave01.primary_squads[1]	1.2	1	two bundles have that squad, and which one fell is not recorded
+quest_oxygen	38520963	msm_oxy_070_010_seq	start	fallen	1bd970ae:quest_encounter_wave01.primary_squads[1]	1.2	1	-
 quest_paper	73f53631	taken_invasion_party[0].taken_invasion_spawn[0]._sequence	start	slice	slice 00000060	2.0	1	cued by entering an area: our host has no question for a slice
 quest_paper	73f53631	taken_invasion_party[0].taken_invasion_spawn[0]._sequence	stop	after	taken_invasion_party[2].taken_invasion_spawn[2]._sequence	0.0	1	nothing here starts the piece
 quest_paper	73f53631	taken_invasion_party[1].taken_invasion_spawn[1]._sequence	start	slice	slice 00000060	2.7	1	cued by entering an area: our host has no question for a slice
