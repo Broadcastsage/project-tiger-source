@@ -18,6 +18,8 @@
 //! 3. the sale's `requiredLevel` (manifest) against the character's level: NoProgression. Not where it is
 //!    only the level to wear the item, nor for a sale that collects something already earned
 //!    ([`short_of_level`], which 904 shares);
+//!    A sale of a "Rank N" category against the rank in the vendor's progression: NoProgression too, where the
+//!    rank is known ([`rank_needed`]);
 //! 4. a priced "Collect" sale with no reward to grant (Reforge Weapons is not served): NotAvailable;
 //! 5. one at a time: a bounty already held (UniquenessViolation), a cosmetic already owned
 //!    (AlreadyOwned; Eva's emblem said "Can only hold one at a time", run sense69);
@@ -62,6 +64,15 @@ pub(crate) fn short_of_level(t: &Tables, vendor: u8, sale: u16, sold: &Sale, lev
     let order = t.category_title(vendor, sale) == armsday::FOUNDRY_ORDERS;
     let to_wear = || crate::content::level_to_wear(sold.item).max(u32::try_from(sold.item_level).unwrap_or(0));
     (r.required_level > level && !claim && !(pays(&|_| true) && !order && r.required_level <= to_wear())).then_some(r.required_level)
+}
+
+/// The `(progression, rank)` a sale asks for: the manifest gives the sale a failure text and lists it under a
+/// category titled "Rank N" ("Crota's Bane Rank 5"), and the vendor's own progression is the one it counts in.
+pub(crate) fn rank_needed(t: &Tables, vendor: u8, sale: u16) -> Option<(u32, u32)> {
+    t.rules.get(&(vendor, sale)).filter(|r| r.failure_mask != 0)?;
+    let rank = t.category_title(vendor, sale).rsplit_once("Rank ")?.1.parse().ok()?;
+    let progression = t.vendors.get(&vendor)?.progression;
+    t.progressions.contains_key(&progression).then_some((progression, rank))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +141,11 @@ fn buy_with_quantity<S: PlayerStore + Clone>(s: &mut S, m: &Market, chr: Charact
     let rule = m.t.rules.get(&(vendor, sale)).copied();
     if let Some(need) = short_of_level(m.t, vendor, sale, &sold, c.level) {
         return refuse(Status::NoProgression, format!("sale {vendor}.{sale} requires level {need} (the character is {})", c.level));
+    }
+    if let Some((progression, need)) = rank_needed(m.t, vendor, sale) {
+        if let Some(rank) = s.rank(chr, progression).filter(|r| *r < need) {
+            return refuse(Status::NoProgression, format!("sale {vendor}.{sale} requires rank {need} (the character's is {rank})"));
+        }
     }
     if m.t.decode_sales.contains_key(&(vendor, sale)) {
         return cryptarch::decode(s, m, chr, vendor, sale, &sold);
@@ -517,6 +533,30 @@ mod tests {
         let t = crate::tables::tables();
         let (v, k) = *t.rules.iter().filter(|(k, r)| r.required_level == 30 && m.sales.contains_key(k) && t.categories.get(&(k.0, r.category)).is_some_and(|c| c.title == "Foundry Orders")).map(|(k, _)| k).min().unwrap();
         assert_eq!(buy(&mut s, &m, CHR, v, k, at(WEDNESDAY), ANY_STOCK).unwrap_err().status, Status::NoProgression);
+    }
+
+    /// Every sale of a "Rank N" category is refused one rank below it with nothing taken, and not for its rank at that
+    /// rank or where the rank is not known.
+    #[test]
+    fn a_ranks_sale_is_refused_below_the_rank() {
+        let (m, t) = (market(), crate::tables::tables());
+        let mut s = crate::store::tests::wire();
+        let mut by_vendor = std::collections::BTreeMap::new();
+        for &(v, k) in m.sales.keys().filter(|(v, k)| t.category_title(*v, *k).contains("Rank ")) {
+            let (progression, need) = rank_needed(t, v, k).unwrap_or_else(|| panic!("{v}.{k}: {}", t.category_title(v, k)));
+            *by_vendor.entry(v).or_insert(0) += 1;
+            s.ranks = [(progression, need - 1)].into();
+            let before = format!("{s:?}");
+            let e = buy(&mut s, &m, CHR, v, k, at(WEDNESDAY), ANY_STOCK).unwrap_err();
+            assert!(e.status == Status::NoProgression && e.why.contains("requires rank"), "{v}.{k}: {e}");
+            assert_eq!(format!("{s:?}"), before, "{v}.{k}");
+            for ranks in [[(progression, need)].into(), Default::default()] {
+                s.ranks = ranks;
+                // This character owns nothing: the price is what is asked next.
+                assert_eq!(buy(&mut s, &m, CHR, v, k, at(WEDNESDAY), ANY_STOCK).unwrap_err().status, Status::NoFunds, "{v}.{k}");
+            }
+        }
+        assert_eq!(by_vendor, [(9, 20), (10, 20), (11, 20), (13, 46), (14, 46), (15, 46), (21, 52), (30, 9), (38, 11), (39, 7)].into());
     }
 
     /// Every sale with a required level: level 40 is never short of it, a level 1 is refused all but

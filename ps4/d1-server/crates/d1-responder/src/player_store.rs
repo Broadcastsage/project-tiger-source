@@ -1925,6 +1925,19 @@ impl Store {
         message
     }
 
+    /// The rank of every progression by its hash: the higher of the store's total and what `profile` holds (none is
+    /// rank 0). A progression without a profile index and without a total is left out: its rank is not known.
+    pub fn ranks(&self, profile: &[u8]) -> BTreeMap<u32, u32> {
+        if profile.len() < layout::OBJECT_BYTES {
+            return BTreeMap::new();
+        }
+        let held = progression::progressions(profile);
+        self.curves.0.iter().filter_map(|c| {
+            let native = c.runtime_index.map(|i| held.get(&i).map_or(0, |p| u64::from(p.0)));
+            Some((c.hash, c.level(native.max(self.chr().progress.get(&c.name).copied())?)))
+        }).collect()
+    }
+
     /// Note every vendor reset since the last look (epoch minutes `now`).
     pub fn roll_vendor_resets(&mut self, schedules: &VendorResets, now: i64) -> Vec<String> {
         let mut out = Vec::new();
@@ -11248,6 +11261,13 @@ mod tests {
         assert_eq!(PlayerStore::reputation(&s, "faction_fotc_vanguard"), Some((6600, rank)));
         assert!(profile_push_due(&mut s).unwrap(), "the folded object is pushed");
         s.chr_mut().profile_stale = false; // as reencode leaves it
+
+        // The ranks a vendor's sales ask for: 6,600 is three steps (1,500 + 2,000 + 2,500), nothing earned is rank 0.
+        let (vanguard_hash, crucible_hash) = (3_233_510_749, 1_357_277_120);
+        let ranks = s.ranks(s.chr().profile_object.as_ref().unwrap());
+        assert_eq!((ranks[&vanguard_hash], ranks[&crucible_hash]), (3, 0));
+        assert_eq!(s.ranks(&profile_object())[&vanguard_hash], 3, "the store's total, where the profile lacks it");
+        assert!(s.ranks(&[]).is_empty(), "no profile, no known rank");
 
         // Decoded: straight into the object, the push due.
         let w = s.add_reputation("faction_fotc_vanguard", 400);
