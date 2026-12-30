@@ -192,6 +192,9 @@ pub struct PlaylistDef {
     pub evidence: Evidence,
 }
 
+/// Our names for a kill whose side holds one, two or three zones: what it brings on top (Control's records alone have it).
+pub const ZONE_KILLS: [&str; 3] = ["kill_with_1_zone", "kill_with_2_zones", "kill_with_3_zones"];
+
 /// The numbers one of the game's own mode records has in the content (`mode-records.tsv`, `mode-options.tsv`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RecordRules {
@@ -212,7 +215,7 @@ pub struct RecordRules {
 impl RecordRules {
     /// What counts for the side as well. ⚠ OURS: the options do not say who gets what; a match to 10000 at 100 a kill is a
     /// hundred kills.
-    const FOR_THE_SIDE: [&'static str; 7] = ["player_kill", "zone_captured", "zone_neutralized", "zone_held", "zones_all", "spark_scored", "crest_collected"];
+    const FOR_THE_SIDE: [&'static str; 10] = ["player_kill", "zone_captured", "zone_neutralized", "zone_held", "zones_all", "spark_scored", "crest_collected", ZONE_KILLS[0], ZONE_KILLS[1], ZONE_KILLS[2]];
 
     /// Put the record's numbers in place of `m`'s own.
     fn apply(&self, m: &mut ModeDef) {

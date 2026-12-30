@@ -836,6 +836,17 @@ impl MatchDriver {
         };
         let fx = self.m.handle(MatchEvent::Kill { killer, victim, assists });
         self.apply(fx);
+        self.zone_kill(killer);
+    }
+
+    /// Control: a kill is worth more with each zone the killer's side holds.
+    fn zone_kill(&mut self, killer: Option<CharacterId>) {
+        let Some((id, team)) = killer.and_then(|k| Some((k, self.members.get(&k)?.team?))) else { return };
+        let held = self.zones.values().filter(|z| **z == Some(team)).count();
+        if let Some(name) = held.checked_sub(1).and_then(|n| crate::pvp::ZONE_KILLS.get(n)) {
+            let fx = self.m.handle(MatchEvent::Incident { name: (*name).into(), player: Some(id), team: None });
+            self.apply(fx);
+        }
     }
 
     /// Unpaired reports past the window: a kill nobody died for still scores the kill; a death
@@ -847,6 +858,7 @@ impl MatchDriver {
             if k.kind == Report::Kill {
                 let fx = self.m.handle(MatchEvent::Incident { name: "player_kill".into(), player: Some(k.killer), team: None });
                 self.apply(fx);
+                self.zone_kill(Some(k.killer));
             }
         }
         while let Some((victim, _)) = self.deaths.front().copied().filter(|d| now.saturating_sub(d.1) >= window) {
@@ -1326,6 +1338,41 @@ pub(crate) mod tests {
         assert_eq!(m.m.scoreboard.player_stat(id(1), pvp::fnv1("kills")), 1.0, "the suicide scores no kill");
         // A report from outside the instance is dropped.
         m.report(id(9), &[ANY_KILL, KILL], 15_500);
+    }
+
+    /// Control's records alone give a kill more for the zones its side holds: 50, 100 and 200 on top of the 100. Player and side both have it.
+    #[test]
+    fn a_kill_in_control_is_worth_more_with_zones_held() {
+        let play = |playlist: u32| {
+            let d = data();
+            let rewards = Arc::new(Mutex::new(RecordingRewards::default()));
+            let mut m = MatchDriver::new(MatchSetup { host: 7, map: map(&d), playlist, expected_players: Some(2), fireteams: vec![] }, shared(&rewards), 0).unwrap();
+            m.join(Member::new(identity(1, 11), Some(0), 11), 0);
+            m.join(Member::new(identity(2, 22), Some(1), 22), 0);
+            m.tick(10_000);
+            m
+        };
+        let worth = |m: &mut MatchDriver, killer: u64, victim: u64| {
+            let score = |m: &MatchDriver| (m.m.scoreboard.player_stat(id(killer), pvp::score_hash()), m.m.scoreboard.team_score(killer as i32 - 1));
+            let was = score(m);
+            m.kill(Some(id(killer)), id(victim));
+            let is = score(m);
+            assert_eq!(is.0 - was.0, is.1 - was.1, "the side has what the player has");
+            is.0 - was.0
+        };
+        let mut m = play(0xD94C_9686);
+        assert_eq!(worth(&mut m, 1, 2), 100.0, "no zone");
+        for (z, more) in [(0, 150.0), (1, 200.0), (2, 300.0)] {
+            m.zone(z, 3, Some(0), 11_000 + z as Millis);
+            assert_eq!(worth(&mut m, 1, 2), more, "{} zones", z + 1);
+            assert_eq!(worth(&mut m, 2, 1), 100.0, "the other side holds none");
+        }
+        m.zone(1, 3, None, 12_000);
+        assert_eq!(worth(&mut m, 1, 2), 200.0, "a zone nobody has is nobody's");
+        // Zone Control pays nothing for a kill, with zones or without.
+        let mut m = play(0x5DBE_3FC3);
+        m.zone(0, 3, Some(0), 10_100);
+        assert_eq!(worth(&mut m, 1, 2), 0.0);
     }
 
     /// Zones score for the side whose they are, by the numbers of the mode's record.
