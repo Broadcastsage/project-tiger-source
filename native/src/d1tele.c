@@ -25,7 +25,7 @@
 #include "d1.h"
 #include "d1rules.h"
 
-#define EB 0x400000ull
+#define EB D1_EBOOT
 
 static atomic_int g_tele_pending;
 static atomic_uint g_tele_metres_bits;

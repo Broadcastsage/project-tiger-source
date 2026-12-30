@@ -64,8 +64,11 @@
 #include "d1travel.h"
 #include "settings.h"
 #include "ui.h"
+#ifdef __APPLE__
+#include "mac_jit.h"
+#endif
 
-#define EB 0x400000ull
+#define EB D1_EBOOT
 
 // Build 56578 player 0, CUI manager, and look addresses/constants
 enum {
@@ -341,7 +344,7 @@ static int cui_window_has_live_screen(u64 head, u64 target) {
 
 static void cui_set_visible_eboot(u64 widget, int visible) {
     if (!widget || !g_cui_vis_ok) return;
-    ((PS4_SYSV_ABI void (*)(u64, u32))(EB + 0x98D150ull))(widget, visible ? 1u : 0u);
+    D1_GAMEV((PS4_SYSV_ABI void (*)(u64, u32))(EB + 0x98D150ull), widget, visible ? 1u : 0u);
 }
 
 int d1_cui_show(u64 widget, int on) {
@@ -1722,6 +1725,10 @@ static const u8* camera_settings(void) {
 }
 
 static void fov_jne(int nop) {
+#ifdef __APPLE__
+    __atomic_store_n(&g_jne_nopped, nop, __ATOMIC_RELAXED);  // read at the jump (d1m_jne_off)
+    return;
+#endif
     u8* at = (u8*)(EB + 0x8F0308);
     if (nop && !g_jne_nopped && !memcmp(at, k_jne, 2)) { d1_code_poke((u64)at, k_nops, 2); g_jne_nopped = 1; }
     if (!nop && g_jne_nopped) { d1_code_poke((u64)at, k_jne, 2); g_jne_nopped = 0; }
@@ -1848,6 +1855,9 @@ void d1_mouse_install(void) {
     g_kbm_gp_ok = kg && gpl;
     g_fov_ok = !memcmp((void*)(EB + 0x8F0308), k_jne, 2) && d1_detour(0x8E3290, s_cameras, 11, on_cameras) &&
                d1_detour(0x8F0300, s_fov, 8, on_fov);
+#ifdef __APPLE__
+    if (g_fov_ok) d1m_jne_off(EB + 0x8F0308, &g_jne_nopped);
+#endif
     if (!d1_interp_enabled()) {
         int rates = d1_detour(0x91C7DC, s_look, 7, on_look_rates);
         g_installed = c && rates;
