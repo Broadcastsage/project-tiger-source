@@ -29,6 +29,7 @@
 //!
 //! **Any other Rewards sale** (the Gunsmith's turn-in) gives its item into its bucket. ⚠ Which
 //! test weapon the turn-in consumes is open (the live push deleted one), so none is taken.
+//! **An allegiance** (the factions' badges) is a hidden sale with a price, sold in the vendor's conversation: see [`pledge`].
 //! **`sale = -1`** (the Shipwright's freebie): which item it gives is open; refused.
 
 use serde_json::json;
@@ -279,6 +280,33 @@ fn claimed_key(progression: u32) -> String {
     format!("investment.packages.{progression}")
 }
 
+/// Whether the sale is a faction's badge: its vendor's "Faction Allegiance" (the first one) or "Change Allegiance" sales.
+fn is_allegiance(vendor: u8, sale: u16) -> bool {
+    matches!(crate::tables::tables().category_title(vendor, sale), "Faction Allegiance" | "Change Allegiance")
+}
+
+/// Accept a faction's allegiance: its price for its badge. The client's offers (interactions of vendors 13, 14 and 15) hide
+/// these sales from the stock and sell them by a 904: 2,500 Glimmer for the first badge, another faction's badge to change.
+/// The badge is the allegiance: while it is held the client sets the flags its definition lists (2187 Dead Orbit, 2188
+/// Future War Cult, 2189 New Monarchy), which the factions' stock asks for.
+/// shortcut: a change is not limited in time. The offers also ask for flags 4810 to 4812, whose setter is not known.
+fn pledge(s: &mut Snapshot, vendor: u8, sale: u16, row: &crate::vendor::Sale) -> Result<String, Refusal> {
+    let first = crate::tables::tables().category_title(vendor, sale) == "Faction Allegiance";
+    if first {
+        // The offer's own condition: none of the three flags.
+        let held = sales().iter().filter(|(k, _)| is_allegiance(k.0, k.1)).map(|(_, r)| r.item).find(|i| s.quantity(*i) > 0);
+        if let Some(badge) = held {
+            return Err(Refusal::new(Status::NotAvailable, format!("vendor {vendor} sale {sale}: badge {badge} is already held")));
+        }
+    }
+    let mut after = s.clone();
+    let costs: Vec<(u16, u32)> = row.costs.iter().map(|c| (c.0, c.1)).collect();
+    super::talents::charge(&mut after, &costs)?;
+    after.give(row.item, 1, 1).map_err(|e| Refusal::new(Status::NoRoom, e))?;
+    *s = after;
+    Ok(format!("vendor {vendor} sale {sale}: allegiance, badge {} for {costs:?}", row.item))
+}
+
 pub fn interact(s: &mut Snapshot, vendor: i8, a: i16, b: i16, sale: i32, template: &[u8]) -> Result<String, Refusal> {
     let t = crate::tables::tables();
     let v = u8::try_from(vendor).ok().and_then(|v| t.vendors.get(&v))
@@ -314,6 +342,9 @@ pub fn interact(s: &mut Snapshot, vendor: i8, a: i16, b: i16, sale: i32, templat
         return Err(Refusal::new(Status::Invalid, format!("vendor {} interaction {a}/{b} with no sale: its table is open", v.index)));
     };
     let row = sales().get(&(v.index, sale)).ok_or_else(|| Refusal::new(Status::Invalid, format!("vendor {} has no sale {sale}", v.index)))?;
+    if is_allegiance(v.index, sale) {
+        return pledge(s, v.index, sale, row);
+    }
     if !row.costs.is_empty() {
         return Err(Refusal::new(Status::Invalid, format!("vendor {} sale {sale} has a price: a purchase is a 901", v.index)));
     }
@@ -572,6 +603,54 @@ mod tests {
         };
         assert_eq!(classes(0).into_iter().collect::<Vec<_>>(), [0, 3], "Titan and any-class only");
         assert!(classes(1).contains(&1), "a Hunter does get Hunter items");
+    }
+
+    /// `(vendor, first sale, badge)`, and the interaction that offers it: Dead Orbit, Future War Cult, New Monarchy.
+    const FACTIONS: [(u8, i32, u16, i16); 3] = [(13, 98, 4946, 6), (14, 99, 4947, 4), (15, 97, 4948, 6)];
+
+    #[test]
+    fn a_first_allegiance_costs_glimmer_and_gives_the_badge_once() {
+        for (vendor, sale, badge, a) in FACTIONS {
+            let mut s = snapshot();
+            let poor = s.clone();
+            assert_eq!(interact(&mut s, vendor as i8, a, 0, sale, &T).unwrap_err().status, Status::NoFunds);
+            assert_eq!(s, poor);
+            s.give(869, 3_000, 25_000).unwrap();
+            interact(&mut s, vendor as i8, a, 0, sale, &T).unwrap();
+            assert_eq!((s.quantity(869), s.quantity(badge)), (500, 1));
+            s.give(869, 3_000, 25_000).unwrap();
+            let before = s.clone();
+            for (other, sale, _, a) in FACTIONS {
+                assert_eq!(interact(&mut s, other as i8, a, 0, sale, &T).unwrap_err().status, Status::NotAvailable);
+                assert_eq!(s, before, "one allegiance at a time");
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_of_allegiance_takes_the_other_badge() {
+        let (mut s, mut changes) = (snapshot(), 0);
+        s.give(4946, 1, 1).unwrap();
+        // Dead Orbit to New Monarchy: the sale priced one 4946. The one priced a Future War Cult badge is refused.
+        for (sale, ok) in [(98, false), (99, true)] {
+            assert_eq!(interact(&mut s, 15, 4, 0, sale, &T).is_ok(), ok, "sale {sale}");
+            changes += u32::from(ok);
+            assert_eq!((s.quantity(4946), s.quantity(4948)), (1 - changes, changes));
+        }
+    }
+
+    #[test]
+    fn a_badge_with_no_room_is_refused_and_takes_nothing() {
+        let mut s = snapshot();
+        s.give(869, 3_000, 25_000).unwrap();
+        let (_, count, _) = crate::vendor::bucket(0x0f).unwrap();
+        for k in 0..count {
+            s.minted = vec![0xD100_0000_0000_0A00 + u64::from(k)];
+            s.give_instance(super::super::trials::PASSAGE, T.to_vec()).unwrap();
+        }
+        let before = s.clone();
+        assert_eq!(interact(&mut s, 15, 6, 0, 97, &T).unwrap_err().status, Status::NoRoom);
+        assert_eq!(s, before);
     }
 
     #[test]
