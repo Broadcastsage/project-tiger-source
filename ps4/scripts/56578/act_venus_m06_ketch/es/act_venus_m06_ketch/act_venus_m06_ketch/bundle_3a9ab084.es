@@ -41,6 +41,7 @@ squad sq_bridge03
 squad sq_bay_vandals
 squad sq_bay_captain
 static_array<object, 15> candy_dynamic_objects
+encounter_handle bundle_9ed3bc2b  # recorded sequences
 
 def arm_squad(sq):
     sq.set_objective(obj_fallen_dock_m06)
@@ -152,3 +153,12 @@ def make_area():
 @startup()
 script sc_area():
     make_area()
+
+# recorded sequences (tools/strike-gen/sequences.tsv)
+@startup()
+script seq_cue_1():
+    sleep_until(sq_bay01.was_reported_alive())
+    sleep_until(sq_bay01.alive_count() == 0)
+    sleep(1)
+    bundle_9ed3bc2b.venus_m06_music_cue1.cue_mask(31)
+# end of recorded sequences

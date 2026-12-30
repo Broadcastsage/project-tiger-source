@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Dialogue, sound and music rows changed in recordings of the original: the operation, the event it follows, the delay in seconds
 # (median) and how many recordings show it; an event row can name its bundle, as <bundle>:<row>; `left_out` says why nothing is written for a line (`-`: tools/strike-gen/sequences.mjs writes it).
+# A looping piece of music needs a stop that is sure to come. Where the recorded stop hangs on a squad, or differs between recordings, a second stop
+# line with 0 recordings follows: it is ours, at the end of that part of the mission. Whichever of the two comes first stops the piece.
 world	bundle	row	op	event	event_row	delay	recordings	left_out
 ?	13dfffbf	13dfffbf/5/65	start	order	bridge_phase03.om_relic_container	0.0	1	row not named by the export
 ?	13dfffbf	13dfffbf/5/65	stop	order	bridge_phase03.om_relic_container	0.3	1	row not named by the export
@@ -80,14 +82,15 @@ act_cosmo_m0_highway	3c2f5ed5	seq_fallen_scream_far	start	objective_done	cosmo_m
 act_cosmo_m0_highway	3c2f5ed5	seq_fallen_scream_mid	mask:1009737429	created	obj_placement_m0_m05._object	0.0	1	cued by an object appearing: no question on our host
 act_cosmo_m0_highway	3c2f5ed5	seq_fallen_scream_mid	start	after	seq_d_o1_10	10.4	1	nothing recorded within 3 s before it
 act_cosmo_m0_highway	3c2f5ed5	seq_m_ascent	start	lifetime6	lifetime	0.0	1	-
-act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:1	with_start	seq_m_cue1	0.0	1	its start is not written
-act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:15	placed	sq_fallen_bouncedown_c	0.0	1	nothing here starts the piece
-act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:3	objective_done	cosmo_m0_phase00_highway.obj_m0_phase00_m1._player_objective	0.0	1	nothing here starts the piece
-act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:31	fallen	sq_fallen_first_vandal	0.7	1	nothing here starts the piece
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:1	with_start	seq_m_cue1	0.0	1	-
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:15	placed	sq_fallen_bouncedown_c	0.0	1	-
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:3	objective_done	cosmo_m0_phase00_highway.obj_m0_phase00_m1._player_objective	0.0	1	-
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:31	fallen	sq_fallen_first_vandal	0.7	1	-
 act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:63	after	seq_d_o3_40	2.9	1	nothing here starts the piece
 act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	mask:7	report	o_breach_control	0.0	1	nothing here starts the piece
-act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	start	start	lifetime	0.4	1	loops, and no stop of it that is sure to come can be ordered
-act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	stop	placed	sq_fallen_garage_exit	0.0	1	nothing here starts the piece
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	start	start	lifetime	0.4	1	-
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	stop	placed	sq_fallen_garage_exit	0.0	1	-
+act_cosmo_m0_highway	3c2f5ed5	seq_m_cue1	stop	objective_done	cosmo_m0_phase01b_breach.obj_goto_graveyard._player_objective	0.0	0	-
 act_cosmo_m0_highway	3c2f5ed5	seq_m_cue2	mask:3	with_start	seq_m_cue2	0.0	1	its start is not written
 act_cosmo_m0_highway	3c2f5ed5	seq_m_cue2	mask:7	objective_done	cosmo_m0_phase03_hangar.obj_m0_m04a._player_objective	0.0	1	nothing here starts the piece
 act_cosmo_m0_highway	3c2f5ed5	seq_m_cue2	start	order	cosmo_m0_phase04_outro.pf_105_cto._cinematic	0.0	1	loops, and no stop of it that is sure to come can be ordered
@@ -275,16 +278,19 @@ act_mars_m01_valley	11b7a83e	seq_dialog_valley_monitor_complete	start	objective_
 act_mars_m01_valley	11b7a83e	seq_dialog_valley_outro	start	lifetime6	lifetime	0.0	1	-
 act_mars_m01_valley	11b7a83e	seq_dialog_valley_overlook	start	objective_up	phase_valley.sp_objective_monitor._player_objective	0.0	1	-
 act_mars_m01_valley	11b7a83e	seq_dialog_valley_overlook	stop	objective_done	phase_valley.sp_objective_monitor._player_objective	0.0	1	-
-act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	mask:1	with_start	seq_music_cabal_intro	0.0	1	its start is not written
-act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	mask:3	objective_done	phase_plains_intro.sp_objective_vent._player_objective	0.0	1	nothing here starts the piece
+act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	mask:1	with_start	seq_music_cabal_intro	0.0	1	-
+act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	mask:3	objective_done	phase_plains_intro.sp_objective_vent._player_objective	0.0	1	-
 act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	mask:7	report	o_door	0.0	1	nothing here starts the piece
-act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	start	start	lifetime	0.1	1	loops, and no stop of it that is sure to come can be ordered
-act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	stop	fallen	sq_sand_legionary_c	0.6	1	nothing here starts the piece
-act_mars_m01_valley	11b7a83e	seq_music_checkpoint	mask:1	with_start	seq_music_checkpoint	0.0	1	its start is not written
-act_mars_m01_valley	11b7a83e	seq_music_checkpoint	mask:3	objective_done	phase_checkpoint.sp_objective_goto._player_objective	0.0	1	nothing here starts the piece
-act_mars_m01_valley	11b7a83e	seq_music_checkpoint	mask:7	objective_done	phase_checkpoint.sp_objective_console._player_objective	1.9	1	nothing here starts the piece
-act_mars_m01_valley	11b7a83e	seq_music_checkpoint	start	order	phase_checkpoint.sp_objective_goto._player_trigger	1.2	1	an order our scripts give no one position for (nothing to ask)
-act_mars_m01_valley	11b7a83e	seq_music_checkpoint	stop	objective_done	phase_checkpoint_boss.sp_objective_loot._player_objective	0.0	1	nothing here starts the piece
+act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	start	start	lifetime	0.1	1	-
+act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	stop	fallen	sq_sand_legionary_c	0.6	1	-
+act_mars_m01_valley	11b7a83e	seq_music_cabal_intro	stop	objective_done	phase_plains_base.sp_objective_kill._player_objective	0.0	0	-
+# seq_music_checkpoint's start below is recorded 1.2 s after the order of that goto's trigger, and before the goto is done: its first part is 1, the
+# part of the goto's end is 3. Our scripts arm the trigger as they put the objective up, so it follows that (inferred).
+act_mars_m01_valley	11b7a83e	seq_music_checkpoint	mask:1	with_start	seq_music_checkpoint	0.0	1	-
+act_mars_m01_valley	11b7a83e	seq_music_checkpoint	mask:3	objective_done	phase_checkpoint.sp_objective_goto._player_objective	0.0	1	-
+act_mars_m01_valley	11b7a83e	seq_music_checkpoint	mask:7	objective_done	phase_checkpoint.sp_objective_console._player_objective	1.9	1	-
+act_mars_m01_valley	11b7a83e	seq_music_checkpoint	start	objective_up	phase_checkpoint.sp_objective_goto._player_objective	1.2	1	-
+act_mars_m01_valley	11b7a83e	seq_music_checkpoint	stop	objective_done	phase_checkpoint_boss.sp_objective_loot._player_objective	0.0	1	-
 act_mars_m01_valley	11b7a83e	seq_music_intro	start	start	lifetime	0.1	1	-
 act_mars_m01_valley	11b7a83e	seq_music_outro	start	lifetime6	lifetime	0.0	1	-
 act_mars_m01_valley	11b7a83e	seq_music_valley	mask:1	with_start	seq_music_valley	0.0	1	nothing recorded within 3 s before it
@@ -469,15 +475,17 @@ act_mars_m07_lowergarden	e44359c7	seq_dialog_valley_teleport	start	report	scp_sp
 act_mars_m07_lowergarden	e44359c7	seq_dialog_valley_teleport	stop	objective_done	phase_valley.sp_objective_gate._player_objective	0.0	1	nothing here starts the piece
 act_mars_m07_lowergarden	e44359c7	seq_music_catacombs	mask:1	with_start	seq_music_catacombs	0.0	1	its start is not written
 act_mars_m07_lowergarden	e44359c7	seq_music_catacombs	start	after	seq_dialog_catacombs_statues	0.0	1	loops, and no stop of it that is sure to come can be ordered
-act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:1	with_start	seq_music_garden	0.0	1	its start is not written
-act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:15	fallen	sq_landing_harpy_b	0.0	1	nothing here starts the piece
-act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:3	objective_up	phase_catacombs.sp_objective_goto._player_objective	0.0	1	nothing here starts the piece
-act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:7	objective_up	phase_uppergarden.sp_objective_pit._player_objective	0.0	1	nothing here starts the piece
-act_mars_m07_lowergarden	e44359c7	seq_music_garden	start	objective_done	phase_valley.sp_objective_goto._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
-act_mars_m07_lowergarden	e44359c7	seq_music_garden	stop	report	o_door_lowergarden	0.0	1	nothing here starts the piece
-act_mars_m07_lowergarden	e44359c7	seq_music_garden_ambience	mask:1	with_start	seq_music_garden_ambience	0.0	1	its start is not written
-act_mars_m07_lowergarden	e44359c7	seq_music_garden_ambience	start	report	o_door_lowergarden	0.0	1	a report our scripts do not wait for
-act_mars_m07_lowergarden	e44359c7	seq_music_garden_ambience	stop	objective_done	phase_lowergarden.sp_objective_heart_goto._player_objective	0.0	1	nothing here starts the piece
+# o_door_lowergarden, for seq_music_garden's stop and seq_music_garden_ambience's start below: recorded as a report of the door. Read as its opening
+# (inferred), which our script orders at the end of the upper garden's fight, where the recording also stops seq_dialog_uppergarden_kill.
+act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:1	with_start	seq_music_garden	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:15	fallen	sq_landing_harpy_b	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:3	objective_up	phase_catacombs.sp_objective_goto._player_objective	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden	mask:7	objective_up	phase_uppergarden.sp_objective_pit._player_objective	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden	start	objective_done	phase_valley.sp_objective_goto._player_objective	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden	stop	order	o_door_lowergarden	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden_ambience	mask:1	with_start	seq_music_garden_ambience	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden_ambience	start	order	o_door_lowergarden	0.0	1	-
+act_mars_m07_lowergarden	e44359c7	seq_music_garden_ambience	stop	objective_done	phase_lowergarden.sp_objective_heart_goto._player_objective	0.0	1	-
 act_mars_m07_lowergarden	e44359c7	seq_music_intro	start	start	lifetime	0.0	1	-
 act_mars_m07_lowergarden	e44359c7	seq_music_lowergarden	mask:1	with_start	seq_music_lowergarden	0.0	1	its start is not written
 act_mars_m07_lowergarden	e44359c7	seq_music_lowergarden	mask:16	objective_done	phase_lowergarden_darkness.sp_objective_kill._player_objective	0.0	1	plays for different reasons (a pool)
@@ -517,22 +525,24 @@ act_moon_m1_launchtubes	d66ce681	seq_d_o2_s08	stop	objective_done	phase_3_launch
 act_moon_m1_launchtubes	d66ce681	seq_d_o2_s09	start	report	o_gate_intro	0.0	1	a report our scripts do not wait for
 act_moon_m1_launchtubes	d66ce681	seq_d_o2_s093	start	report	o_gate_lock01	0.0	1	a report our scripts do not wait for
 act_moon_m1_launchtubes	d66ce681	seq_d_o2_s11	start	lifetime6	lifetime	3.3	1	-
-act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	mask:1	with_start	seq_music_accelerator	0.0	1	its start is not written
+act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	mask:1	with_start	seq_music_accelerator	0.0	1	-
 act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	mask:15	fallen	sq_drop_initial	13.1	1	nothing recorded within 3 s before it
-act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	mask:3	objective_done	phase_1_accelerator.pf_objective_button_a._player_objective	0.0	1	nothing here starts the piece
+act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	mask:3	objective_done	phase_1_accelerator.pf_objective_button_a._player_objective	0.0	1	-
 act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	mask:7	slice	slice 00000010	23.4	1	nothing recorded within 3 s before it
-act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	start	start	lifetime	0.4	1	loops, and no stop of it that is sure to come can be ordered
-act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	stop	fallen	sq_drop_d	2.1	1	nothing here starts the piece
+act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	start	start	lifetime	0.4	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	stop	fallen	sq_drop_d	2.1	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_accelerator	stop	objective_done	phase_1_accelerator.pf_gen_obj_defend._player_objective	0.0	0	-
 act_moon_m1_launchtubes	d66ce681	seq_music_ascent	start	objective_done	phase_launchtubes_complete.pf_objective_button_ghost._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
 act_moon_m1_launchtubes	d66ce681	seq_music_intro	start	start	lifetime	0.4	1	-
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:1	with_start	seq_music_launchtubes	0.0	1	its start is not written
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:1	with_start	seq_music_launchtubes	0.0	1	-
 act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:15	report	o_gate_lock01	0.0	1	nothing here starts the piece
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:3	objective_done	phase_3_launchtubes.pf_gen_obj_find_guardian._player_objective	1.7	1	nothing here starts the piece
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:31	fallen	sq_gate_thrall_c	0.4	1	nothing here starts the piece
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:63	fallen	sq_court_high_a_b	0.5	1	nothing here starts the piece
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:7	report	phase_3_launchtubes.pf_placement_button_false._object	1.2	1	nothing here starts the piece
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	start	objective_done	phase_goto_launchtubes.pf_objective_goto._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
-act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	stop	fallen	sq_court_high_a	0.1	1	nothing here starts the piece
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:3	objective_done	phase_3_launchtubes.pf_gen_obj_find_guardian._player_objective	1.7	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:31	fallen	sq_gate_thrall_c	0.4	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:63	fallen	sq_court_high_a_b	0.5	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	mask:7	report	phase_3_launchtubes.pf_placement_button_false._object	1.2	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	start	objective_done	phase_goto_launchtubes.pf_objective_goto._player_objective	0.0	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	stop	fallen	sq_court_high_a	0.1	1	-
+act_moon_m1_launchtubes	d66ce681	seq_music_launchtubes	stop	objective_done	phase_5_launchtubes.pf_objective_kill._player_objective	0.0	0	-
 act_moon_m3_lowercitadel	952f313e	phase_strength_b.seq_wave_announce1	start	after	seq_d_o2_s03	1.4	1	our scripts name it: left to them
 act_moon_m3_lowercitadel	e2388efa	seq_d_o1_s01	start	objective_up	phase_wisdom.pf_objective_goto._player_objective	1.0	1	-
 act_moon_m3_lowercitadel	e2388efa	seq_d_o1_s03	start	start	lifetime	0.0	1	-
@@ -754,12 +764,13 @@ act_venus_m01_engineering	529d4bdc	venus_m01_music_cue1	mask:7	report	pf_vex_blo
 act_venus_m01_engineering	529d4bdc	venus_m01_music_cue1	start	placed	dropship_outpost._dropship_squad__pilot	0.3	1	our scripts name it: left to them
 act_venus_m01_engineering	529d4bdc	venus_m01_music_cue1	stop	after	md_vn01_020_100	0.0	1	our scripts name it: left to them
 act_venus_m02_southern_tides	726e51de	seq_ambient_music	start	after	seq_vn02_010_s040	8.8	1	nothing recorded within 3 s before it
-act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	mask:1	with_start	seq_act_venus_m2_cue1_music	0.0	1	its start is not written
+act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	mask:1	with_start	seq_act_venus_m2_cue1_music	0.0	1	-
 act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	mask:15	after	seq_vn02_020_s065	2.1	1	nothing here starts the piece
 act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	mask:3	placed	sq_vexcloud_dome1__pilot	1.0	1	nothing here starts the piece
 act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	mask:7	after	seq_vn02_020_s060	0.8	1	nothing here starts the piece
-act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	start	fallen	sq_fallen06	2.0	1	loops, and no stop of it that is sure to come can be ordered
-act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	stop	fallen	sq_wave3_v5	2.2	1	nothing here starts the piece
+act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	start	fallen	sq_fallen06	2.0	1	-
+act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	stop	fallen	sq_wave3_v5	2.2	1	-
+act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_cue1_music	stop	objective_done	phase02.pf_po_defend._player_objective	0.0	0	-
 act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_intro_music	start	start	lifetime	0.0	1	-
 act_venus_m02_southern_tides	7e8804eb	seq_act_venus_m2_outro_music	start	report	phase02.o_m02_terminal_cage	0.7	1	loops, and no stop of it that is sure to come can be ordered
 act_venus_m02_southern_tides	7e8804eb	seq_vn02_010_s010	start	objective_up	phase00.ch2m2_enter_bubble._player_objective	0.8	1	-
@@ -839,14 +850,17 @@ act_venus_m06_ketch	9ed3bc2b	md_vn06_020_20	stop	order	phase_ketch_kill_captain.
 act_venus_m06_ketch	9ed3bc2b	md_vn06_020_40	start	after	md_vn06_020_20	0.0	2	-
 act_venus_m06_ketch	9ed3bc2b	md_vn06_020_60	start	after	venus_m06_music_cue2	0.0	2	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_intro_music	start	start	lifetime	0.0	2	-
-act_venus_m06_ketch	9ed3bc2b	venus_m06_music_ascent	start	after	venus_m06_music_cue2	0.0	2	loops, and no stop of it that is sure to come can be ordered
-act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:1	with_start	venus_m06_music_cue1	0.0	2	its start is not written
+# venus_m06_music_ascent below is recorded at the end of venus_m06_music_cue2 (0.0 s), and that end at the results (0.0 s): cued by the results.
+act_venus_m06_ketch	9ed3bc2b	venus_m06_music_ascent	start	lifetime6	lifetime	0.0	2	-
+# venus_m06_music_cue1 below: what stops it is not the same in the two recordings. Our stop is where both start the next piece, venus_m06_music_cue2.
+act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:1	with_start	venus_m06_music_cue1	0.0	2	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:15	fallen	sq_bridge_sniper02	0.5	2	plays for different reasons (a pool)
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:3	slice	slice 00000030	13.1	2	nothing recorded within 3 s before it
-act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:31	fallen	sq_bay01	1.0	2	nothing here starts the piece
+act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:31	fallen	sq_bay01	1.0	2	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	mask:7	order	phase_ketch_infiltrate.o_door	15.9	2	nothing recorded within 3 s before it
-act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	start	objective_up	phase_ketch_infiltrate.pf_goto_dock._player_objective	0.0	2	loops, and no stop of it that is sure to come can be ordered
+act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	start	objective_up	phase_ketch_infiltrate.pf_goto_dock._player_objective	0.0	2	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	stop	report	phase_ketch_infiltrate.o_door	0.0	2	plays for different reasons (a pool)
+act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue1	stop	objective_done	phase_ketch_infiltrate.pf_infiltrate_ketch._player_objective	0.0	0	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue2	mask:15	objective_done	phase_ketch_kill_captain.pf_kill_captain._player_objective	0.0	2	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue2	mask:3	with_start	venus_m06_music_cue2	0.0	2	-
 act_venus_m06_ketch	9ed3bc2b	venus_m06_music_cue2	mask:7	objective_done	phase_ketch_goto_throne.pf_goto_throne._player_objective	0.0	2	-
@@ -1339,12 +1353,14 @@ mission_pact	0f0a7e94	rocketyard_enter_dialog	start	fallen	61b048de:sq_fallen_se
 mission_pact	0f0a7e94	rocketyard_exit_dialog	start	fallen	61b048de:sq_fallen_servitor	1.7	1	-
 mission_pact	0f0a7e94	rocketyard_exit_dialog	stop	objective_done	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
 mission_pact	0f0a7e94	seq_captain_roar	start	slice	slice 00000078	0.1	1	cued by entering an area: our host has no question for a slice
-mission_pact	0f0a7e94	seq_m_cue1	mask:3	with_start	seq_m_cue1	0.0	1	its start is not written
-mission_pact	0f0a7e94	seq_m_cue1	start	start	lifetime	0.0	1	loops, and no stop of it that is sure to come can be ordered
-mission_pact	0f0a7e94	seq_m_cue1	stop	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	nothing here starts the piece
-mission_pact	0f0a7e94	seq_m_cue2	mask:3	with_start	seq_m_cue2	0.0	1	its start is not written
-mission_pact	0f0a7e94	seq_m_cue2	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	loops, and no stop of it that is sure to come can be ordered
-mission_pact	0f0a7e94	seq_m_cue2	stop	fallen	61b048de:sq_fallen_servitor	1.7	1	nothing here starts the piece
+mission_pact	0f0a7e94	seq_m_cue1	mask:3	with_start	seq_m_cue1	0.0	1	-
+mission_pact	0f0a7e94	seq_m_cue1	start	start	lifetime	0.0	1	-
+mission_pact	0f0a7e94	seq_m_cue1	stop	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
+mission_pact	0f0a7e94	seq_m_cue1	stop	objective_done	phase_hive_shore.obj_m7_o1b._player_objective	0.0	0	-
+mission_pact	0f0a7e94	seq_m_cue2	mask:3	with_start	seq_m_cue2	0.0	1	-
+mission_pact	0f0a7e94	seq_m_cue2	start	fallen	99f4fbfa:sq_fallen_servitor	0.7	1	-
+mission_pact	0f0a7e94	seq_m_cue2	stop	fallen	61b048de:sq_fallen_servitor	1.7	1	-
+mission_pact	0f0a7e94	seq_m_cue2	stop	objective_done	phase_refinery.obj_m7_o2b._player_objective	0.0	0	-
 mission_pact	0f0a7e94	seq_m_cue3	mask:1	with_start	seq_m_cue3	0.0	1	-
 mission_pact	0f0a7e94	seq_m_cue3	mask:3	objective_up	phase_command_boss.kill_generic_objective._player_objective	0.0	1	-
 mission_pact	0f0a7e94	seq_m_cue3	mask:7	placed	66c01eb9:sq_adds_kings_left02	0.0	1	-
@@ -1389,9 +1405,10 @@ mission_pursuit	77151182	music_cue1	mask:1	with_start	music_cue1	0.0	1	-
 mission_pursuit	77151182	music_cue1	mask:3	objective_done	phase_baby_dock_main.kill_tank_generic_objective._player_objective	0.0	1	-
 mission_pursuit	77151182	music_cue1	start	start	lifetime	0.0	1	-
 mission_pursuit	77151182	music_cue1	stop	objective_done	phase_baby_dock_main.kill_tank_generic_objective._player_objective	0.0	1	-
-mission_pursuit	77151182	music_cue2	mask:1	with_start	music_cue2	0.0	1	its start is not written
-mission_pursuit	77151182	music_cue2	start	objective_done	phase_baby_dock_main.kill_tank_generic_objective._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
-mission_pursuit	77151182	music_cue2	stop	report	phase_dock_main.fallen_door_object	0.0	1	nothing here starts the piece
+# music_cue2's stop below is recorded as a report of the dock's door. Read as its opening (inferred), which our script orders.
+mission_pursuit	77151182	music_cue2	mask:1	with_start	music_cue2	0.0	1	-
+mission_pursuit	77151182	music_cue2	start	objective_done	phase_baby_dock_main.kill_tank_generic_objective._player_objective	0.0	1	-
+mission_pursuit	77151182	music_cue2	stop	order	phase_dock_main.fallen_door_object	0.0	1	-
 mission_pursuit	77151182	music_cue3	mask:1	with_start	music_cue3	0.0	1	its start is not written
 mission_pursuit	77151182	music_cue3	mask:3	report	laserweb_pusher_2_object	0.3	1	nothing here starts the piece
 mission_pursuit	77151182	music_cue3	mask:7	fallen	mesa_captain_spear_squad	0.8	1	nothing here starts the piece
@@ -2054,10 +2071,11 @@ quest_bonzo_dlc01	da7309d3	seq_bonzo_dialog_init	start	objective_up	goto_bonzo_p
 quest_bonzo_dlc01	da7309d3	seq_bonzo_dialog_kill_knight	start	objective_done	kill_bonzo_phase01.po_fight	0.0	1	-
 quest_bonzo_dlc01	da7309d3	seq_bonzo_dialog_trans_blast_refinery	start	objective_up	goto_bonzo_phase00.pf_goto_grotto._player_objective	0.0	1	-
 quest_bonzo_dlc01	da7309d3	seq_bonzo_dialog_trans_refinery_grotto	start	objective_up	goto_bonzo_phase00.pf_goto_grotto._player_objective	0.0	1	-
-quest_bonzo_dlc01	da7309d3	seq_music_bonzo	mask:1	with_start	seq_music_bonzo	0.0	1	its start is not written
-quest_bonzo_dlc01	da7309d3	seq_music_bonzo	mask:3	objective_done	kill_bonzo_phase01.po_fight	2.3	1	nothing here starts the piece
-quest_bonzo_dlc01	da7309d3	seq_music_bonzo	start	objective_up	goto_bonzo_phase00.pf_goto_grotto._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
-quest_bonzo_dlc01	da7309d3	seq_music_bonzo	stop	fallen	sq_lake_thrall	0.9	1	nothing here starts the piece
+quest_bonzo_dlc01	da7309d3	seq_music_bonzo	mask:1	with_start	seq_music_bonzo	0.0	1	-
+quest_bonzo_dlc01	da7309d3	seq_music_bonzo	mask:3	objective_done	kill_bonzo_phase01.po_fight	2.3	1	-
+quest_bonzo_dlc01	da7309d3	seq_music_bonzo	start	objective_up	goto_bonzo_phase00.pf_goto_grotto._player_objective	0.0	1	-
+quest_bonzo_dlc01	da7309d3	seq_music_bonzo	stop	fallen	sq_lake_thrall	0.9	1	can fall in the middle of our fight, and the piece goes on past its end
+quest_bonzo_dlc01	da7309d3	seq_music_bonzo	stop	lifetime6	lifetime	0.0	0	-
 quest_bonzo_dlc01	da7309d3	seq_music_intro	start	objective_up	goto_bonzo_phase00.pf_goto_grotto._player_objective	0.0	1	-
 quest_bonzo_dlc01	da7309d3	seq_music_outro	start	objective_done	kill_bonzo_phase01.po_fight	5.0	1	loops, and no stop of it that is sure to come can be ordered
 quest_catalyst	ab4edcdd	dialog_20_10_sequence	start	start	lifetime	2.9	1	-
@@ -2089,11 +2107,12 @@ quest_infidel	a1506a45	highway_enter_dialog	start	objective_up	phase_breach.clif
 quest_infidel	a1506a45	highway_enter_dialog	stop	fallen	enc_fa_drop_c._squad[2]	0.8	1	ends by itself
 quest_infidel	a1506a45	landing_dialog	start	start	lifetime	0.0	1	-
 quest_infidel	a1506a45	mission_done_dialog	start	fallen	bd3354e6:enc_fa_drop_c._squad[2]	2.4	1	-
-quest_infidel	a1506a45	music_cue1	mask:1	with_start	music_cue1	0.0	1	its start is not written
-quest_infidel	a1506a45	music_cue1	mask:3	objective_up	phase_highway.cliff_trigger_volume_objective._player_objective	0.0	1	nothing here starts the piece
-quest_infidel	a1506a45	music_cue1	mask:7	objective_done	phase_highway.final_wave._player_objective	0.0	1	nothing here starts the piece
-quest_infidel	a1506a45	music_cue1	start	start	lifetime	0.0	1	loops, and no stop of it that is sure to come can be ordered
-quest_infidel	a1506a45	music_cue1	stop	fallen	enc_fa_drop_c._squad[2]	0.8	1	nothing here starts the piece
+quest_infidel	a1506a45	music_cue1	mask:1	with_start	music_cue1	0.0	1	-
+quest_infidel	a1506a45	music_cue1	mask:3	objective_up	phase_highway.cliff_trigger_volume_objective._player_objective	0.0	1	-
+quest_infidel	a1506a45	music_cue1	mask:7	objective_done	phase_highway.final_wave._player_objective	0.0	1	-
+quest_infidel	a1506a45	music_cue1	start	start	lifetime	0.0	1	-
+quest_infidel	a1506a45	music_cue1	stop	fallen	bd3354e6:enc_fa_drop_c._squad[2]	0.8	1	-
+quest_infidel	a1506a45	music_cue1	stop	lifetime6	lifetime	0.0	0	-
 quest_infidel	a1506a45	music_intro	start	start	lifetime	0.0	1	-
 quest_infidel	a1506a45	music_outro	start	fallen	enc_fa_drop_c._squad[2]	2.4	1	loops, and no stop of it that is sure to come can be ordered
 quest_infidel	a1506a45	traps_dialog	start	objective_up	phase_breach.cliff_trigger_volume_objective._player_objective	0.0	1	-
@@ -2134,10 +2153,11 @@ quest_peekaboo	2f95385a	dialog_20_20_sequence	start	order	music	0.0	1	the event'
 quest_peekaboo	2f95385a	dialog_30_10_sequence	start	objective_done	kill_wizards_objective._player_objective	1.5	1	-
 quest_radium	1a6154a3	seq_light_event_sound	start	report	o_core_lights	0.0	1	loops, and no stop of it that is sure to come can be ordered
 quest_radium	1a6154a3	seq_music_outro	start	lifetime6	lifetime	0.0	1	-
-quest_radium	1a6154a3	seq_music_rasputin	mask:1	with_start	seq_music_rasputin	0.0	1	its start is not written
+quest_radium	1a6154a3	seq_music_rasputin	mask:1	with_start	seq_music_rasputin	0.0	1	-
 quest_radium	1a6154a3	seq_music_rasputin	mask:9	report	o_core_lights	0.9	1	nothing here starts the piece
-quest_radium	1a6154a3	seq_music_rasputin	start	objective_up	phase_radium_intro.sp_objective_goto_terminal._player_objective	0.0	1	loops, and no stop of it that is sure to come can be ordered
-quest_radium	1a6154a3	seq_music_rasputin	stop	placed	sq_minions_c10	0.2	1	nothing here starts the piece
+quest_radium	1a6154a3	seq_music_rasputin	start	objective_up	phase_radium_intro.sp_objective_goto_terminal._player_objective	0.0	1	-
+quest_radium	1a6154a3	seq_music_rasputin	stop	placed	sq_minions_c10	0.2	1	-
+quest_radium	1a6154a3	seq_music_rasputin	stop	objective_done	phase_radium_boss.sp_objective_kill._player_objective	0.0	0	-
 quest_radium	c2348fd9	seq_hive_announce	start	placed	sq_minions_a1	0.0	1	loops, and no stop of it that is sure to come can be ordered
 quest_safari	278551ae	taken_invasion_party[0].taken_invasion_spawn[1]._sequence	start	placed	vex_dropship_cliff_support._dropship_squad__pilot	0.0	1	loops, and no stop of it that is sure to come can be ordered
 quest_safari	278551ae	taken_invasion_party[0].taken_invasion_spawn[1]._sequence	stop	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	2.1	1	nothing here starts the piece
@@ -2163,12 +2183,12 @@ quest_safari	38ad3280	headlands_exit_dialog	start	start		0.0	1	-
 quest_safari	38ad3280	headlands_exit_dialog	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
 quest_safari	38ad3280	landing_dialog	start	start		0.0	1	-
 quest_safari	38ad3280	mission_done_dialog	start	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	-
-quest_safari	38ad3280	music_cue1	mask:1	with_start	music_cue1	0.0	1	its start is not written
-quest_safari	38ad3280	music_cue1	mask:3	objective_up	phase_raid_bridge.vault_trigger_volume_objective._player_objective	0.0	1	nothing here starts the piece
-quest_safari	38ad3280	music_cue1	mask:7	fallen	enc_intro_wave._squad[2]	1.2	1	nothing here starts the piece
-quest_safari	38ad3280	music_cue1	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
-quest_safari	38ad3280	music_cue1	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	0.0	1	nothing here starts the piece
-quest_safari	38ad3280	music_intro	start	after	taken_invasion_party[0].taken_invasion_spawn[2]._sequence	0.1	1	follows a piece nothing here plays
+quest_safari	38ad3280	music_cue1	mask:1	with_start	music_cue1	0.0	1	-
+quest_safari	38ad3280	music_cue1	mask:3	objective_up	phase_raid_bridge.vault_trigger_volume_objective._player_objective	0.0	1	-
+quest_safari	38ad3280	music_cue1	mask:7	fallen	f300fb1f:enc_intro_wave._squad[2]	1.2	1	-
+quest_safari	38ad3280	music_cue1	start	start		0.0	1	-
+quest_safari	38ad3280	music_cue1	stop	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	0.0	1	-
+quest_safari	38ad3280	music_intro	start	start		0.0	1	-
 quest_safari	38ad3280	music_outro	start	objective_done	phase_raid_bridge_boss.kill_all_generic_objective._player_objective	1.6	1	loops, and no stop of it that is sure to come can be ordered
 quest_safari	38ad3280	oracle_1_dialog	start	fallen	enc_intro_wave._squad[1]	0.0	1	a squad our scripts do not place
 quest_safari	38ad3280	oracle_2_dialog	start	objcount	phase_raid_bridge.kill_captain_generic_objective._player_objective	0.0	1	cued by an objective's count: which count is not recorded

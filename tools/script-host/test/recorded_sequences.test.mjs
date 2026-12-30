@@ -64,6 +64,13 @@ describe("recorded sequences in the scripts", () => {
     assert.deepEqual(bad, []);
   });
 
+  it("a line no recording has is a stop of ours, for a piece whose recorded stop is in the list too", () => {
+    const ours = list.filter((l) => l.recordings === "0");
+    assert.ok(ours.length > 3, `${ours.length} stops of ours`);
+    assert.deepEqual(ours.filter((l) => l.op !== "stop" || !list.some((r) => r.world === l.world && r.bundle === l.bundle && r.row === l.row && r.op === "stop" && r.recordings !== "0"))
+      .map((l) => `${l.world} ${l.row} ${l.op}`), []);
+  });
+
   it("no line is played twice: no script names a cued row outside its cue", () => {
     const bad = [];
     for (const world of cues.keys()) {
@@ -324,6 +331,34 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
       }
     });
   }
+
+  for (const [name, phaseIndex, row, next] of [
+    ["act_venus_m06_ketch", 1, "venus_m06_music_cue1", "venus_m06_music_cue2"],
+    ["act_cosmo_m0_highway", 0, "seq_m_cue1"],
+  ]) {
+    it(`replay: looping music is stopped at the end of its part of the mission, whatever its squads do (${name})`, async () => {
+      // no squad is ever reported here, so a stop that waits for one never comes
+      const { seen, plays } = await replay(name, { seconds: 300, phaseIndex, kinds: ["trigger", "ready"] });
+      const stops = seen.filter((s) => s[0] === row && s[1] === "stop").map((s) => s[3]);
+      assert.equal(plays(row).length, 1, "started once");
+      assert.equal(stops.length, 1, "stopped once");
+      assert.ok(stops[0] > plays(row)[0][3]);
+      if (next) assert.ok(Math.abs(plays(next)[0]?.[3] - stops[0]) < 0.2, `stopped at ${stops[0]}, the next piece at ${plays(next)[0]?.[3]}`);
+    });
+  }
+
+  it("replay: The Black Garden's music gives way to its ambience as the door to the lower garden opens", async () => {
+    const { seen, plays } = await replay("act_mars_m07_lowergarden", { seconds: 400, phaseIndex: 3 });
+    // this start is past the valley, where the music begins: only the ambience is heard
+    assert.equal(plays("seq_music_garden_ambience").length, 1);
+    assert.equal(seen.filter((s) => s[0] === "seq_music_garden_ambience" && s[1] === "stop").length, 1, "stopped at the heart");
+  });
+
+  it("replay: Scourge of Winter's last music plays over the results", async () => {
+    const { plays, completeAt } = await replay("act_venus_m06_ketch", { seconds: 60, phaseIndex: 4 });
+    assert.equal(plays("venus_m06_music_ascent").length, 1);
+    assert.ok(completeAt > 0 && plays("venus_m06_music_ascent")[0][3] >= completeAt - 0.1, `at ${plays("venus_m06_music_ascent")[0][3]}, complete at ${completeAt}`);
+  });
 
   it("replay: a line is not held back by another step's delay", async () => {
     const { plays } = await replay("act_cosmo_m6_rasputin", { seconds: 60 });

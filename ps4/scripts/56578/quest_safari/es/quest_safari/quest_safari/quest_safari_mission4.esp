@@ -35,4 +35,9 @@ script seq_cue_1():
     quest_safari.raid_bridge_enter_dialog.cue_stop()
     quest_safari.warp_ruins_enter_dialog.cue_stop()
     quest_safari.warp_ruins_exit_dialog.cue_stop()
+
+@startup()
+script seq_cue_2():
+    sleep_until(kill_all_generic_objective.seq_is_done())
+    quest_safari.music_cue1.cue_stop()
 # end of recorded sequences
