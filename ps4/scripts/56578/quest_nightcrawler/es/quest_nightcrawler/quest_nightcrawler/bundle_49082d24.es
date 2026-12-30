@@ -347,7 +347,8 @@ script sc_deck():
     sleep_until(sp_drop_a.dead())
     sp_drop_b.place_all()
     sleep_until(sp_drop_b.dead())
-    sleep_until(pm_skiff.test_any_inside())
+    # or somebody has been there already: who ran through before this wait is not asked to come back (ours)
+    sleep_until(pm_skiff.was_entered() or pm_skiff.test_any_inside())
     sc_fly_sq_skiff_a.wake()
     sleep_until(squads_dead([sq_skiff_a], []))
     deck_done = true

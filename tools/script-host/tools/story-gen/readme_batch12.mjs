@@ -134,7 +134,7 @@ const RANGER = {
   regionNote: "Regions: every phase is in the one region the world has (both slice sets).",
   replay: "`phase_longshot_cinematic` begins at 453 s, `phase_longshot_kill` 473, `phase_longshot_end` 616, `activity_complete` at about 619 s with 30 assist releases in that replay (the placeholder assist's own output; the first phase begins at 0 s)",
   members: 74,
-  openValues: "- 3 s: the pause before the end. Open value, ours.\n- The order of the squad groups, which trigger or monitor each waits for, that the interaction follows the push and that the objective waits on it are ours.\n",
+  openValues: "- 3 s: the pause before the end. Open value, ours.\n- The order of the squad groups, which trigger or monitor each waits for, that the interaction follows the push and that the objective waits on it are ours.\n- That the groups of the final also take a visit from before the wait began (`was_entered()`), so a party that ran ahead is not asked to come back: ours.\n",
   openList: "Open: everything about the order and the slices (the way to confirm it is a lab run); what the disable triggers do; what completes the Tevis interaction in the real mission; the conditions of every trigger and monitor.",
   notWritten: [
     "The dialogue bundle and the music, the objectives' own incoming and completion lines beyond waiting on them, the two action points and the nav point.",

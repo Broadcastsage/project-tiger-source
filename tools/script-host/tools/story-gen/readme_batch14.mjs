@@ -181,7 +181,7 @@ ${JOIN(2487, "Hunter")}`,
   regionNote: "Regions: the world has 28 slice sets; the phases use two of them.",
   replay: "`phase_northerntides_goto` begins at 21 s, `phase_northerntides_track` 44, `phase_northerntides_kill` 66, `phase_northerntides_gate` 196, `activity_complete` at about 222 s with 10 assist releases in that replay (the placeholder assist's own output; the first phase begins at 0 s)",
   members: 38,
-  openValues: "- 3 s: the pause before the end. Open value, ours.\n- The order of the squad groups, which monitor the last ambush squad waits for, that the Ghost is used and that the objective waits on it are ours.\n",
+  openValues: "- 3 s: the pause before the end. Open value, ours.\n- The order of the squad groups, which monitor the last ambush squad waits for, that the Ghost is used and that the objective waits on it are ours.\n- That the last ambush squad also takes a visit from before the wait began (`was_entered()`), so a party that ran ahead is not asked to come back: ours.\n",
   openList: "Open: everything about the order and the slices (the way to confirm it is a lab run); what the track and goto triggers do; what completes the gate in the real mission; the conditions of every trigger and monitor.",
   notWritten: [
     "The dialogue bundle and the second bundle's sequences and triggers, the music, the objectives' own incoming and completion lines beyond waiting on them, the nav points.",

@@ -173,7 +173,8 @@ script sc_deck():
 ${st(e, [["dreg_squads", "sq_left", "sq_right"], ["sq_hi_left", "sq_hi_right", "sq_hi_mid"], ["sq_mid"]])}
 ${step("sp_drop_a")}
 ${step("sp_drop_b")}
-    sleep_until(pm_skiff.test_any_inside())
+    # or somebody has been there already: who ran through before this wait is not asked to come back (ours)
+    sleep_until(pm_skiff.was_entered() or pm_skiff.test_any_inside())
 ${st(e, [["sq_skiff_a"]])}
     deck_done = true
 
