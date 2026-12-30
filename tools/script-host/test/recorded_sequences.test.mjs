@@ -242,6 +242,31 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
     }
   });
 
+  // the client holds each back until a player is in its place, and that place is on the way to where the objective ends
+  for (const [world, phaseIndex, names] of [
+    ["mission_elevator", 0, ["cdm_ele_010_020_dialogue_sequence"]],
+    ["mission_elevator", 2, ["010_132", "010_134", "020_010", "020_015"].map((n) => `cdm_ele_${n}_dialogue_sequence`)],
+    ["act_moon_m4_uppercitadel", 1, ["seq_d_hellmouth_travel_s01"]],
+    ["act_moon_m4_uppercitadel", 2, ["seq_d_hellmouth_to_upperc_s01"]],
+    ["act_mars_m05_warbase", 2, ["seq_d_o1_s06", "seq_d_o1_s07"]],
+    ["act_cosmo_m6_rasputin", 0, ["seq_dialog_delta_sea_transition"]],
+  ]) {
+    it(`replay: ${world}, ${names.join(", ")} started on the way, not at its end`, async () => {
+      // nobody arrives and nothing is used here, so the objective stays up
+      const { plays } = await replay(world, { seconds: 20, phaseIndex, kinds: ["ready"] });
+      for (const name of names) assert.equal(plays(name).length, 1, name);
+    });
+  }
+
+  it("replay: Sword of Crota's line at the henge is said as its fight begins, before the line of its second half", async () => {
+    const { plays, seen } = await replay("act_moon_m4_uppercitadel", { seconds: 120, phaseIndex: 1 });
+    const [first, second] = ["seq_d_hellmouth_henge_s01", "seq_d_hellmouth_henge_s02"].map((n) => plays(n));
+    assert.deepEqual([first.length, second.length], [1, 1]);
+    assert.ok(first[0][3] < second[0][3], `${first[0][3]} s, then ${second[0][3]} s`);
+    const stop = seen.find((s) => s[0] === "seq_d_hellmouth_henge_s01" && s[1] === "stop")?.[3];
+    assert.ok(stop > first[0][3] + 2.9, `stopped at ${stop} s, after its 2.9 s`);
+  });
+
   it("replay: a line follows an objective whose row names no phase, and one the mission ends with done()", async () => {
     for (const [name, phaseIndex, row] of [
       ["mission_paradox", 5, "dialog_110_sequence"],
