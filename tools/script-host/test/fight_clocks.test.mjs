@@ -32,6 +32,7 @@ export function capped(text) {
 
 // [file suffix, the condition's start, why the clock is right]
 const NAMED = [
+  ["strike_turtle_dlc03/enc_turtle_uppercitadel_dlc03.es", "squads_spent(", "opens the gate the party is shut in by after ten minutes; what still stands may be left behind"],
   ["moon_portal_2/enc_wormway_portal2.es", "sq.alive_count() == 0", "sends the next floor squad forward; only Phogoth's death ends the fight"],
   // pacing: the cap only brings the next wave or the next part of the fight early; it ends nothing
   ["enc_lowergarden_portal3.es", "group_dead(squads)", "brings the next wave; the sequence ends on a wait for every wave"],

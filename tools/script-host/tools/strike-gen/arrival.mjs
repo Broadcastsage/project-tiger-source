@@ -256,7 +256,7 @@ export const FIGHTS = [
   ["strike_reliquary", 2, "enc_mind_a_reliquary", "sq_mind_a_fodder", "enc_hive_shore_reliquary.warsat_cleared()"],
   ["strike_starfish", 2, "enc_blast_starfish", "sq_fallen_left01", "obj_s1_phase01_m1.reached() or enc_refinery_starfish.trash_cleared()", "pt_wake_playfight01.is_triggered() or enc_refinery_starfish.trash_cleared()", "enc_refinery_starfish.trash_cleared()", "enc_refinery_starfish.playfight_cleared()"],
   ["strike_turtle_dlc03", 1, "enc_turtle_lowercitadel_dlc03", "sq_hall_wizard", "enc_turtle_uppercitadel_dlc03.console_used() or pt_objective_door.is_triggered()"],
-  ["strike_turtle_dlc03", 2, "enc_turtle_lowercitadel_dlc03", "sq_hall_wizard", "enc_turtle_uppercitadel_dlc03.hall_cleared()", "enc_turtle_uppercitadel_dlc03.round1_cleared()", "enc_turtle_uppercitadel_dlc03.round2_cleared()", "enc_turtle_uppercitadel_dlc03.round3_cleared()"],
+  ["strike_turtle_dlc03", 2, "enc_turtle_lowercitadel_dlc03", "sq_hall_wizard", "enc_turtle_uppercitadel_dlc03.round1_cleared()", "enc_turtle_uppercitadel_dlc03.round2_cleared()", "enc_turtle_uppercitadel_dlc03.round3_cleared()", "enc_turtle_uppercitadel_dlc03.boss_cleared()"],
   ["strike_vampire", 1, "bundle_b4046ff3", "sq_captain", "bundle_d733da5c.bowl_cleared()"],
   ["strike_vampire", 2, "bundle_9f24395b", "sq_eye_capt_bouncer", "bundle_b4046ff3.guard_cleared()", "bundle_b4046ff3.ships_cleared()", "bundle_b4046ff3.boss_cleared()"],
   ["venus_portal_2", 2, "enc_technogod_portal2", "sq_fallen_init", "pt_dock_obj.is_triggered() or enc_thieves_den_portal2.den_cleared()"],
