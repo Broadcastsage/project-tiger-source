@@ -564,25 +564,29 @@ LIMITS_SRC = ('limits and points: stand-ins, and the content does not settle the
               "server's values. Mercy and round counts appear in no exported option. See content_limits")
 
 
+SEEN_NOTE = 'seen in recorded matches: notes/ps4-56578-crucible-limits-in-videos-2026-12-30.md'
+
+
 def mode(mid, name, teams, size, *, limit=None, time=None, rounds=None, tie='draw', kill=100, extra=(),
-         objective=None, mercy=None, kind='stand-in'):
+         objective=None, mercy=None, kind='stand-in', seen=''):
+    """`seen`: what recorded matches show of the limits (two or more of them each)."""
     players = size if teams == 0 else teams * size
     return {'id': mid, 'name': name, 'teams': teams, 'team_size': size, 'max_players': players,
             'score_limit': limit, 'time_limit_s': time, 'rounds': rounds, 'mercy_lead': mercy, 'tie': tie,
             'scoring': kill_rules(kill) + [dict(e) for e in extra], 'objective': objective, 'type_hashes': [],
-            'records': [], 'evidence': ev(kind, 'team sizes: the playlists\' manifest maxPlayers; ' + LIMITS_SRC)}
+            'records': [], 'evidence': ev(kind, 'team sizes: the playlists\' manifest maxPlayers; ' + (f'{seen} ({SEEN_NOTE}); the rest: ' if seen else '') + LIMITS_SRC)}
 
 
 # The scoreboard definition a mode record names -> our mode that has its rules; where players come in alone (a spawn policy
-# that ends in `_ffa`), the second. The records of Trials and of the Doubles share a definition with another mode: by hash.
+# that ends in `_ffa`), the second. The records of Trials, of the Doubles and of Crimson Doubles share a definition with another mode: by hash.
 RECORD_BOARDS = {
     'pvp': ('clash', 'rumble'), 'pvp_ffa': ('clash', 'rumble'), 'pvp_3v3': ('skirmish', 'rumble'),
     'dominion': ('control', None), 'control_zone': ('zone_control', None), 'combined_arms': ('combined_arms', None),
     'salvage': ('salvage', None), 'singularity': ('rift', None), 'pvp_elimination': ('elimination', None),
-    'mayhem': ('mayhem', 'rumble'), 'pvp_kill_confirmed': ('supremacy', 'supremacy_rumble'),
+    'mayhem': ('mayhem', 'mayhem_rumble'), 'pvp_kill_confirmed': ('supremacy', 'supremacy_rumble'),
     'checkpoint_racing': ('sparrow_racing', None), 'arsenal': ('arsenal', 'arsenal'),
 }
-RECORD_MODES = {0xAA2BDD81: 'trials', 0x585D89B7: 'doubles', 0x290195A7: 'doubles'}
+RECORD_MODES = {0xAA2BDD81: 'trials', 0x585D89B7: 'doubles', 0x290195A7: 'doubles', 0xE432E9B9: 'crimson_doubles'}
 
 
 def mode_records(text):
@@ -631,19 +635,24 @@ def presets(options, referenced):
 
 
 MODES = [
-    mode('control', 'Control', 2, 6, limit=15000, time=720, objective='zones',
+    mode('control', 'Control', 2, 6, limit=20000, time=720, objective='zones', seen='20,000 points, 12:00',
          extra=[{'incident': 'zone_captured', 'points': 200, 'stat': 'score', 'credit': 'both'}]),
     mode('zone_control', 'Zone Control', 2, 6, limit=15000, time=720, kill=0, objective='zones',
          extra=[{'incident': 'zone_captured', 'points': 200, 'stat': 'score', 'credit': 'both'},
                 {'incident': 'zone_held', 'points': 10, 'stat': 'score', 'credit': 'team'}]),
-    mode('clash', 'Clash', 2, 6, limit=10000, time=600),
-    mode('mayhem', 'Mayhem Clash', 2, 6, limit=20000, time=720),
-    mode('rumble', 'Rumble', 0, 6, limit=2000, time=600),
-    mode('skirmish', 'Skirmish', 2, 3, limit=5000, time=600),
-    mode('doubles', 'Doubles', 2, 2, limit=3000, time=600),
-    mode('salvage', 'Salvage', 2, 3, limit=5000, time=600, objective='relic',
+    mode('clash', 'Clash', 2, 6, limit=10000, time=720, seen='10,000 points, 12:00'),
+    # The limit: over 109,250 and at most 110,500 in two matches; the round number between them.
+    mode('mayhem', 'Mayhem Clash', 2, 6, limit=110000, time=420, kill=1000, seen='about 110,000 points, 7:00, 1,000 a kill'),
+    mode('mayhem_rumble', 'Mayhem Rumble', 0, 6, limit=25000, time=420, kill=1000, seen='25,000 points, 7:00, 1,000 a kill'),
+    mode('rumble', 'Rumble', 0, 6, limit=2500, time=600, seen='2,500 points, 10:00'),
+    mode('skirmish', 'Skirmish', 2, 3, limit=5000, time=720, seen='5,000 points, 12:00'),
+    mode('doubles', 'Doubles', 2, 2, limit=3500, time=720, seen='3,500 points, 12:00'),
+    mode('crimson_doubles', 'Crimson Doubles', 2, 2, rounds={'wins_needed': 5, 'time_limit_s': 120, 'respawn': False},
+         tie='most_alive', extra=[{'incident': 'player_revive', 'points': 0, 'stat': 'revives', 'credit': 'player'}],
+         seen='rounds of 2:00, five wins'),
+    mode('salvage', 'Salvage', 2, 3, limit=5000, time=720, objective='relic', seen='12:00',
          extra=[{'incident': 'relic_captured', 'points': 1000, 'stat': 'score', 'credit': 'both'}]),
-    mode('rift', 'Rift', 2, 6, limit=10000, time=720, objective='sparks',
+    mode('rift', 'Rift', 2, 6, limit=20000, time=720, objective='sparks', seen='20,000 points, 12:00',
          extra=[{'incident': 'spark_scored', 'points': 1000, 'stat': 'score', 'credit': 'both'}]),
     mode('supremacy', 'Supremacy', 2, 6, limit=10000, time=600, kill=0, objective='crests',
          extra=[{'incident': 'crest_collected', 'points': 100, 'stat': 'score', 'credit': 'both'}]),
@@ -666,11 +675,11 @@ PLAYLIST_MODE = {
     'Zone Control': ('zone_control', []), 'Inferno Zone Control': ('zone_control', ['inferno']),
     'Clash': ('clash', []), 'Inferno Clash': ('clash', ['inferno']), 'Iron Banner Clash': ('clash', ['iron_banner']),
     'Mayhem Clash': ('mayhem', ['mayhem']), 'Iron Banner Mayhem Clash': ('mayhem', ['mayhem', 'iron_banner']),
-    'Rumble': ('rumble', []), 'Inferno Rumble': ('rumble', ['inferno']), 'Mayhem Rumble': ('rumble', ['mayhem']),
+    'Rumble': ('rumble', []), 'Inferno Rumble': ('rumble', ['inferno']), 'Mayhem Rumble': ('mayhem_rumble', ['mayhem']),
     'Classic Free-For-All': ('rumble', ['classic']), 'Arsenal': ('arsenal', []),
     'Skirmish': ('skirmish', []), 'Inferno Skirmish': ('skirmish', ['inferno']), 'Classic 3v3': ('skirmish', ['classic', 'mixed']),
     'Freelance 3v3': ('skirmish', ['freelance', 'mixed']), 'Inferno 3v3': ('skirmish', ['inferno', 'mixed']),
-    'Doubles': ('doubles', []), 'Inferno Doubles': ('doubles', ['inferno']), 'Crimson Doubles': ('doubles', ['crimson']),
+    'Doubles': ('doubles', []), 'Inferno Doubles': ('doubles', ['inferno']), 'Crimson Doubles': ('crimson_doubles', ['crimson']),
     'Salvage': ('salvage', []), 'Inferno Salvage': ('salvage', ['inferno']),
     'Rift': ('rift', []), 'Inferno Rift': ('rift', ['inferno']), 'Iron Banner Rift': ('rift', ['iron_banner']),
     'Supremacy': ('supremacy', []), 'Inferno Supremacy': ('supremacy', ['inferno']), 'Mayhem Supremacy': ('supremacy', ['mayhem']),

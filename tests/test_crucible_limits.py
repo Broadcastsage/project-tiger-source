@@ -70,6 +70,27 @@ class CrucibleLimits(unittest.TestCase):
             self.assertIn(m['evidence']['kind'], ('stand-in', 'needs-evidence'), m['id'])
             self.assertIn('content_limits', m['evidence']['source'], m['id'])
 
+    def test_the_limits_are_those_of_the_recorded_matches(self):
+        """The table of notes/ps4-56578-crucible-limits-in-videos-2026-12-30.md."""
+        modes = {m['id']: m for m in self.crucible['modes']}
+        want = {'control': (20000, 720), 'clash': (10000, 720), 'mayhem': (110000, 420), 'mayhem_rumble': (25000, 420),
+                'rumble': (2500, 600), 'skirmish': (5000, 720), 'doubles': (3500, 720), 'rift': (20000, 720)}
+        self.assertEqual({k: (modes[k]['score_limit'], modes[k]['time_limit_s']) for k in want}, want)
+        self.assertEqual(modes['salvage']['time_limit_s'], 720)
+        kill = {k: next(s['points'] for s in modes[k]['scoring'] if (s['incident'], s['stat']) == ('player_kill', 'score')) for k in want}
+        self.assertEqual({k for k, v in kill.items() if v == 1000}, {'mayhem', 'mayhem_rumble'})
+        crimson = modes['crimson_doubles']
+        self.assertEqual((crimson['rounds'], crimson['team_size']), ({'wins_needed': 5, 'time_limit_s': 120, 'respawn': False}, 2))
+
+    def test_a_playlist_and_its_entries_agree_on_mayhem_rumble_and_crimson_doubles(self):
+        by_record = {h: m['id'] for m in self.crucible['modes'] for h in m['records']}
+        by_playlist = {p['hash']: p['mode'] for p in self.crucible['playlists']}
+        entries = [line.split('\t') for line in (ACTIVITIES / 'playlist-entries.tsv').read_text(encoding='utf-8').splitlines()
+                   if line[:1].isdigit()]
+        for mid in ('mayhem_rumble', 'crimson_doubles'):
+            named = {by_record[int(e[6], 16)] for e in entries if by_playlist.get(int(e[1], 16)) == mid}
+            self.assertEqual(named, {mid})
+
     def test_the_modes_play_the_contents_mode_records(self):
         """Every mode a Crucible playlist's entry names is one of ours, and only one."""
         records = self.gen.mode_records((ACTIVITIES / 'mode-records.tsv').read_text(encoding='utf-8'))
