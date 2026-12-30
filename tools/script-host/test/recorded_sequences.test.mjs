@@ -92,13 +92,13 @@ describe("recorded sequences in the scripts", () => {
 });
 
 // A replay of one world: the plays and stops of its sequence rows as [name, "play"|"stop", part, script seconds, wiped].
-async function replay(world, { seconds, wipeAt, assist = true, script = () => undefined, scripts = SCRIPTS, phaseIndex = 0 }) {
+async function replay(world, { seconds, wipeAt, assist = true, kinds = ["squad", "trigger", "interactable", "cinematic", "ready"], script = () => undefined, scripts = SCRIPTS, phaseIndex = 0 }) {
   const bs = await loadBullshcript();
   const bundles = readBundlesFile(bundlesPathFor(world, process.env));
   const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, join(scripts, world)), bundles);
   const session = await ActivitySession.create({
     activity: world,
-    assist: assist ? { kinds: new Set(["squad", "trigger", "interactable", "cinematic", "ready"]), seconds: 10 } : undefined,
+    assist: assist ? { kinds: new Set(kinds), seconds: 10 } : undefined,
     bs, bundles, emit: () => undefined, incidents: IncidentTable.load(), phaseIndex, scripts: synth.scripts,
   });
   const rows = new Map(); // "bundle:typeIndex" -> row
@@ -219,6 +219,34 @@ describe("the recorded sequences writer on the content export", { skip }, () => 
       assert.ok(plays(row)[0][3] <= arrival[0] - 9, `${row} at ${plays(row)[0][3]}, arrival at ${arrival[0]}`);
       assert.deepEqual(seen.filter((s) => s[0] === row && s[1] === "stop").map((s) => s[3]), arrival, `${row} is stopped on arrival`);
     }
+  });
+
+  it("replay: a line follows a Ghost's scan, not the moment the scan is offered", async () => {
+    for (const [name, phaseIndex, link, line] of [
+      ["mission_omen", 1, "gl_cabal_terminal", "_seq_scan_cabal_terminal"],
+      ["mission_paradox", 6, "pit_scan_phase.remains_ghost_link", "dialog_130_sequence"],
+    ]) {
+      const scanAt = 200;
+      const { plays, seen } = await replay(name, {
+        // no assist for what is used: it would do the scan itself
+        seconds: scanAt + 20, phaseIndex, kinds: ["squad", "trigger", "ready"],
+        script: ({ tick, hz, send, rows }) => {
+          const row = rows.find((r) => r.name === link);
+          if (tick === scanAt * hz) send({ type: "ghost_scan", bundle: row.bundle, type_index: row.typeIndex, done: true, epoch: 1 });
+        },
+      });
+      assert.equal(plays(line).length, 1, `${name} ${line}`);
+      assert.ok(plays(line)[0][3] >= scanAt && plays(line)[0][3] < scanAt + 2, `${name} ${line} at ${plays(line)[0][3]}`);
+      // nothing else is said over it, and nothing cuts it, for the 20 s this runs on
+      assert.deepEqual(seen.filter((s) => s[3] >= scanAt && !(s[0] === line && s[1] === "play")).map((s) => `${s[0]} ${s[1]}`), [], name);
+    }
+  });
+
+  it("replay: Enemy of My Enemy's line on the way into the ship is said there, not over the terminal's", async () => {
+    // nobody scans the terminal here: the mission stays at it
+    const { plays } = await replay("mission_omen", { seconds: 200, kinds: ["squad", "trigger", "ready"] });
+    assert.equal(plays("_seq_enter_cabal_ship").length, 1);
+    assert.equal(plays("_seq_scan_cabal_terminal").length, 0);
   });
 
   it("replay: after a wipe a line already said is not said again", async () => {

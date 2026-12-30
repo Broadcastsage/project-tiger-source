@@ -143,6 +143,8 @@ export class Variant {
   event(kind, row, bundle) {
     if (kind === "start") return { file: this.root, wait: ["c_player_script_utilities.all_players_are_ready()"] };
     if (kind === "lifetime6") return { file: this.root, wait: ["c_lifetime_script_utilities.get_lifetime_sensor().is_over()"] };
+    const scan = kind === "report" || kind === "order" ? this.scanned(row) : undefined;
+    if (scan) return scan;
     if (kind === "report" || kind === "monitor") return this.asked(kind, row, bundle);
     // "<bundle>:<row>" in the list: a row name several bundles have, and which of them it is
     const [, from, name] = /^([0-9a-f]{8}):(.+)$/.exec(row) ?? [];
@@ -190,6 +192,17 @@ export class Variant {
       return "an order our scripts give no one position for (nothing to ask)";
     }
     return "no question on our host";
+  }
+
+  // A ghost link, which a script names only in bind_scan(): once a Ghost has scanned it. A report is the client's word of that. An
+  // order may also be what lets it be scanned: the list says why its one is read as the end (mission_omen).
+  scanned(row) {
+    for (const f of this.scripts) {
+      for (const [, il, name] of f.text.matchAll(/^\s*(\w+)\.bind_scan\("0x[0-9a-fA-F]+", "([^"]+)"\)/gm)) {
+        if (name === row) return { file: f, wait: [`${il}.is_scanned()`] };
+      }
+    }
+    return undefined;
   }
 
   // an object's or monitor's report: what one of our scripts already asks of that row
