@@ -22,6 +22,7 @@ export const SITES = [
   ["act_mars_m05_warbase", 1, 0x75179c09, "o_door"],
   ["act_mars_m05_warbase", 8, 0xf305afe6, "specops_warbase_key.o_minotaur_eye"],
   ["act_mars_m06_subway", 1, 0x75179c09, "o_door"],
+  ["act_mars_m07_lowergarden", 1, 0x75179c09, "o_door"],
   ["act_moon_m1_launchtubes", 3, 0xc4e501ec, "o_m01_guardian_cage", "pf_obj_moonbase_m1_terminal.finish()"],
   ["act_moon_m3_lowercitadel", 1, 0x43f9e8c3, "o_gate_blocker o_gate_exit o_gate_intro"],
   ["act_moon_m6_reactor", 1, 0x26f3186d, "o_gate_rush"],
