@@ -2,9 +2,8 @@
 // d1native: keyboard-and-mouse play, CUI modal focus/click routing, direct KBM action slots,
 // explicit active-device tracking, and the custom field of view (build 56578).
 //
-// Without interpolation (the default) the mouse's counts are added to the look rates at 0x91C7DC
-// (+0x2CC yaw, +0x2D4 pitch), scaled by the frame's time: 0.00025 s of the stick's full rate per
-// count. With interpolation (D1_NATIVE_INTERP=1) the game's own keyboard-and-mouse look is used instead:
+// The mouse goes through the game's own keyboard-and-mouse look, with interpolation or without: not through
+// the stick's look, whose curve, limit and target assist make it feel like a controller.
 //
 // Engine seams (build 56578, verified against eboot.bin and Project Tiger's d1_native_mouse):
 //   CUI update      0x980635 mov dword [r15+0x8EC],0: runs once per frame on Game:Main right after
@@ -1663,34 +1662,6 @@ static void on_pitch_spring(u64* r, float* x) {
     memcpy((void*)(rbp - 0x260), &zero, 4);
 }
 
-// Without interpolation: the counts are added to the stick's look rates
-static void on_look_rates(u64* r, float* x) {
-    (void)x;
-    u64 r13 = r[3], rbp = r[11];
-    if (r13 != EB + 0x273EFE0) return;
-    if (!g_set.mouse || d1_mouse_menu()) { clear_motion(); return; }
-    float dt;
-    memcpy(&dt, (void*)(rbp - 0x2DC), 4);
-    if (!(dt > 0.0001f && dt <= 0.25f)) return;  // the counts wait for the next frame
-    pthread_mutex_lock(&g_mm);
-    float dx = g_dx, dy = g_dy;
-    g_dx = g_dy = 0.0f;
-    pthread_mutex_unlock(&g_mm);
-    if (dx == 0 && dy == 0) return;  // an idle mouse leaves the stick's look alone
-    const float lim = 16384;
-    if (dx > lim) dx = lim;
-    if (dx < -lim) dx = -lim;
-    if (dy > lim) dy = lim;
-    if (dy < -lim) dy = -lim;
-    int aiming = !d1_mouse_in_vehicle() && !d1_mouse_in_sword() && (((u8*)r13)[2] != 0);
-    float sens = g_set.look_sens * (aiming ? g_set.ads_mult : 1.0f);
-    float gain = 0.00025f * sens / dt;
-    float* yaw = (float*)(r13 + 0x2CC);
-    float* pitch = (float*)(r13 + 0x2D4);
-    float ny = *yaw - dx * gain, np = *pitch + (g_set.invert_y ? -dy : dy) * gain;
-    if (isfinite(ny) && isfinite(np)) { *yaw = ny; *pitch = np; }
-}
-
 // ---- field of view ----
 static int g_fov_ok;
 static float g_last_written = -1, g_last_ratio = 1, g_last_default;
@@ -1858,14 +1829,6 @@ void d1_mouse_install(void) {
 #ifdef __APPLE__
     if (g_fov_ok) d1m_jne_off(EB + 0x8F0308, &g_jne_nopped);
 #endif
-    if (!d1_interp_enabled()) {
-        int rates = d1_detour(0x91C7DC, s_look, 7, on_look_rates);
-        g_installed = c && rates;
-        d1_log("[mouse] menu cursor %s (CUI focus %s, kbm-gp %d/%d/%d), mouse look %s, custom field of view %s",
-               c ? "on" : "NOT FOUND", u ? "on" : "off", ks, kg, gpl, rates ? "on" : "NOT FOUND",
-               g_fov_ok ? "available" : "NOT FOUND");
-        return;
-    }
     int l = d1_detour(0x91C7DC, s_look, 7, on_look);
     int r = d1_detour(0x91D447, s_restore, 10, on_restore_look);
     int z = d1_detour(0x91D540, s_zoom, 5, on_zoom_scale);
