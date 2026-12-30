@@ -1079,14 +1079,14 @@ QGroupBox::title { subcontrol-origin: margin; left: 14px; color: #dbb768; }
 
 
 
-# ---------------------------------------------------------------- updating the release (a newer Linux zip of the project)
+# ---------------------------------------------------------------- updating the release (a newer Linux or macOS zip of the project)
 # The same rules as the Windows launcher (tools/launcher/src/update.cpp): the newest release comes from the project's own address,
-# only a vX.Y.Z tag counts, the zip must match the SHA-256 in SHA256SUMS-linux.txt (and the digest the release lists, when it lists
+# only a vX.Y.Z tag counts, the zip must match the SHA-256 in UPDATE_SUMS (and the digest the release lists, when it lists
 # one), nothing outside the release folder is written, and the user's own data (settings, tester key, the emulator's user/ folder)
 # is never replaced. The files are swapped in one by one, each old file kept in a backup that puts them back if a step fails.
 UPDATE_URL = "https://d1reimagined.com/api/releases/latest"
 UPDATE_ENV = "D1_UPDATE_API"                      # a test server; plain http is allowed only to 127.0.0.1 or localhost
-UPDATE_SUMS = "SHA256SUMS-linux.txt"
+UPDATE_SUMS = f"SHA256SUMS-{PLAT}.txt"
 ZIP_MAX = 8 * 1024 ** 3
 USER_FILE_NAMES = ("config.json", "paths.json", "launcher.env", "tester-key.txt", "linux.env", "client-knobs.cache.json")
 STAGING = "update-staging"                        # <release>/update-staging/<tag>/ (zip + tree) and ready.json, written last
@@ -1682,7 +1682,7 @@ def forget_old_unpacks(keep_appimage):
 
 
 def stage_release(info, work, progress, cancelled, keep_zip=False):
-    """Download, check (SHA256SUMS-linux.txt, the release's digest, its own SHA256SUMS.txt) and unpack `info` into work/tree. The install is
+    """Download, check (UPDATE_SUMS, the release's digest, its own SHA256SUMS.txt) and unpack `info` into work/tree. The install is
     not touched. Returns (tree, rels, zip_sha256)."""
     progress("Checking the release's checksum list...", -1)
     try:
