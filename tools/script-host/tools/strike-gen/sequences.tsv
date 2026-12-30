@@ -787,7 +787,7 @@ act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue1_music	mask:3	report	phase_arc
 act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue1_music	start	report	phase_archive_objective01.pf_ia_open_door._object	1.6	2	-
 act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue1_music	stop	objective_done	phase_goto_vault.pf_po_vault_core._player_objective	6.0	2	-
 act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue2_music	mask:1	with_start	seq_act_venus_m5_cue2_music	0.0	2	-
-act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue2_music	mask:15	order	light_seq_event1	0.0	2	-
+act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue2_music	mask:15	objective_done	phase_vault_objective02.pf_po_kill._player_objective	8.5	2	-
 act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue2_music	mask:3	report	phase_vault_objective02.pf_ia_vault_repair2._object	0.7	2	-
 act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue2_music	mask:7	fallen	sq_wave4_f1	2.1	2	-
 act_venus_m05_vault	a7fdba00	seq_act_venus_m5_cue2_music	start	report	phase_vault_objective02.pf_ia_vault_repair1._object	0.8	2	-
@@ -810,12 +810,12 @@ act_venus_m05_vault	a7fdba00	seq_vn05_020_s030	start	after	seq_vn05_020_s020	1.1
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s040	start	report	phase_goto_vault.pf_ia_vault_core._object	0.4	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s050	start	after	seq_vn05_020_s040	0.5	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s060	start	objective_up	phase_vault_objective02.pf_defend_terminal._player_objective	0.0	2	-
-act_venus_m05_vault	a7fdba00	seq_vn05_020_s070	start	after	seq_vn05_020_s127	0.0	2	-
+act_venus_m05_vault	a7fdba00	seq_vn05_020_s070	start	order	light_seq_event1	0.0	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s090	start	report	phase_vault_objective02.pf_ia_vault_repair1._object	1.0	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s100	start	objective_done	phase_vault_objective02.pf_po_vault_repair1._player_objective	0.6	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s110	start	report	phase_vault_objective02.pf_ia_vault_repair2._object	1.0	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s125	start	after	seq_vn05_020_s110	1.8	2	-
-act_venus_m05_vault	a7fdba00	seq_vn05_020_s127	start	order	light_seq_event1	0.0	2	-
+act_venus_m05_vault	a7fdba00	seq_vn05_020_s127	start	objective_done	phase_vault_objective02.pf_po_kill._player_objective	8.5	2	-
 act_venus_m05_vault	a7fdba00	seq_vn05_020_s130	start	objective_done	phase_vault_objective02.pf_po_vault_terminal._player_objective	1.2	2	-
 act_venus_m05_vault	a7fdba00	seq_wave_spawn_fallen	start	after	seq_vn05_020_s125	0.8	2	loops, and no stop of it that is sure to come can be ordered
 act_venus_m05_vault	fca39099	phase_vault_objective02.seq_sparks_panel	start	order	light_seq_event1	0.0	2	loops, and no stop of it that is sure to come can be ordered

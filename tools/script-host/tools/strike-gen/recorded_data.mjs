@@ -27,7 +27,7 @@ export const SITES = [
   ["act_moon_m6_reactor", 4, 0x879f48fa, "o_capacitor_a"],
   ["act_venus_m02_southern_tides", 4, 0x6d4a34f4, "phase02.o_m02_terminal_cage", "pf_po_defend.finish()"],
   ["act_venus_m02_southern_tides", 1, 0x22859cf8, "o_m1_sensor_cage_a"],
-  ["act_venus_m05_vault", 2, 0xfca39099, "light_seq_event1", "pf_po_open_door.announce()"],
+  ["act_venus_m05_vault", 4, 0xfca39099, "light_seq_event1", "pf_defend_terminal.finish()"],
   ["act_venus_m06_ketch", 2, 0x21d6e12f, "phase_ketch_infiltrate.o_door"],
   ["act_venus_m06_ketch", 4, 0x21d6e12f, "phase_ketch_kill_captain.o_door"],
   ["ambient_cosmo", 0, 0x4e11ec55, "o_breach_control o_breach_gating_lights"],
