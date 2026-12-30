@@ -111,7 +111,7 @@ const EXCLUSION = {
 
 **The first phase is inferred.** \`phase_plains_cinematic\` holds a cutscene and no objective; it is placed first. Cinematic playback and type-60 rows are never on the capture's wire.
 
-**The squads are the ones one run of the live capture shows activate; which objective each belongs to is ours.** The plains bundle's squads in slice 144, in order (the base dropship, the base legionaries and phalanx, the backup legionaries, the sand dropship, the anchor centurion and the sand legionaries; \`sq_anchor_phalanx\` never changed), and the checkpoint bundle's in slice 24 (the road, the overlook and the bunker squads, then the boss part: the dropship, the phalanxes, the psions, the boss and its legionaries). Which trigger starts which group is read from the names (ours).`,
+**The squads are the ones one run of the live capture shows activate; which objective each belongs to is ours.** The plains bundle's squads in slice 144, in order (the base dropship, the base legionaries and phalanx, the backup legionaries, the sand dropship, the anchor centurion and the sand legionaries; \`sq_anchor_phalanx\` never changed), and the checkpoint bundle's in slice 24 (the road, the overlook and the bunker squads, then the boss part: the dropship, the phalanxes, the psions, the boss and its legionaries). Which trigger starts which group is read from the names (ours). The boss's two legionaries are placed right after him: their order is the capture's, their task \`known-orders.tsv\`'s, coming in his step is ours.`,
   names: "The phase bundle is the world's own name; both encounters matched a name (`enc_plains_m01` and `enc_checkpoint_m01`); the other bundles of the world hold no name found. `0x11b7a83e` holds the mission's music sequences (37 rows) and is not written.",
   bundles: [
     ["`act_mars_m01_valley`", "`0xc1799e02`", "the six phase rows (type 60), their objectives, triggers and volumes (68 rows)"],
@@ -125,7 +125,7 @@ const EXCLUSION = {
     ["2", "`phase_plains_intro`", "`plains` (144)", "vent, control", "`enc_plains_m01`", "the dunes trigger, the plains' squads and the vent placement; the control placement, 1.8 s after the vent's scan"],
     ["3", "`phase_plains_base`", "`plains` (144)", "kill", "`enc_plains_m01`", "done once the plains' squads are dead (ours)"],
     ["4", "`phase_checkpoint`", "`plains` (144, then 24)", "goto, console", "`enc_checkpoint_m01`", "the goto; the road squads behind their triggers and the console placement"],
-    ["5", "`phase_checkpoint_boss`", "`cabal_checkpoint` (24)", "loot", "`enc_checkpoint_m01`", "the boss part, done once the boss is dead (ours)"],
+    ["5", "`phase_checkpoint_boss`", "`cabal_checkpoint` (24)", "loot", "`enc_checkpoint_m01`", "the boss part, done once the boss is dead (ours; his two guards are not waited on)"],
     ["6", "`phase_valley`", "`cabal_checkpoint` (24, then 208)", "monitor", "none", "the monitor's console used (180 s at most, ours), then a 3 s wait, `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run.",
