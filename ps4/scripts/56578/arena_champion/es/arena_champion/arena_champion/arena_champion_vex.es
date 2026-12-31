@@ -340,6 +340,8 @@ player_monitor pm_vex bind(tv_vex)
 object_filter of_teleport
 hop_on ho_teleport_vex
 object vex_dome
+object o_warden  # Variks' Servitor, 3 m past the field door: in the way until he has spoken
+arena_champion_gift wardens_gift
 
 def world_up():
     if not field_2_door_object.is_alive():
@@ -353,7 +355,15 @@ def open_field(final):
     if final:
         vex_dome.create()
         vex_dome.set_device_position(0)
+    o_warden.create()
+    o_warden.set_device_position(0.05)  # recorded, in all five rounds
     field_2_door_object.set_device_position(1)
+
+def give_gift():
+    wardens_gift.give()
+
+def clear_way():
+    o_warden.set_device_position(1)  # recorded: 14.6 s after the field door, 8 s before the room's own
 
 def enter_field():
     sleep(2)
@@ -379,6 +389,8 @@ def return_door():
     vex_door.set_device_position(1)
 
 def close_field():
+    wardens_gift.take_away()
+    o_warden.delete_object()
     vex_door.set_device_position(0)
     sleep(1.8)
     field_2_door_object.set_device_position(0)
@@ -394,16 +406,16 @@ def r1_wave1_down():
 
 def r1_wave2():
     seq_roar.start()
-    place_group([hobgoblin_squads[1]])
+    place_group([goblin_squads[0], goblin_squads[1], goblin_squads[2], goblin_squads[3], hobgoblin_squads[0], harpy_squads[0], hobgoblin_squads[1]])
 
 def r1_wave2_down():
-    return squads_dead([hobgoblin_squads[1]], [])
+    return squads_dead([goblin_squads[0], goblin_squads[1], goblin_squads[2], goblin_squads[3], hobgoblin_squads[0], harpy_squads[0], hobgoblin_squads[1]], [])
 
 def r1_wave3():
-    place_group([minotaur_squads[1]])
+    place_group([goblin_squads[0], goblin_squads[1], goblin_squads[2], goblin_squads[3], hobgoblin_squads[0], harpy_squads[0], minotaur_squads[1]])
 
 def r1_wave3_down():
-    return squads_dead([minotaur_squads[1]], [])
+    return squads_dead([goblin_squads[0], goblin_squads[1], goblin_squads[2], goblin_squads[3], hobgoblin_squads[0], harpy_squads[0], minotaur_squads[1]], [])
 
 def r2_twist_begin():
     r2_twist_flag = false

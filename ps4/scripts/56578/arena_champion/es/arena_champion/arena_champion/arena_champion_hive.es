@@ -297,6 +297,8 @@ player_monitor pm_hive bind(tv_hive)
 object_filter of_teleport
 hop_on ho_teleport_hive
 object hive_dome
+object o_warden  # Variks' Servitor, 3 m past the field door: in the way until he has spoken
+arena_champion_gift wardens_gift
 
 def world_up():
     if not field_3_door_object.is_alive():
@@ -310,7 +312,15 @@ def open_field(final):
     if final:
         hive_dome.create()
         hive_dome.set_device_position(0)
+    o_warden.create()
+    o_warden.set_device_position(0.05)  # recorded, in all five rounds
     field_3_door_object.set_device_position(1)
+
+def give_gift():
+    wardens_gift.give()
+
+def clear_way():
+    o_warden.set_device_position(1)  # recorded: 14.6 s after the field door, 8 s before the room's own
 
 def enter_field():
     sleep(2)
@@ -336,6 +346,8 @@ def return_door():
     hive_door.set_device_position(1)
 
 def close_field():
+    wardens_gift.take_away()
+    o_warden.delete_object()
     hive_door.set_device_position(0)
     sleep(1.8)
     field_3_door_object.set_device_position(0)
@@ -348,16 +360,16 @@ def r1_wave1_down():
 
 def r1_wave2():
     seq_roar.start()
-    place_group([thrall_squads[4]])
+    place_group([thrall_squads[0], thrall_squads[1], thrall_squads[2], thrall_squads[3], acolyte_squads[0], acolyte_squads[1], thrall_squads[4]])
 
 def r1_wave2_down():
-    return squads_dead([thrall_squads[4]], [])
+    return squads_dead([thrall_squads[0], thrall_squads[1], thrall_squads[2], thrall_squads[3], acolyte_squads[0], acolyte_squads[1], thrall_squads[4]], [])
 
 def r1_wave3():
-    place_group([exploder_thrall_squads[0], wizard_squads[0]])
+    place_group([thrall_squads[0], thrall_squads[1], thrall_squads[2], thrall_squads[3], acolyte_squads[0], acolyte_squads[1], exploder_thrall_squads[0], wizard_squads[0]])
 
 def r1_wave3_down():
-    return squads_dead([exploder_thrall_squads[0], wizard_squads[0]], [])
+    return squads_dead([thrall_squads[0], thrall_squads[1], thrall_squads[2], thrall_squads[3], acolyte_squads[0], acolyte_squads[1], exploder_thrall_squads[0], wizard_squads[0]], [])
 
 def r2_twist_begin():
     r2_twist_flag = false

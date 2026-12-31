@@ -57,6 +57,7 @@ export const LEVELS = [
     title: "The Forever Eater",
     row: 28,
     hash: 0x7ba82b47,
+    also: [0x7ba82b44], // row 29, the same name
     dest: "arena_champion_l32",
     capture: "level 32",
     rounds: [
@@ -85,6 +86,7 @@ export const LEVELS = [
     title: "Machine Wrath",
     row: 33,
     hash: 0x4801f56f,
+    also: [0x4801f56c], // row 32, the same name
     dest: "arena_champion_l34",
     capture: "level 34",
     rounds: [
@@ -144,3 +146,13 @@ export const LEVELS = [
     ],
   },
 ];
+
+// The captures list a squad where it is first seen, so a wave's list leaves out what comes back in it (wave 2 of the Hive's room was one
+// Thrall). Ours: the first wave's rank and file come again with waves 2 and 3.
+const RANK_AND_FILE = /^(thrall|acolyte|goblin|hobgoblin|harpy|legionary|psion|phalanx|dreg|vandal|shank)_squads/;
+for (const { rounds } of LEVELS) {
+  for (const r of rounds.filter((x) => x.waves)) {
+    const [first, ...rest] = r.waves;
+    r.waves = [first, ...rest.map((w) => [...first.filter((s) => RANK_AND_FILE.test(s) && !w.includes(s)), ...w])];
+  }
+}

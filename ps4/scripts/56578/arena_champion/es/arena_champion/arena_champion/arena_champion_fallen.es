@@ -432,6 +432,8 @@ player_monitor pm_fallen bind(tv_fallen)
 object_filter of_teleport
 hop_on ho_teleport_fallen
 object fallen_dome
+object o_warden  # Variks' Servitor, 3 m past the field door: in the way until he has spoken
+arena_champion_gift wardens_gift
 
 def world_up():
     if not field_1_door_object.is_alive():
@@ -445,7 +447,15 @@ def open_field(final):
     if final:
         fallen_dome.create()
         fallen_dome.set_device_position(0)
+    o_warden.create()
+    o_warden.set_device_position(0.05)  # recorded, in all five rounds
     field_1_door_object.set_device_position(1)
+
+def give_gift():
+    wardens_gift.give()
+
+def clear_way():
+    o_warden.set_device_position(1)  # recorded: 14.6 s after the field door, 8 s before the room's own
 
 def enter_field():
     sleep(2)
@@ -471,6 +481,8 @@ def return_door():
     fallen_door.set_device_position(1)
 
 def close_field():
+    wardens_gift.take_away()
+    o_warden.delete_object()
     fallen_door.set_device_position(0)
     sleep(1.8)
     field_1_door_object.set_device_position(0)
@@ -483,16 +495,16 @@ def r1_wave1_down():
 
 def r1_wave2():
     seq_roar.start()
-    place_group([vandal_blade_squads[1], vandal_major_squads[0], captain_major_squads[1]])
+    place_group([dreg_squads[0], dreg_squads[1], dreg_squads[2], vandal_squads[0], vandal_squads[1], vandal_blade_squads[1], vandal_major_squads[0], captain_major_squads[1]])
 
 def r1_wave2_down():
-    return squads_dead([vandal_blade_squads[1], vandal_major_squads[0], captain_major_squads[1]], [])
+    return squads_dead([dreg_squads[0], dreg_squads[1], dreg_squads[2], vandal_squads[0], vandal_squads[1], vandal_blade_squads[1], vandal_major_squads[0], captain_major_squads[1]], [])
 
 def r1_wave3():
-    place_group([servitor_major_squads[1], captain_major_squads[2]])
+    place_group([dreg_squads[0], dreg_squads[1], dreg_squads[2], vandal_squads[0], vandal_squads[1], servitor_major_squads[1], captain_major_squads[2]])
 
 def r1_wave3_down():
-    return squads_dead([servitor_major_squads[1], captain_major_squads[2]], [])
+    return squads_dead([dreg_squads[0], dreg_squads[1], dreg_squads[2], vandal_squads[0], vandal_squads[1], servitor_major_squads[1], captain_major_squads[2]], [])
 
 def r2_twist_begin():
     r2_twist_flag = false
