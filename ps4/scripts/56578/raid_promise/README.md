@@ -92,7 +92,7 @@ number nothing gives us.
 | The first stage of the war rig stepped through the seven progress triggers | ours: the trigger order is the rows' index order |
 | Aksis cycles three lane sets. Each round needs a fresh shield break and confirmed Servitor defeats. Three stuns extend damage before density. Final stand at five percent ends only on confirmed defeat. | Community sequence, provisional timings and row bindings, offline only |
 | Two unused rooms offered per warning when available. A reported destroyed doorway object seals its room and excludes that volume from the wipe | doorway switch identity, device polarity and filter effects unverified in game |
-| Foundry uses normal respawns | In a 56578 solo run the client reported incident 566 during the host countdown. A forced reset then stalled on the checkpoint screen. |
+| Foundry uses normal respawns | Keep the initial yard outside the hard wipe to avoid racing normal respawns. |
 | Respawns after each clear | The Den and Aksis disarm the darkness zone on confirmed defeat. The Engine requires the exit crossing after repair. Containment requires the last breach. The client row and host countdown disarm together, and the next fight restores its own rule. Tested offline with delayed loot and cache collection. |
 | Hard wipe armed in the nest boss, horizon, guard and guard boss phases | Retail flags remain unverified. |
 | Wrath hard wipe | The script session discards player monitor counts, whole-team occupancy and safe-zone counts. The host accepts the next client occupancy even when identical to the previous attempt. The Den waits for fresh entry and the Engine needs new part pickups and checkpoint reports. Offline tests cover all four encounters. |
