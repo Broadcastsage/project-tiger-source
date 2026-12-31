@@ -198,11 +198,16 @@ def breached():
 def close():
     exhaust_vent_controller.close()
 
+def intermission_squads(round):
+    if round == 0:
+        return [sq_shanks[0], sq_shanks[1]]
+    return [sq_shanks[2], sq_shanks[3]]
+
 def intermission(round):
-    place_group([sq_shanks[round * 2], sq_shanks[round * 2 + 1]], obj_shanks)
+    place_group(intermission_squads(round), obj_shanks)
 
 def intermission_done(round):
-    return group_dead([sq_shanks[round * 2], sq_shanks[round * 2 + 1]])
+    return group_dead(intermission_squads(round))
 
 def heroic():
     return obj_infantry.is_activity_hash("0x52bb19d0") or obj_infantry.is_activity_hash("0x19a3bc56") or obj_infantry.is_activity_hash("0xc80c4bbf")

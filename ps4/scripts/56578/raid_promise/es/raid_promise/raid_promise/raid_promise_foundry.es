@@ -9,9 +9,8 @@
 # fill one, the first brings Vosik down into the yard. Three full ones make SIVA
 # charges. Damage to Vosik drives his retreat. The approximate 15 percent
 # threshold is from the Gameranx boss guide and needs native confirmation.
-# Project Tiger's previous notes attribute the incident mappings to public
-# guides and Project Golden Age's lab observations. The pickups, the
-# charges and their events are the game's own. Station objects are mapped
+# The incident mappings follow Project Tiger's Foundry script in #2524.
+# The pickups, charges and events are the game's own. Station objects are mapped
 # by containment. Without a source, use the last full-Voltage carrier zone
 # as in #2524. These zones cannot also identify Shanks for a drain.
 

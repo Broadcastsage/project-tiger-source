@@ -287,8 +287,8 @@ script sc_first_stage():
         if step == 6:
             place_group([sq_p1_final_wave], obj_p1)
     sleep_until(group_dead([sq_p1_final_wave]))
-    feed.announce("0xBB5E484A")  # The Siege Engine has suffered a hull breach
     first_stage_done = true
+    feed.announce("0xBB5E484A")  # The Siege Engine has suffered a hull breach
 
 # The first stage's ships (ours: strike-gen/ships.mjs): in, a wait, off again.
 script sc_fly_sq_p1_skiff_left():
