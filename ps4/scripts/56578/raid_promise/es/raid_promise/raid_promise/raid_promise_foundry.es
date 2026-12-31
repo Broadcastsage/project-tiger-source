@@ -7,12 +7,14 @@
 # (fnv1("raid_promise_foundry")). Vosik cannot be killed here. The party picks
 # up Voltage at the beacons and brings it to the three foundries: four deliveries
 # fill one, the first brings Vosik down into the yard. Three full ones make SIVA
-# charges; thrown at him they take his shield down for a while. After the third
-# such window he leaves, and the way on is free. From Project Golden Age's notes
-# on this encounter (their lab runs and the public guides); the pickups, the
-# charges and their events are the game's own. A delivery counts for the foundry
-# whose volume the carrier of full Voltage stood in. Not written: the Voltage
-# Eaters' drain, and the kill of a carrier whose time runs out.
+# charges. Damage to Vosik drives his retreat. The approximate 15 percent
+# threshold is from the Gameranx boss guide and needs native confirmation.
+# Project Tiger's previous notes attribute the incident mappings to public
+# guides and Project Golden Age's lab observations. The pickups, the
+# charges and their events are the game's own. Station objects are mapped
+# by containment in the three exported volumes. Unlocated deliveries retain
+# the sequential fallback. Voltage expiry needs native verification.
+# A filtered Shank entry drains one delivery from its station (provisional).
 
 @activity_bundle("raid_promise_foundry")
 objective obj_machine
@@ -31,15 +33,10 @@ static_array<object, 10> station_zero_beacon
 static_array<object, 10> station_one_beacon
 static_array<object, 10> station_two_beacon
 static_array<object, 10> station_three_beacon
+device d_door
 device d_station0
 device d_station1
 device d_station2
-safe_zone om_station_zero
-safe_zone om_station_one
-safe_zone om_station_two
-object_filter of_station_zero
-object_filter of_station_one
-object_filter of_station_two
 hop_on ho_fallen_shield
 hop_on ho_invincibility
 hop_on ho_death_prevention_pre_req
@@ -50,23 +47,23 @@ action_point ps_boss_leave
 incident_listener il_delivery
 incident_listener il_thrown
 incident_listener il_shield_down
-incident_listener feed  # the game's own lines in everybody's feed (Project Golden Age's catalogue)
-int filled_zero = 0
-int filled_one = 0
-int filled_two = 0
-int carrier_at = -1
+trigger_volume tv_station_zero
+trigger_volume tv_station_one
+trigger_volume tv_station_two
+safe_zone om_station_zero bind(tv_station_zero)
+safe_zone om_station_one bind(tv_station_one)
+safe_zone om_station_two bind(tv_station_two)
+object_filter of_station_zero
+object_filter of_station_one
+object_filter of_station_two
+static_array<int, 3> voltage
+static_array<bool, 3> occupied
 int spot = 0
 bool charging = false
 bool boss_gone = false
 
 command_script cs_jump(points, place):
     point_targeted_ability("teleport", "command_script", points, place)
-
-def beacons():
-    return [station_zero_beacon, station_one_beacon, station_two_beacon, station_three_beacon]
-
-def eaters():
-    return [sq_shank_center, sq_shank_right, sq_shank_left]
 
 # Tasks of obj_shank by their names' hashes: 0 fallback (where they come in), 1/2 center and center_1, 3/4 right, 5/6 left
 def send_eaters():
@@ -76,50 +73,74 @@ def send_eaters():
         out[i].set_task(1 + 2 * i)
         out[i].respawn()
 
+def beacons():
+    return [station_zero_beacon, station_one_beacon, station_two_beacon, station_three_beacon]
+
+def eaters():
+    return [sq_shank_center, sq_shank_right, sq_shank_left]
+
+incident_listener feed
+
 def begin():
+    feed.announce("0x62BD5A04")  # The Devil Splicers control the Foundry
     sc_foundry.wake()
 
 def fill_foundries():
-    d_station0.set_device_position(filled_zero * 0.25)
-    d_station1.set_device_position(filled_one * 0.25)
-    d_station2.set_device_position(filled_two * 0.25)
+    d_station0.set_device_position(level(0))
+    d_station1.set_device_position(level(1))
+    d_station2.set_device_position(level(2))
+    digits = ["0", "1", "2", "3", "4"]
+    print("raid_promise: voltage meters " + digits[voltage[0]] + " " + digits[voltage[1]] + " " + digits[voltage[2]])
 
-def all_full():
-    return filled_zero > 3 and filled_one > 3 and filled_two > 3
+# Four deliveries per foundry.
+def level(n):
+    return voltage[n] * 0.25
 
-# Who holds full Voltage inside a foundry's volume
-def watch_carriers(zone, holders):
-    holders.add_status("0x22EA417B")
-    zone.set_filter(holders)
+def start_stations():
+    filters = [of_station_zero, of_station_one, of_station_two]
+    zones = [om_station_zero, om_station_one, om_station_two]
+    for i in range(0, 3):
+        voltage[i] = 0
+        occupied[i] = false
+        filters[i].clear()
+        for eater in eaters():
+            filters[i].add(eater)
+        zones[i].set_filter(filters[i])
 
-script sc_carriers():
-    watch_carriers(om_station_zero, of_station_zero)
-    watch_carriers(om_station_one, of_station_one)
-    watch_carriers(om_station_two, of_station_two)
-    while true:
-        if om_station_zero.count_inside() > 0:
-            carrier_at = 0
-        if om_station_one.count_inside() > 0:
-            carrier_at = 1
-        if om_station_two.count_inside() > 0:
-            carrier_at = 2
-        sleep(0.1)
+def credit(i):
+    if voltage[i] < 4:
+        voltage[i] = voltage[i] + 1
 
-# One delivery: for the foundry the last carrier stood at, else (no report, or that one is full) for the first that isn't full
-def credit():
-    if carrier_at == 0 and filled_zero < 4:
-        filled_zero = filled_zero + 1
-    elif carrier_at == 1 and filled_one < 4:
-        filled_one = filled_one + 1
-    elif carrier_at == 2 and filled_two < 4:
-        filled_two = filled_two + 1
-    elif filled_zero < 4:
-        filled_zero = filled_zero + 1
-    elif filled_one < 4:
-        filled_one = filled_one + 1
-    elif filled_two < 4:
-        filled_two = filled_two + 1
-    carrier_at = -1
+def deposit_at_station():
+    source = il_delivery.next_source()
+    if source == "station[0]":
+        credit(1)
+        return true
+    if source == "station[1]":
+        credit(0)
+        return true
+    if source == "station[2]":
+        credit(2)
+        return true
+    return false
+
+def deposit_unlocated():
+    for i in range(0, 3):
+        if voltage[i] < 4:
+            voltage[i] = voltage[i] + 1
+            return
+
+def full():
+    return voltage[0] + voltage[1] + voltage[2] == 12
+
+def check_eaters():
+    zones = [om_station_zero, om_station_one, om_station_two]
+    for i in range(0, 3):
+        inside = zones[i].any_objects_are_inside()
+        if inside and not occupied[i] and voltage[i] > 0:
+            voltage[i] = voltage[i] - 1
+            fill_foundries()
+        occupied[i] = inside
 
 def shield_on():
     ho_fallen_shield.set_filter(of_clear)
@@ -138,11 +159,8 @@ def next_spot():
 # Voltage lies in the yard while the foundries are being filled: a beacon somebody took comes back after 8 s (ours). One that is picked up
 # again at once was never reported as standing and would stay dark, so every time one of the four sets is lit afresh as well.
 script sc_beacons():
-    for group in beacons():
-        for b in group:
-            b.create()
     turn = 0
-    while true:
+    while not boss_gone:
         sleep(8)
         for i in range(0, 4):
             for b in beacons()[i]:
@@ -157,59 +175,94 @@ script sc_foundry():
     il_delivery.bind_incident_name_hash("0x06FBB745")  # Voltage brought to a foundry
     il_thrown.bind_incident_name_hash("0x7F697195")  # a SIVA charge thrown
     il_shield_down.bind_incident_name_hash("0x5A92ABAE")  # his shield is broken
+    start_stations()
     for s in station:
         s.create()
     fill_foundries()
-    sc_carriers.wake()
     charging = true
     sc_beacons.wake()
-    for i in range(0, 4):
-        side(sq_grunts_center[i], obj_grunts_side[0], i)
-        side(sq_grunts_right[i], obj_grunts_side[1], i)
-        side(sq_grunts_left[i], obj_grunts_side[2], i)
+    # One lane group on arrival. Reinforcements follow the party's progress.
+    wave(0)
     # he waits on his ledge above the yard
     side(sq_machine, obj_machine, 5)
     of_boss.add(sq_machine)
     ho_death_prevention_pre_req.set_filter(of_boss)
     shield_on()
-    feed.announce("0x62BD5A04")  # The Devil Splicers control the Foundry
-    windows = 0
-    rounds = 0
-    # three windows the party opened, or six fillings (Golden Age's safety net)
-    while windows < 3 and rounds < 6:
-        rounds = rounds + 1
-        charge()
-        if damage_window():
-            windows = windows + 1
+    window = 0
+    while true:
+        charge(window)
+        feed.announce("0x7D2CBE0E")  # Foundry spinners producing SIVA Charges
+        damage_window()
+        if retreat_ready():
+            break
+        shield_on()
+        for i in range(0, 3):
+            voltage[i] = 0
+            occupied[i] = false
+        window = window + 1
+        if window >= 3:
+            window = 0
     leave()
+    d_door.set_device_position(1)
     boss_gone = true
 
-def side(sq, objective_row, task):
-    sq.set_objective(objective_row)
-    sq.set_task(task)
-    sq.place()
+def wave(i):
+    side(sq_grunts_center[i], obj_grunts_side[0], i)
+    side(sq_grunts_right[i], obj_grunts_side[1], i)
+    side(sq_grunts_left[i], obj_grunts_side[2], i)
 
-# The foundries are filled: every delivery is a quarter of the one it was made at
-def charge():
+def side(sq, objective_row, task):
+    # Reopen a cleared wave only after a sustained zero. Leave surviving lanes alone.
+    cleared_wave = objective_row != obj_machine and sq.held_down(3)
+    if cleared_wave:
+        sq.remove()
+    if objective_row == obj_machine or cleared_wave or not sq.was_reported_alive():
+        sq.set_objective(objective_row)
+        sq.set_task(task)
+        sq.place()
+
+# The foundries are filled: every delivery is a quarter of one
+def charge(window):
+    # damage_window removes every beacon. Rebuild all four routes on the
+    # same tick as the meters, independent of the rotating refresh timer.
+    for group in beacons():
+        for b in group:
+            b.create()
     charging = true
     fill_foundries()
     il_delivery.reset()
-    counted = 0
-    while not all_full():
-        sleep_until(il_delivery.get_count() > counted)
-        if counted == 0:
-            next_spot()
-            send_eaters()
-        while counted < il_delivery.get_count():
-            credit()
-            counted = counted + 1
-        fill_foundries()
+    il_delivery.listen_for("0x06FBB745")
+    received = 0
+    while not full():
+        sleep(0.25)
+        check_eaters()
+        total = il_delivery.get_count()
+        if total > received:
+            if received == 0:
+                wave(window + 1)
+                next_spot()
+                send_eaters()
+            # Reserve capacity for known stations before assigning the
+            # unlocated deliveries from this update. Never spill over a
+            # confirmed delivery at an already full station.
+            unlocated = 0
+            while received < total and not full():
+                if not deposit_at_station():
+                    unlocated = unlocated + 1
+                received = received + 1
+            while unlocated > 0 and not full():
+                deposit_unlocated()
+                unlocated = unlocated - 1
+            fill_foundries()
     charging = false
 
-# Full foundries make SIVA charges by themselves. His shield falls when the game says so, with the third charge thrown, or
-# 8 s after the first (a small team). After 50 s without any it falls all the same, so that nobody waits for ever, but that window does not count.
+# Damage, not the number of rounds, determines whether he retreats.
+def retreat_ready():
+    return sq_machine__boss.get_health_fraction() <= 0.15
+
 def damage_window():
-    feed.announce("0x7D2CBE0E")  # Foundry spinners producing SIVA Charges
+    starting_health = sq_machine__boss.get_health_fraction()
+    previous_breaks = sq_machine__boss.get_shield_break_count()
     il_thrown.reset()
     il_shield_down.reset()
     for sq in eaters():
@@ -217,19 +270,15 @@ def damage_window():
     for group in beacons():
         for b in group:
             b.delete_object()
-    sleep_until_timeout(il_shield_down.get_count() > 0 or il_thrown.get_count() > 0, 50)
-    sleep_until_timeout(il_shield_down.get_count() > 0 or il_thrown.get_count() > 2, 8)
+    # A throw can miss. A fall in his own health after a throw is also
+    # evidence of a broken shield if the incident itself was missed.
+    sleep_until(il_shield_down.get_count() > 0 or sq_machine__boss.get_shield_break_count() > previous_breaks or (il_thrown.get_count() > 0 and sq_machine__boss.get_health_fraction() < starting_health))
     ho_fallen_shield.set_filter(of_clear)
     for i in range(0, 4):
-        sleep(10)
+        sleep_until_timeout(retreat_ready(), 10)
+        if retreat_ready():
+            return
         next_spot()
-    shield_on()
-    # empty again
-    filled_zero = 0
-    filled_one = 0
-    filled_two = 0
-    fill_foundries()
-    return il_shield_down.get_count() > 0 or il_thrown.get_count() > 0
 
 # He climbs out of the yard and is gone
 def leave():
