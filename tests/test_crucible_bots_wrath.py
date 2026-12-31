@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bodylab"))
+BOTS = Path(__file__).resolve().parents[1] / "lab" / "crucible-bots"
+sys.path[:0] = [str(BOTS / "bodylab"), str(BOTS / "tools" / "raidbench")]
 import wrath
 
 
@@ -719,7 +720,10 @@ class ContinuousPilotTest(unittest.TestCase):
         from unittest.mock import patch
         import session
         from wrath_pilot import TOOLS
-        setup = runpy.run_path(str(TOOLS/"d1-wrath-env.py"))["local_bot_session"]
+        helper = TOOLS / "d1-wrath-env.py"
+        if not helper.is_file():
+            self.skipTest("local session integration requires the optional Wrath hosting helper")
+        setup = runpy.run_path(str(helper))["local_bot_session"]
         with tempfile.TemporaryDirectory(prefix="wrath test ") as folder, patch.dict(os.environ,D1_RUN_STAGING=folder):
             config = {}
             setup(Path(folder),config)
@@ -734,14 +738,14 @@ class ContinuousPilotTest(unittest.TestCase):
                 setup(Path(folder),config)
 
     def test_team_requires_matching_process_session_and_recent_state(self):
-        import json, os, runpy, tempfile, time
+        import json, os, tempfile, time
         from unittest.mock import patch
-        from wrath_pilot import TOOLS
         from wrath_team import configure, verify, guest
-        setup = runpy.run_path(str(TOOLS/"d1-wrath-env.py"))["local_bot_session"]
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, CB_SHARED_BOTS="1"):
             run = Path(d).resolve()/"wrath-380-0123456789"
-            setup(run, {})
+            active = run / "matchmaking" / "active"
+            active.mkdir(parents=True)
+            (active / "server.env").write_text(f"D1_AH_CONTROL_FILE={active / 'ah-control.txt'}\n", encoding="utf-8")
             folder, index = configure(run, 23)
             self.assertNotIn("CB_SHARED_BOTS", os.environ)
             self.assertEqual(os.environ["CB_GOD"], "0")
