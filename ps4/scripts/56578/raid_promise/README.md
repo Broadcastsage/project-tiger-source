@@ -25,18 +25,33 @@ An unnamed interaction can identify a single active station within one metre of 
 reported object position. The interaction alone cannot fill a meter. A local adapter can optionally supply a station name with the delivery.
 The three dispenser objects are matched to station volumes by containment. An excess
 delivery at a known full station cannot spill into another. In each polling interval
-the script credits identified stations first, then fills available meters in sequence
-for deliveries with no station information. Death or departure clears the player's
+the script credits identified stations first. For an unlocated delivery it
+uses the last station occupied by a full-Voltage carrier, as in #2524. That
+hint is consumed once per batch. If the station is full or no zone was
+reported, the first available meter gets the delivery. Death or departure clears the player's
 pending station interaction. The Foundry opens with one group per lane and sends
 reinforcements on the first delivery of each charge cycle. All 40 beacons return with
 the meter reset after a damage window. A shield incident, a positive
 shield reading followed by zero, or health loss after a throw can start a damage window.
 The provisional 15% retreat threshold follows the [Gameranx boss guide](https://gameranx.com/features/id/75569/article/destiny-rise-of-iron-how-to-beat-all-wrath-of-the-machine-bosses/).
-Each station uses its own safe zone and a filter limited to the Voltage Eater squads.
-One entry removes one deposit from that station. The drain amount, individual delivery
-attribution, Voltage expiry and native health threshold still need verification.
+The three station filters track carriers, so they cannot distinguish Voltage
+Eaters for a drain. The Eaters still receive their lane tasks. Individual
+delivery attribution, Voltage expiry and the health threshold need native verification.
 The local helper imports the hosted wipe settings. These also enable the reports
 that the station filters and Siege Engine delivery checks need.
+
+## Missing encounter reports
+
+The following limits are provisional safeguards for build 56578. A report
+can release the wait early. None of these timings has native verification.
+
+| Waiting for | Fallback |
+|---|---|
+| Vosik shield break after charging | After 50 seconds open the damage window. Retreat still depends on health. |
+| Three Siege Engine installations after the captain falls | After 120 seconds stop replacing parts, clear remaining parts and enable the rig. A fresh exit crossing is still required. |
+| Vent destruction after the required Servitors fall | Close the exposed set after 60 seconds and continue the round. |
+| Aksis shield after the Servitors fall | Open the stun window after 60 seconds. |
+| Aksis defeat in final stand | Allow 30 seconds for squad confirmation. A boss never reported alive can be missed by the client. For a previously live boss, accept either confirmed defeat or the named actor's death. |
 
 ## Splicer’s Den
 
@@ -90,10 +105,10 @@ number nothing gives us.
 | Four Foundry waves (arrival and three charging cycles) | inferred from the counts |
 | Rotating Den dispenser banks and monitors until a shield break or missed screen, with the second squad group below half health | bank order and half-health threshold provisional |
 | The first stage of the war rig stepped through the seven progress triggers | ours: the trigger order is the rows' index order |
-| Aksis cycles three lane sets. Each round needs a fresh shield break and confirmed Servitor defeats. Three stuns extend damage before density. Final stand at five percent ends only on confirmed defeat. | Community sequence, provisional timings and row bindings, offline only |
+| Aksis cycles three lane sets. Each round waits for Servitor defeats and a fresh shield break or its timeout. Three stuns extend damage before density. Final stand begins at five percent. | Community sequence, provisional timings and row bindings, offline only |
 | Two unused rooms offered per warning when available. A reported destroyed doorway object seals its room and excludes that volume from the wipe | doorway switch identity, device polarity and filter effects unverified in game |
 | Foundry uses normal respawns | Keep the initial yard outside the hard wipe to avoid racing normal respawns. |
-| Respawns after each clear | The Den and Aksis disarm the darkness zone on confirmed defeat. The Engine requires the exit crossing after repair. Containment requires the last breach. The client row and host countdown disarm together, and the next fight restores its own rule. Tested offline with delayed loot and cache collection. |
+| Respawns after each clear | The Den and Aksis disarm the darkness zone when their encounters clear. The Engine requires the exit crossing after repair. Containment closes the last vent set. The client row and host countdown disarm together, and the next fight restores its own rule. Tested offline with delayed loot and cache collection. |
 | Hard wipe armed in the nest boss, horizon, guard and guard boss phases | Retail flags remain unverified. |
 | Wrath hard wipe | The script session discards player monitor counts, whole-team occupancy and safe-zone counts. The host accepts the next client occupancy even when identical to the previous attempt. The Den waits for fresh entry and the Engine needs new part pickups and checkpoint reports. Offline tests cover all four encounters. |
 | `end_game(30)` | restored: follows the #506 scripts' usage, unverified |
@@ -248,7 +263,7 @@ time each phase began and the assists. The replay supplies deliveries, throws, D
   incarnation so the same character can pick up the replacement.
   Dropping it in the checkpoint can still look like fitting it to a socket.
   Native socket positions still need verification. Repairs latch independently in any order and the
-  exit needs a new crossing after the last part and the rig captain's defeat. Either carry
+  exit needs a new crossing after repairs or their timeout. Either carry
   progress volume, a fitted part or clearing the escort can bring in reinforcements.
   Surviving escorts and the Heroic Walker do not prevent departure. Offline tests for
   all four activity hashes exercise duplicate deliveries and an early exit. The only named part rows have the hard

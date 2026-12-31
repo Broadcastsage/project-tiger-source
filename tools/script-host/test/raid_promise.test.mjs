@@ -386,8 +386,15 @@ describe("Perfection Complex client reports", { skip: skipReplay }, () => {
     assert.ok(wave(0), "first wave placed");
     assert.equal(session.hardWipeArmed,true);
     clear(0);
-    for (const fraction of [1,0]) report("boss.sq_boss__boss","actor_shield",{fraction});
-    advance(2);
+    if (activityHash === undefined) {
+      advance(55);
+      assert.equal(session.who.actorWindows.size, 0, "wait for a real shield drop first");
+      for (let i = 0; i < 8 && !session.who.actorWindows.size; i++) advance(1);
+      assert.ok(session.who.actorWindows.size, "missing shield report cannot strand the team");
+    } else {
+      for (const fraction of [1,0]) report("boss.sq_boss__boss","actor_shield",{fraction});
+      advance(2);
+    }
     assert.ok(session.who.actorWindows.size, "stun window before wipe");
     const current = () => [...session.who.actorWindows.values()][0];
     const roster = (...keys) => send({type:"players",players:keys.map(key=>({key}))});
@@ -652,6 +659,26 @@ describe("Foundry reports", { skip: skipReplay }, () => {
     deposit("c","station[2]");
     advance(2);
     assert.match(meters(),/voltage meters 4 2 2/,"previous life and previous connection cannot redirect a delivery");
+    // No interaction places or import ID. A carrier may leave before the incident arrives.
+    const zone = inside => send({type:"safe_zone",bundle:group.bundle,
+      type_index:group.rows.find(r=>r.name==="om_station_two").typeIndex,inside});
+    zone(1);
+    advance(1);
+    zone(0);
+    advance(1);
+    assert.match(meters(),/voltage meters 4 2 2/,"a crossing alone neither credits nor drains");
+    deposit("a");
+    advance(1);
+    assert.match(meters(),/voltage meters 4 2 3/,"credit the last full-Voltage carrier zone");
+    deposit("a");
+    advance(1);
+    assert.match(meters(),/voltage meters 4 3 3/,"consume the zone hint only once");
+    zone(1);
+    advance(1);
+    zone(0);
+    deposit("a","station[0]");
+    advance(1);
+    assert.match(meters(),/voltage meters 4 4 3/,"an explicit source wins over a carrier hint");
     assert.deepEqual(session.assistList(),[]);
     assert.deepEqual(events.filter(e=>e.type==="log" && /thread .* failed/.test(e.text)),[]);
   });
@@ -705,8 +732,6 @@ describe("Foundry reports", { skip: skipReplay }, () => {
       type_index: index("sq_machine__boss"), fraction });
     health(1);
     if (cycles === 2) {
-      const occupy = inside => send({ type: "safe_zone", bundle: group.bundle,
-        type_index: index("om_station_zero"), inside });
       const level = name => events.flatMap(e => e.changes ?? []).findLast(c => c.kind === "device" &&
         c.item.bundle === group.bundle && c.item.typeIndex === index(name))?.state.position;
       const located = source_object => send({ type: "incident", name_hash: 0x06fbb745, source_object });
@@ -750,23 +775,10 @@ describe("Foundry reports", { skip: skipReplay }, () => {
       advance(5);
       assert.equal(session.shieldBreaks.size, 0, "a new attempt has no prior shield events");
       assert.equal(level("d_station0"), 0, "a wipe resets generator charge");
-      for (let i = 0; i < 6; i++) deliver();
+      for (let i = 0; i < 4; i++) deliver();
       advance(2);
       assert.equal(level("d_station0"), 1);
-      assert.equal(level("d_station1"), 0.5);
-      occupy(1);
-      advance(2);
-      occupy(1);
-      advance(2);
-      assert.equal(level("d_station0"), 0.75, "one drain per entry");
-      assert.match(meters(), /voltage meters 3 2 0/);
-      assert.equal(level("d_station1"), 0.5, "the other station keeps its charge");
-      occupy(0);
-      advance(1);
-      occupy(1);
-      advance(1);
-      assert.equal(level("d_station0"), 0.5);
-      occupy(0);
+      assert.equal(level("d_station1"), 0);
     }
     const beacons = group.rows.filter(r => /^station_.*_beacon/.test(r.name));
     assert.equal(beacons.length, 40);
@@ -804,7 +816,7 @@ describe("Foundry reports", { skip: skipReplay }, () => {
         charge();
         charge();
       }
-      advance(50);
+      advance(cycles === 1 ? 53 : 40);
       assert.equal(activeBeacons(), 0, "beacons removed while dispensers are active");
       assert.ok(!door(), "three throws are not proof of a hit");
       const last = cycle === cycles - 1;
@@ -1105,12 +1117,23 @@ describe("Siege Engine reports", { skip: skipReplay }, () => {
     const present = id => changes().findLast(c => c.kind === "object" &&
       c.item.typeIndex === parts.find(r => r.name === "o_carry_object_" + id + "_hard").typeIndex)?.state.present;
     reachParts();
-    deliver("b");
-    assert.equal(present("b"), false);
-    hold("a",true);
-    zone("a",1);
-    advance(1);
-    assert.ok(session.who.held.size);
+    if (!heroic) {
+      send({type:"squad_alive",bundle:bundle.bundle,type_index:guard,count:0});
+      advance(118);
+      assert.equal(repaired(),false,"the party still has time to deliver parts");
+      advance(10);
+      assert.ok(repaired(),"missing socket reports cannot stall the Engine");
+      for (const id of "abc") assert.equal(present(id),false);
+      assert.equal(session.hardWipeArmed,true,"the exit still requires a fresh crossing");
+    }
+    if (heroic) {
+      deliver("b");
+      assert.equal(present("b"), false);
+      hold("a",true);
+      zone("a",1);
+      advance(1);
+      assert.ok(session.who.held.size);
+    }
     events.length = 0;
     send({type:"hard_wipe"});
     assert.equal(session.who.held.size,0);
@@ -1443,8 +1466,12 @@ describe("Perfection Complex containment", { skip: skipReplay }, () => {
         assert.equal(chest(),false);
         assert.ok(last(guard,vent(targets[0])).present);
         if (round < 2) assert.ok(!last(guard,`sq_shanks[${round*2}]`,"squad")?.bodies);
-        hit(targets[0]);
-        advance(3);
+        if (!heroic && round === 2) {
+          advance(61); // no last vent report
+        } else {
+          hit(targets[0]);
+          advance(3);
+        }
       }
       assert.deepEqual(exposed(),[]);
       if (round < 2) clear(guard,[`sq_shanks[${round*2}]`,`sq_shanks[${round*2+1}]`]);
@@ -1548,10 +1575,23 @@ describe("Wrath of the Machine monitor chain", { skip: skipReplay }, () => {
       use("o_meta_chest");
       assert.ok(!session.who.raidMonitors.has("o_guard_monitor"));
       const report=count=>send({type:"squad_alive",bundle:arena.bundle,type_index:row("boss.sq_boss").typeIndex,count});
-      report(1);
-      advance(2);
-      report(0);
-      advance(10);
+      if (scenario === "missing") {
+        // The boss dies in final stand before a positive squad report.
+        const health = fraction => send({type:"actor_health",bundle:arena.bundle,
+          type_index:row("boss.sq_boss__boss").typeIndex,fraction});
+        health(0.04);
+        advance(3);
+        health(0);
+        report(0);
+        advance(23);
+        assert.equal(done(),0,"allow time for the normal defeat report");
+        advance(15);
+      } else {
+        report(1);
+        advance(2);
+        report(0);
+        advance(10);
+      }
       assert.ok(seen("o_guard_monitor"));
       assert.equal(session.hardWipeArmed,false,"Aksis reward area allows respawn");
       assert.ok(seen("o_laser_web[0]"));

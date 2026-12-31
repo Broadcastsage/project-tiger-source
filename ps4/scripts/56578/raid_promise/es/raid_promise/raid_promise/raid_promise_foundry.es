@@ -12,9 +12,8 @@
 # Project Tiger's previous notes attribute the incident mappings to public
 # guides and Project Golden Age's lab observations. The pickups, the
 # charges and their events are the game's own. Station objects are mapped
-# by containment in the three exported volumes. Unlocated deliveries retain
-# the sequential fallback. Voltage expiry needs native verification.
-# A filtered Shank entry drains one delivery from its station (provisional).
+# by containment. Without a source, use the last full-Voltage carrier zone
+# as in #2524. These zones cannot also identify Shanks for a drain.
 
 @activity_bundle("raid_promise_foundry")
 objective obj_machine
@@ -56,8 +55,10 @@ safe_zone om_station_two bind(tv_station_two)
 object_filter of_station_zero
 object_filter of_station_one
 object_filter of_station_two
-static_array<int, 3> voltage
-static_array<bool, 3> occupied
+int filled_zero = 0
+int filled_one = 0
+int filled_two = 0
+int carrier_at = -1
 int spot = 0
 bool charging = false
 bool boss_gone = false
@@ -86,30 +87,44 @@ def begin():
     sc_foundry.wake()
 
 def fill_foundries():
-    d_station0.set_device_position(level(0))
-    d_station1.set_device_position(level(1))
-    d_station2.set_device_position(level(2))
+    d_station0.set_device_position(filled_zero * 0.25)
+    d_station1.set_device_position(filled_one * 0.25)
+    d_station2.set_device_position(filled_two * 0.25)
     digits = ["0", "1", "2", "3", "4"]
-    print("raid_promise: voltage meters " + digits[voltage[0]] + " " + digits[voltage[1]] + " " + digits[voltage[2]])
+    print("raid_promise: voltage meters " + digits[filled_zero] + " " + digits[filled_one] + " " + digits[filled_two])
 
 # Four deliveries per foundry.
-def level(n):
-    return voltage[n] * 0.25
+def reset_meters():
+    filled_zero = 0
+    filled_one = 0
+    filled_two = 0
+    carrier_at = -1
 
-def start_stations():
-    filters = [of_station_zero, of_station_one, of_station_two]
-    zones = [om_station_zero, om_station_one, om_station_two]
-    for i in range(0, 3):
-        voltage[i] = 0
-        occupied[i] = false
-        filters[i].clear()
-        for eater in eaters():
-            filters[i].add(eater)
-        zones[i].set_filter(filters[i])
+# Who holds full Voltage inside a foundry's volume
+def watch_carriers(zone, holders):
+    holders.add_status("0x22EA417B")
+    zone.set_filter(holders)
+
+script sc_carriers():
+    watch_carriers(om_station_zero, of_station_zero)
+    watch_carriers(om_station_one, of_station_one)
+    watch_carriers(om_station_two, of_station_two)
+    while true:
+        if om_station_zero.count_inside() > 0:
+            carrier_at = 0
+        if om_station_one.count_inside() > 0:
+            carrier_at = 1
+        if om_station_two.count_inside() > 0:
+            carrier_at = 2
+        sleep(0.1)
 
 def credit(i):
-    if voltage[i] < 4:
-        voltage[i] = voltage[i] + 1
+    if i == 0 and filled_zero < 4:
+        filled_zero = filled_zero + 1
+    elif i == 1 and filled_one < 4:
+        filled_one = filled_one + 1
+    elif i == 2 and filled_two < 4:
+        filled_two = filled_two + 1
 
 def deposit_at_station():
     source = il_delivery.next_source()
@@ -125,22 +140,22 @@ def deposit_at_station():
     return false
 
 def deposit_unlocated():
-    for i in range(0, 3):
-        if voltage[i] < 4:
-            voltage[i] = voltage[i] + 1
-            return
+    if carrier_at == 0 and filled_zero < 4:
+        filled_zero = filled_zero + 1
+    elif carrier_at == 1 and filled_one < 4:
+        filled_one = filled_one + 1
+    elif carrier_at == 2 and filled_two < 4:
+        filled_two = filled_two + 1
+    elif filled_zero < 4:
+        filled_zero = filled_zero + 1
+    elif filled_one < 4:
+        filled_one = filled_one + 1
+    elif filled_two < 4:
+        filled_two = filled_two + 1
+    carrier_at = -1
 
 def full():
-    return voltage[0] + voltage[1] + voltage[2] == 12
-
-def check_eaters():
-    zones = [om_station_zero, om_station_one, om_station_two]
-    for i in range(0, 3):
-        inside = zones[i].any_objects_are_inside()
-        if inside and not occupied[i] and voltage[i] > 0:
-            voltage[i] = voltage[i] - 1
-            fill_foundries()
-        occupied[i] = inside
+    return filled_zero + filled_one + filled_two == 12
 
 def shield_on():
     ho_fallen_shield.set_filter(of_clear)
@@ -175,7 +190,8 @@ script sc_foundry():
     il_delivery.bind_incident_name_hash("0x06FBB745")  # Voltage brought to a foundry
     il_thrown.bind_incident_name_hash("0x7F697195")  # a SIVA charge thrown
     il_shield_down.bind_incident_name_hash("0x5A92ABAE")  # his shield is broken
-    start_stations()
+    reset_meters()
+    sc_carriers.wake()
     for s in station:
         s.create()
     fill_foundries()
@@ -196,9 +212,7 @@ script sc_foundry():
         if retreat_ready():
             break
         shield_on()
-        for i in range(0, 3):
-            voltage[i] = 0
-            occupied[i] = false
+        reset_meters()
         window = window + 1
         if window >= 3:
             window = 0
@@ -232,10 +246,10 @@ def charge(window):
     fill_foundries()
     il_delivery.reset()
     il_delivery.listen_for("0x06FBB745")
+    carrier_at = -1
     received = 0
     while not full():
         sleep(0.25)
-        check_eaters()
         total = il_delivery.get_count()
         if total > received:
             if received == 0:
@@ -253,6 +267,7 @@ def charge(window):
             while unlocated > 0 and not full():
                 deposit_unlocated()
                 unlocated = unlocated - 1
+            carrier_at = -1
             fill_foundries()
     charging = false
 
@@ -272,7 +287,7 @@ def damage_window():
             b.delete_object()
     # A throw can miss. A fall in his own health after a throw is also
     # evidence of a broken shield if the incident itself was missed.
-    sleep_until(il_shield_down.get_count() > 0 or sq_machine__boss.get_shield_break_count() > previous_breaks or (il_thrown.get_count() > 0 and sq_machine__boss.get_health_fraction() < starting_health))
+    sleep_until_timeout(il_shield_down.get_count() > 0 or sq_machine__boss.get_shield_break_count() > previous_breaks or (il_thrown.get_count() > 0 and sq_machine__boss.get_health_fraction() < starting_health), 50)
     ho_fallen_shield.set_filter(of_clear)
     for i in range(0, 4):
         sleep_until_timeout(retreat_ready(), 10)

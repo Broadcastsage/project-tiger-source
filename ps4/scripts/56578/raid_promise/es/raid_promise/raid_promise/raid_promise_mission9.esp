@@ -55,7 +55,7 @@ script main():
             sleep_until(raid_promise_guard_boss.servitors_down(0, 3))
             raid_promise_guard_boss.servitors(1)
             sleep_until(raid_promise_guard_boss.servitors_down(1, 1))
-        sleep_until(raid_promise_guard.breached())
+        sleep_until_timeout(raid_promise_guard.breached(), 60)
         # Defeat reports do not reduce the scripted placement count.
         # Retire each set before another round or Aksis reuses its rows.
         raid_promise_guard_boss.retire_captains(round)

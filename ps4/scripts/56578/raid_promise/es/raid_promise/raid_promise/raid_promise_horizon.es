@@ -90,6 +90,7 @@ static_array<player_trigger, 7> pt_p1_player_progress
 trigger_volume tv_encounter_complete
 player_trigger pt_encounter_complete bind(tv_encounter_complete)
 bool first_stage_done = false
+bool repairs_closed = false
 bool encounter_done = false
 raid_promise_squadwait cw_0
 raid_promise_squadwait cw_1
@@ -363,6 +364,7 @@ def drop_parts():
     om_p2_carry_object_check_c.set_filter(of_carry_object_c)
     o_carry_object_c_hard.make_carryable()
     o_carry_object_c_hard.create()
+    repairs_closed = false
     sc_install_parts.wake()
 
 def released_here(part, zone):
@@ -386,8 +388,10 @@ script sc_install_parts():
     a = false
     b = false
     c = false
-    while not (installed_a and installed_b and installed_c):
+    while not repairs_closed and not (installed_a and installed_b and installed_c):
         sleep(0.1)
+        if repairs_closed:
+            break
         now_a = not installed_a and not stale_a and released_here(o_carry_object_a_hard, om_p2_carry_object_check_a)
         if a and now_a:
             installed_a = true
@@ -426,7 +430,14 @@ script sc_war_rig():
     sleep_until(om_p2_carry_object_progress_1.any_objects_are_inside() or om_p2_carry_object_progress_2.any_objects_are_inside() or installed_a or installed_b or installed_c or group_dead(second_stage_large()))
     place_group(second_stage_last(), obj_p2)
     sleep_until(sq_p2_drop_squad_war_rig_cpt.was_reported_alive() and sq_p2_drop_squad_war_rig_cpt.held_down(3) and sq_p2_drop_squad_war_rig_cpt.alive_count() == 0)
-    sleep_until(installed_a and installed_b and installed_c)
+    # Leave time for relays after the captain falls. A missing socket
+    # report must not keep the recovery thread replacing parts forever.
+    sleep_until_timeout(installed_a and installed_b and installed_c, 120)
+    repairs_closed = true
+    if not (installed_a and installed_b and installed_c):
+        o_carry_object_a_hard.delete_object()
+        o_carry_object_b_hard.delete_object()
+        o_carry_object_c_hard.delete_object()
     feed.announce("0xB517178B")  # Siege Engine is now fully operational
     d_war_rig.set_device_position(1)
     pt_encounter_complete.reset_for_new_entry()

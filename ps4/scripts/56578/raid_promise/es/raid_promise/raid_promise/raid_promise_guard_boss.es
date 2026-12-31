@@ -226,7 +226,8 @@ script sc_aksis():
         place_group(lane_round(round), obj_infantry)
         cannon_captain[round].place_set(obj_infantry)
         promise_servitor[round].place_set(obj_boss)
-        sleep_until((promise_servitor[round].all_down() and boss.broken()) or finished())
+        sleep_until(promise_servitor[round].all_down() or finished())
+        sleep_until_timeout(boss.broken() or finished(), 60)
         promise_servitor[round].retire()
         boss.lower_shield()
         if finished():
@@ -255,7 +256,11 @@ script sc_aksis():
     if not defeated():
         combat_centre()
     feed.announce("0x953CAE99")  # Aksis initiates self-destruct sequence
-    sleep_until(defeated())
+    # A kill can precede the first live squad sample. After the grace
+    # period use the named actor as on main, never clear a living boss.
+    sleep_until_timeout(defeated(), 30)
+    if not defeated() and boss.sq_boss.was_reported_alive():
+        sleep_until(defeated() or not boss.sq_boss__boss.is_alive())
     if challenge_live and pairs >= 3:
         print("raid_promise: all observed plate pairs complete")
     show_grid()
