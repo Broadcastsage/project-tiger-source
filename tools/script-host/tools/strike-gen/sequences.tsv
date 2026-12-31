@@ -1460,10 +1460,10 @@ mission_pursuit	77151182	tank_done_dialog	start	objective_done	phase_baby_dock_m
 mission_pursuit	a4930efa	pit_fallen_wave_announce_audio	start	fallen	mesa_captain_spear_squad	0.8	1	loops, and no stop of it that is sure to come can be ordered
 mission_rook	e4fea749	seq_hsm_rok_010_20	start	start	lifetime	0.0	1	-
 mission_rook	e4fea749	seq_hsm_rok_010_30	start	slice	slice 00000000	0.5	1	-
-mission_rook	e4fea749	seq_hsm_rok_010_40	start	order	o_block_taken_effect	24.9	1	a nudge after a long wait
+mission_rook	e4fea749	seq_hsm_rok_010_40	start	order	o_block_taken_effect	24.9	1	our scripts name it: left to them
 mission_rook	e4fea749	seq_hsm_rok_010_60	start	fallen	sq_initial1	0.8	1	-
-mission_rook	e4fea749	seq_hsm_rok_010_70	start	order	music	2.6	1	the event's row is not in our scripts
-mission_rook	e4fea749	seq_hsm_rok_010_80	start	order	music	0.0	1	the event's row is not in our scripts
+mission_rook	e4fea749	seq_hsm_rok_010_70	start	order	music	2.6	1	our scripts name it: left to them
+mission_rook	e4fea749	seq_hsm_rok_010_80	start	order	music	0.0	1	our scripts name it: left to them
 mission_rook	e4fea749	seq_hsm_rok_010_90	start	lifetime6	lifetime	0.0	1	-
 mission_souvenir	04c4619a	tomb_fx_sequence	start	report	lens_funeral_phase.sarcophagus_object	0.4	1	loops, and no stop of it that is sure to come can be ordered
 mission_souvenir	04c4619a	tomb_fx_sequence	stop	order	taken_fx_controller_lens.taken_area_fx_object	0.2	1	nothing here starts the piece
