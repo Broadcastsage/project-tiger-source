@@ -63,8 +63,7 @@ overlay_failed() {
 
 # pick-orbit.on: the game's own flow. A Guardian who has finished A Guardian Rises starts in orbit and picks missions in the
 # Director, one after another in the same set, instead of a one-mission pick set. A new Guardian still plays A Guardian Rises
-# first (the pick gate below), and a picked 164 replays it. Keep all four Wrath editions as explicit raid picks.
-# The Director does not offer 12 and 160 (raids), 297 (Echo
+# first (the pick gate below), and a picked 164 replays it. The Director does not offer 12 and 160 (raids), 297 (Echo
 # Chamber) and 387 (King of the Mountain) to a new Guardian, so those keep the one-mission pick.
 # The Taken King and Rise of Iron missions and four strikes are not on our Director yet, so they keep it too.
 # new-guardian-orbit.on (dev keys: new-guardian-orbit-lab.on): an orbit set of a saved Guardian can also make a new one, who
@@ -75,7 +74,7 @@ ngo=0; d1h_flag_lab new-guardian-orbit && ngo=1
 # lab-direct-pick.on: dev keys start a picked mission directly (lab checks of a mission's script without driving the
 # Director by hand). Testers are never affected.
 labdirect=0; [[ $dev == 1 ]] && d1h_flag lab-direct-pick.on && labdirect=1
-direct='^(164|12|160|380|381|622|626|297|235|238|240|241|250|254|259|268|270|273|275|277|291|294|387|389|391|393|395|457|555|561)$'
+direct='^(164|12|160|297|235|238|240|241|250|254|259|268|270|273|275|277|291|294|387|389|391|393|395|457|555|561)$'
 if [[ $D1R_SESSION == mission1 && $labdirect == 0 ]] && d1h_flag_lab pick-orbit \
    && { [[ -n ${D1R_ACTIVITY:-} && ! $D1R_ACTIVITY =~ $direct ]] || [[ -z ${D1R_ACTIVITY:-} && $ngo == 1 ]]; } \
    && python3 "$D1H_SLOTS_DIR/d1-pick-gate" "${D1R_STORE_DIR:-}" > /dev/null 2>&1; then

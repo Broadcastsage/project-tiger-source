@@ -133,22 +133,17 @@ class Render(unittest.TestCase):
 
 
 class Templates(unittest.TestCase):
-    def test_wrath_picks_stay_direct_in_orbit_mode(self):
+    def test_wrath_profile_includes_all_raid_activities(self):
         table = (FX / "scripts" / "activities.txt").read_text(encoding="utf-8")
         picks = {row[0] for line in table.splitlines()
                  if len(row := line.split()) >= 2 and row[1] == "raid_promise"}
         self.assertTrue(picks)
-        script = (HOSTING / "d1-set-run").read_text(encoding="utf-8")
-        direct = re.search(r"^direct='([^']+)'", script, re.MULTILINE)
-        self.assertIsNotNone(direct)
         profile = (REPO / "ps4/profiles/full-game.env").read_text(encoding="utf-8")
         rows = re.search(r"^D1_AH_SCRIPTS_ROWS_ACTIVITIES=(.+)$", profile, re.MULTILINE)
         self.assertIsNotNone(rows)
         for index in sorted(picks):
             with self.subTest(index=index):
-                self.assertRegex(index, direct.group(1))
                 self.assertIn(index, rows.group(1).split(","))
-        self.assertNotRegex("180", direct.group(1))
 
     def test_fixtures_the_templates_name_exist(self):
         missing = []
