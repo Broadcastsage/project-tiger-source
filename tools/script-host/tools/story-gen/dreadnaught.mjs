@@ -228,11 +228,14 @@ ${ASL}.link_deployed()`,
       name: `${P}secure_breech`,
       region: "breech",
       short: "eliminate the Cabal",
-      comment: `securing the breech. One objective, eliminate_cabal (no trigger of its own). The assault bundle's ten Cabal squads (cabal_w1s1..5, cabal_w2s1..5), which one run of the live capture serves to the end of the mission, are placed and the objective is done once they are dead (ours; which squads it counts is not observed). The heavy caches, the dustoff cinematic (lz_dustoff_cinematic) and the breech trigger are not written.`,
+      comment: `securing the breech. One objective, eliminate_cabal (no trigger of its own). The assault bundle's ten Cabal squads (cabal_w1s1..5, cabal_w2s1..5), which one run of the live capture serves to the end of the mission, are placed and the objective is done once they are dead (ours; which squads it counts is not observed). The three heavy caches of the phase bundle (heavy_cache1..3) are created as the phase starts (ours; the capture shows none of them served). The dustoff cinematic (lz_dustoff_cinematic) and the breech trigger are not written.`,
       objectives: ["eliminate_cabal"],
       encs: [ASL],
-      decls: [["location", "breech"]],
-      body: `${ASL}.begin_counterattack()
+      decls: [["location", "breech"], ["object", "heavy_cache1"], ["object", "heavy_cache2"], ["object", "heavy_cache3"]],
+      body: `heavy_cache1.create()  # the three heavy caches, at their places from the content
+heavy_cache2.create()
+heavy_cache3.create()
+${ASL}.begin_counterattack()
 eliminate_cabal.announce()
 sleep_until(${ASL}.assault_cleared())
 eliminate_cabal.finish()`,
