@@ -21,7 +21,7 @@ import gamelog
 import guest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MEM = os.path.join(HERE, 'brain-memory.json')
+MEM = os.path.join(os.environ.get('D1_WRATH_STATE_DIR') or HERE, 'brain-memory.json')
 STYLES = ['wide-strafe', 'tight-strafe', 'push', 'circle']
 JUMP = 0x10
 # 15:50 (your inputs recorded at 60 Hz, p0actions.py): reload = +4 bit 0x20000000 (after a 0.1 s 0x800000),
@@ -3349,6 +3349,12 @@ def you_down_update(now, poses, bots, say):
         y['tried'], y['reviver'] = y.get('tried') or by, None
         return
     if by is None or poses.get(by) is None:
+        if RAID is not None and RAID.on and RAID.world == "raid_promise":
+            # A dead or recalled helper cannot retain the Ghost prompt
+            # while the surviving crew shelters or waits for a new route.
+            y['reviver'] = None
+            for key in ('there','prompt_t','held','uses','uses0','known','walk','off_t','due'):
+                y.pop(key,None)
         far = (lambda j: RAID.way(poses[j], y['pos'])) if RAID is not None and RAID.on else (lambda j: math.dist(poses[j][:2], y['pos'][:2]))
         # a bot holding a plate is the last to leave it for a revive (+60 m in the choice)
         live = [((WHO[j].way_to_help(far(j)) if j in WHO else far(j)) + (60.0 if HOLD_JOB.get('spots', {}).get(j) else 0.0) + (300.0 if RAID is not None and RAID.needed(j) else 0.0) + (40.0 if now - y.get('late', {}).get(j, -99.0) < 15.0 else 0.0), j)
@@ -3814,6 +3820,8 @@ def use_interaction(say):
 HOLD_JOB = {'spots': {}, 'sig': None}     # bot index -> (x, y, z) inside its box
 _HD = {'t': 0.0, 'pt': 0.0}
 def _gen_path(name):
+    if os.environ.get('D1_WRATH_STATE_DIR'):
+        return os.path.join(os.environ['D1_WRATH_STATE_DIR'], name)
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'content', 'generated', name)
 def _in_box(q, box, pad=0.0):
     mn_, mx_ = box
@@ -6004,6 +6012,8 @@ def fight_line(brains, now):
 
 def hold_putbacks(game, act, brains, now, say):
     """a bot that makes no way to the place it has to hold is put on it."""
+    if os.environ.get("D1_WRATH_STATE_DIR"):
+        return
     # (VOG): a bot sent to hold a plate is not caught up to you, so one that cannot find its way there
     # (no nav mesh between two regions' tiles, a ledge it keeps missing) never arrives. 15 m+ from its spot with
     # no 2 m of progress in 20 s (not fighting near it, not reviving): it is put on its spot (the game's own
@@ -6089,6 +6099,8 @@ def put_all(game, puts, now, say):
 def catch_ups(game, act, brains, now, say):
     """a bot too far from you for too long is put beside you; in the raid raid.py says who, when and where."""
     your_steps(POSES.get(0))
+    if os.environ.get("D1_WRATH_STATE_DIR"):
+        return
     if LEASH_M and WITH_YOU[0] and (POSES.get(0) or RAID is not None and RAID.on):
         you_, puts_ = POSES.get(0), []
         for b_ in brains:
