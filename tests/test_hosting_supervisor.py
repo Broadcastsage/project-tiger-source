@@ -738,6 +738,7 @@ class SetRunDryRun(unittest.TestCase):
         env, log, out = self.run_set('mission1', flags=['store-lab.on'])
         self.assertEqual(env['D1_STORE'], '1')
         self.assertEqual(env['D1_CREATE_IF_NEW'], '1')
+        self.assertEqual(env['D1_REWARDS'], '1')
         self.assertEqual(env['D1_STORE_PLAYER'], 'talice')
         self.assertEqual(env['D1_MP_ONE_PLAYER'], '1')   # their save whatever name their game reports
         self.assertIn('store: on dir=', log)
